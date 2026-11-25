@@ -28,7 +28,8 @@
 - [ ] Remote administrative credential API and key rotation workflow.
 - [ ] User identity federation, memberships, and role-based authorization.
 - [ ] Production PostgreSQL deployment, backup, restore, and operational failover verification.
-- [ ] Database-enforced append-only audit protection, tamper evidence, and external audit export.
+- [x] PostgreSQL trigger rejects UPDATE and DELETE against audit records for ordinary database roles.
+- [ ] Tamper-evident hash chaining, external audit export, and independently controlled audit storage.
 - [ ] Rate limits, quotas, request-body transport limits, and retention/deletion policies.
 - [ ] Event read APIs and tenant-scoped repository authorization tests.
 - [ ] Edge-agent signing/mTLS, replay windows, and clock-skew policy.
@@ -36,4 +37,4 @@
 
 The credential issuance helper is an internal building block, not a public enrollment endpoint. Do not expose it directly or issue customer credentials until an authenticated administrative provisioning workflow exists. Audit records are transactionally written but are not yet tamper-proof or append-only at the database permission layer.
 
-The current test suite uses SQLite for fast isolated tests. PostgreSQL production behavior still requires dedicated integration testing. Do not deploy this foundation as a production security service.
+The PostgreSQL migration installs a row-level trigger that rejects UPDATE and DELETE on audit records. The PostgreSQL test fixture installs the same guard when constructing isolated test schemas, and integration tests exercise both mutation paths. This is defense in depth against ordinary application-role mistakes, not protection against a database owner/superuser who can alter triggers or rewrite storage. Hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export remain future work. Do not deploy this foundation as a production security service.
