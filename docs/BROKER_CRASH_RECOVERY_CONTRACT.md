@@ -1,7 +1,6 @@
 # Broker crash-recovery contract
 
-**Status:** Design and fail-closed state guardrails only. No broker daemon, restart
-scanner, host quarantine controller, or evidence-backed reconciliation service exists.
+**Status:** Fail-closed classification and PostgreSQL lease coordination only. No broker daemon, restart scanner, host quarantine controller, or evidence-backed reconciliation service exists.
 
 ## Safety invariant
 
@@ -13,6 +12,19 @@ without a durable terminal result must be recorded as `indeterminate`.
 The current broker state graph freezes `indeterminate`: generic transitions cannot
 restart it, mark it successful, or claim termination. This is intentionally stricter
 than the future design. No automated recovery path currently releases this state.
+
+## Implemented classification boundary
+
+`aegis_cloud.broker_recovery_classification` is a pure classifier over supplied durable state and externally verified evidence. It performs no host probe, state transition, lease acquisition, dispatch, or reconciliation.
+
+- `queued` with no dispatch intent and no launch-attempt identity is classified as certainly undispatched.
+- `queued` with a dispatch intent and `starting` are classified as indeterminate.
+- `running` without an available host observation is indeterminate; an observed active resource is reported as active, never terminal.
+- Terminal states require independently observed, integrity-verified evidence bound to the exact tenant, job, launch-attempt, and terminal state.
+- `terminated` additionally requires positive resource-absence confirmation.
+- Missing, mismatched, or untrusted evidence requires review; it never authorizes a state change.
+
+The PostgreSQL recovery lease store coordinates exclusive ownership for already-indeterminate jobs. It uses bounded expiry and monotonically increasing fencing tokens. It does not make external resources obey those tokens.
 
 ## Required future recovery sequence
 
@@ -64,8 +76,12 @@ Implemented:
 - A fail-closed state graph that freezes indeterminate jobs.
 - PostgreSQL 16 integration tests for concurrent reservations, competing CAS writers,
   rollback, savepoint recovery, frozen `indeterminate` state, atomic dispatch-intent
-  writes, rollback coupling, and launch-attempt-bound event retries; CI verification
-  is pending for the latest event-ledger changes.
+  writes, rollback coupling, and launch-attempt-bound event retries; verified passing in Python 3.11 and 3.12 CI.
+- PostgreSQL 16 recovery-lease tests for competing claims, expiry takeover, fencing,
+  renewal/release, and stale-owner rejection; verified passing in Python 3.11 and 3.12 CI.
+- Pure recovery evidence classifier and unit tests for undispatched, indeterminate,
+  active-resource, and identity-bound terminal evidence outcomes; verified passing in
+  Python 3.11 and 3.12 CI.
 
 Not implemented:
 - Broker restart scanner or recovery worker.
