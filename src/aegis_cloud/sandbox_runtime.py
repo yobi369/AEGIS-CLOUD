@@ -192,27 +192,35 @@ def validate_job_observation(
         ):
             raise SandboxContractViolation(f"{name} must be timezone-aware")
 
-    if (
-        observation.started_at is not None
-        and observation.started_at > observation.observed_at
-    ):
-        raise SandboxContractViolation("started_at cannot follow observed_at")
-    if observation.finished_at is not None:
-        if observation.started_at is None:
-            raise SandboxContractViolation("finished job must have started_at")
-        if observation.finished_at < observation.started_at:
-            raise SandboxContractViolation("finished_at cannot precede started_at")
-        if observation.finished_at > observation.observed_at:
-            raise SandboxContractViolation("finished_at cannot follow observed_at")
-
     terminal = {
         SandboxJobStatus.SUCCEEDED,
         SandboxJobStatus.FAILED,
         SandboxJobStatus.TIMED_OUT,
         SandboxJobStatus.TERMINATED,
     }
+    active = {SandboxJobStatus.STARTING, SandboxJobStatus.RUNNING}
+    if observation.status == SandboxJobStatus.QUEUED and (
+        observation.started_at is not None or observation.finished_at is not None
+    ):
+        raise SandboxContractViolation("queued state cannot have start or finish timestamps")
+    if observation.status in active and observation.started_at is None:
+        raise SandboxContractViolation("starting or running state requires started_at")
+    if observation.status in terminal and observation.started_at is None:
+        raise SandboxContractViolation("terminal state requires started_at")
     if observation.status in terminal and observation.finished_at is None:
         raise SandboxContractViolation("terminal state requires finished_at")
+    if observation.status not in terminal and observation.finished_at is not None:
+        raise SandboxContractViolation("non-terminal state cannot have finished_at")
+    if (
+        observation.started_at is not None
+        and observation.started_at > observation.observed_at
+    ):
+        raise SandboxContractViolation("started_at cannot follow observed_at")
+    if observation.finished_at is not None:
+        if observation.finished_at < observation.started_at:
+            raise SandboxContractViolation("finished_at cannot precede started_at")
+        if observation.finished_at > observation.observed_at:
+            raise SandboxContractViolation("finished_at cannot follow observed_at")
     if (
         observation.status == SandboxJobStatus.TERMINATED
         and not observation.termination_confirmed
