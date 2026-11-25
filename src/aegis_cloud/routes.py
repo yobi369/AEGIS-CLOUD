@@ -57,6 +57,7 @@ from aegis_cloud.services import (
     list_agents,
     list_alert_activity,
     list_audit_records,
+    list_incident_timeline,
     list_incidents,
     list_security_alerts,
     list_telemetry_events,
