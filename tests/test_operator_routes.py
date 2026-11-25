@@ -634,6 +634,14 @@ def test_auditor_cannot_manage_alerts(operator_environment):
 def test_incident_routes_are_tenant_scoped_and_role_protected(operator_environment):
     client, factory, values = operator_environment
     with factory() as session:
+        session.add(
+            OrganizationMembership(
+                organization_id=values["org_two_id"],
+                operator_id=values["admin_id"],
+                role="admin",
+            )
+        )
+        session.commit()
         alert = SecurityAlert(
             organization_id=values["org_one_id"],
             fingerprint="route-incident-alert",
