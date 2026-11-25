@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from aegis_cloud.config import Settings
@@ -117,3 +118,23 @@ def test_revoked_agent_credential_is_rejected(tenant_environment):
         headers={"Authorization": f"Bearer {tokens[0]}"},
     )
     assert response.status_code == 401
+
+
+
+def test_database_rejects_agent_from_a_different_tenant(tenant_environment):
+    _, factory, _, ids = tenant_environment
+    org_one_id, _, _, agent_two_id = ids
+    with factory() as session:
+        event = TelemetryEvent(
+            organization_id=org_one_id,
+            agent_id=agent_two_id,
+            event_id=uuid4(),
+            schema_version=1,
+            event_type="network.flow.observed",
+            occurred_at=datetime.now(UTC),
+            payload={"source": "invalid-cross-tenant-test"},
+        )
+        session.add(event)
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()
