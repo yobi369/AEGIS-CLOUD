@@ -121,7 +121,6 @@ def test_contract_models_are_immutable():
         spec.network_egress = "allow"
 
 
-
 def _handle():
     return SandboxJobHandle(job_id=uuid4(), provider_job_ref="opaque-test-ref")
 
@@ -146,7 +145,7 @@ def test_observation_rejects_handle_substitution():
     observation = SandboxJobObservation(
         job_id=uuid4(),
         status=SandboxJobStatus.RUNNING,
-        observed_at=datetime.now(timezone.utc),
+        observed_at=datetime.now(UTC),
     )
 
     with pytest.raises(SandboxContractViolation, match="does not match"):
@@ -167,7 +166,7 @@ def test_observation_rejects_naive_timestamps():
 
 def test_observation_rejects_unconfirmed_termination():
     handle = _handle()
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     finished = started + timedelta(seconds=1)
     observation = SandboxJobObservation(
         job_id=handle.job_id,
