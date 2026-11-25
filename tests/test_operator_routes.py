@@ -15,6 +15,8 @@ from aegis_cloud.models import (
     Agent,
     AuditRecord,
     Base,
+    Incident,
+    IncidentAlertLink,
     Operator,
     Organization,
     OrganizationMembership,
@@ -626,3 +628,73 @@ def test_auditor_cannot_manage_alerts(operator_environment):
     assert response.status_code == 403
     with factory() as session:
         assert session.get(SecurityAlert, alert_id).status == "open"
+
+
+
+def test_incident_routes_are_tenant_scoped_and_role_protected(operator_environment):
+    client, factory, values = operator_environment
+    with factory() as session:
+        alert = SecurityAlert(
+            organization_id=values["org_one_id"],
+            fingerprint="route-incident-alert",
+            rule_id="AUTH-001",
+            rule_name="Repeated failed authentication",
+            severity="medium",
+            confidence="moderate",
+            summary="Repeated failed authentication attempts",
+            status="open",
+            first_seen=utc_now(),
+            last_seen=utc_now(),
+            evidence_event_ids=[],
+            evidence_count=0,
+        )
+        session.add(alert)
+        session.flush()
+        incident = Incident(
+            organization_id=values["org_one_id"],
+            fingerprint="route-incident",
+            title="Cross-agent security activity cluster",
+            summary="Low-confidence temporal correlation candidate.",
+            severity="medium",
+            confidence="low",
+            status="open",
+            correlation_window_start=utc_now(),
+            correlation_window_end=utc_now(),
+            first_seen=utc_now(),
+            last_seen=utc_now(),
+        )
+        session.add(incident)
+        session.flush()
+        session.add(
+            IncidentAlertLink(
+                organization_id=values["org_one_id"],
+                incident_id=incident.id,
+                alert_id=alert.id,
+            )
+        )
+        session.commit()
+        incident_id = incident.id
+
+    allowed = client.get(
+        "/v1/incidents",
+        headers=operator_headers(values["security_token"], values["org_one_id"]),
+    )
+    detail = client.get(
+        f"/v1/incidents/{incident_id}",
+        headers=operator_headers(values["security_token"], values["org_one_id"]),
+    )
+    denied = client.get(
+        "/v1/incidents",
+        headers=operator_headers(values["auditor_token"], values["org_one_id"]),
+    )
+    cross_tenant = client.get(
+        f"/v1/incidents/{incident_id}",
+        headers=operator_headers(values["admin_token"], values["org_two_id"]),
+    )
+
+    assert allowed.status_code == 200
+    assert allowed.json()["total"] == 1
+    assert detail.status_code == 200
+    assert detail.json()["alert_ids"] == [str(alert.id)]
+    assert denied.status_code == 403
+    assert cross_tenant.status_code == 404
