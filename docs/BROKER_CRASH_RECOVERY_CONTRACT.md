@@ -13,6 +13,10 @@ The current broker state graph freezes `indeterminate`: generic transitions cann
 restart it, mark it successful, or claim termination. This is intentionally stricter
 than the future design. No automated recovery path currently releases this state.
 
+## Implemented evidence ledger boundary
+
+The PostgreSQL recovery evidence ledger stores tenant/job-scoped descriptive evidence with a per-job sequence, idempotency key, launch-attempt binding, and SHA-256 hash chain. PostgreSQL rejects ordinary UPDATE/DELETE operations through a trigger. Verification recomputes the complete chain and identifies gaps or altered records. The chain is tamper-evident, not proof of source authenticity and not immutable against a privileged database owner; independent signatures and externally anchored checkpoints remain future work. See [Broker recovery evidence ledger](BROKER_RECOVERY_EVIDENCE_LEDGER.md).
+
 ## Implemented classification boundary
 
 `aegis_cloud.broker_recovery_classification` is a pure classifier over supplied durable state and externally verified evidence. It performs no host probe, state transition, lease acquisition, dispatch, or reconciliation.
@@ -82,6 +86,8 @@ Implemented:
 - Pure recovery evidence classifier and unit tests for undispatched, indeterminate,
   active-resource, and identity-bound terminal evidence outcomes; verified passing in
   Python 3.11 and 3.12 CI.
+- PostgreSQL append-only evidence ledger with hash-chain verification and mutation
+  trigger; latest CI verification pending.
 
 Not implemented:
 - Broker restart scanner or recovery worker.
