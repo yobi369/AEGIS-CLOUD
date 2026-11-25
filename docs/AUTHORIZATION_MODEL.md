@@ -16,6 +16,7 @@
 - `operator.manage`
 - `agent.read`, `agent.issue`, `agent.revoke`, `agent.rotate`
 - `telemetry.read`, `audit.read`
+- `incident.read`, `incident.manage`
 - `policy.manage`, `remediation.approve`
 
 ## Persistence and local provisioning
@@ -61,6 +62,12 @@ The first protected service operation is `revoke_agent`:
 - Repeated revocation is rejected rather than silently reported as a new successful action.
 
 The operation is exposed as `DELETE /v1/agents/{agent_id}`. The route requires an operator bearer token and `X-AEGIS-Organization` header, enforces `agent.revoke` through a route dependency, and calls the same permission-checking service. Missing or cross-tenant agents return HTTP 404; already-revoked credentials return HTTP 409. Success returns the agent ID and `revoked: true`. The response never includes credential material.
+
+Incident management is separately permission-gated: owners, admins, and security
+operators can acknowledge, assign, annotate, and resolve incidents; auditors
+cannot. Assignees must be active operators with active membership in the same
+organization. All incident mutations append operator-attributed audit records
+in the same database transaction.
 
 ## Current boundary and limitations
 
