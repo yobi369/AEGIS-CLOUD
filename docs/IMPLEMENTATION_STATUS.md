@@ -46,7 +46,9 @@
 - [ ] Tamper-evident hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export.
 - [ ] Production PostgreSQL deployment, backup/restore drills, monitoring, and operational failover verification.
 - [ ] Edge-agent signing/mTLS, replay windows, and clock-skew policy.
-- [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.\n\nResponse proposal and dry-run details: [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).
+- [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.
+
+Response proposal and dry-run details: [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).
 
 ## Security and deployment boundary
 
