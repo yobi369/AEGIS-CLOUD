@@ -163,8 +163,16 @@ def test_five_failed_logins_create_one_persisted_alert_with_evidence(tenant_envi
         assert response.status_code == 202
 
     with factory() as session:
-        alerts = session.scalars(select(SecurityAlert).where(SecurityAlert.organization_id == organization_id)).all()
-        detection_audit = session.scalar(select(AuditRecord).where(AuditRecord.action == "detection.alert.created"))
+        alerts = session.scalars(
+            select(SecurityAlert).where(
+                SecurityAlert.organization_id == organization_id
+            )
+        ).all()
+        detection_audit = session.scalar(
+            select(AuditRecord).where(
+                AuditRecord.action == "detection.alert.created"
+            )
+        )
         assert len(alerts) == 1
         assert alerts[0].rule_id == "AUTH-001"
         assert alerts[0].status == "open"
