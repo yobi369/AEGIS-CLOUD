@@ -16,6 +16,7 @@ class Role(StrEnum):
 
 
 class Permission(StrEnum):
+    DASHBOARD_READ = "dashboard.read"
     ORGANIZATION_MANAGE = "organization.manage"
     OPERATOR_MANAGE = "operator.manage"
     AGENT_READ = "agent.read"
@@ -36,6 +37,7 @@ _ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.OWNER: frozenset(Permission),
     Role.ADMIN: frozenset(
         {
+            Permission.DASHBOARD_READ,
             Permission.ORGANIZATION_MANAGE,
             Permission.OPERATOR_MANAGE,
             Permission.AGENT_READ,
@@ -50,6 +52,7 @@ _ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     ),
     Role.SECURITY_OPERATOR: frozenset(
         {
+            Permission.DASHBOARD_READ,
             Permission.AGENT_READ,
             Permission.TELEMETRY_READ,
             Permission.AUDIT_READ,
