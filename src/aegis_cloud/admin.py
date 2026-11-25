@@ -2,13 +2,14 @@
 
 import argparse
 import json
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from aegis_cloud.config import get_settings
 from aegis_cloud.db import build_engine
-from aegis_cloud.models import Organization
+from aegis_cloud.models import Agent, Organization
 from aegis_cloud.security import issue_agent_token
 
 
@@ -22,6 +23,9 @@ def create_parser() -> argparse.ArgumentParser:
     create_agent = commands.add_parser("issue-agent", help="Issue a one-time agent token")
     create_agent.add_argument("--organization-id", required=True, type=UUID)
     create_agent.add_argument("--name", required=True)
+
+    revoke_agent = commands.add_parser("revoke-agent", help="Revoke an agent credential")
+    revoke_agent.add_argument("--agent-id", required=True, type=UUID)
     return parser
 
 
@@ -36,6 +40,8 @@ def main() -> None:
                 create_organization(session, args.name)
             elif args.command == "issue-agent":
                 issue_agent_credential(session, args.organization_id, args.name)
+            elif args.command == "revoke-agent":
+                revoke_agent_credential(session, args.agent_id)
     finally:
         engine.dispose()
 
@@ -79,3 +85,15 @@ def issue_agent_credential(session: Session, organization_id: UUID, name: str) -
 
 if __name__ == "__main__":
     main()
+
+
+
+def revoke_agent_credential(session: Session, agent_id: UUID) -> None:
+    """Revoke an agent token without revealing or recovering its plaintext value."""
+    agent = session.get(Agent, agent_id)
+    if agent is None:
+        raise SystemExit("Agent not found.")
+    if agent.revoked_at is None:
+        agent.revoked_at = datetime.now(UTC)
+        session.commit()
+    print(str(agent.id))
