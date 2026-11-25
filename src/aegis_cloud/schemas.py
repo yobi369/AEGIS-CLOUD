@@ -148,3 +148,33 @@ class SecurityAlertPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class AlertAcknowledgeRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class AlertAssignRequest(BaseModel):
+    operator_id: UUID
+
+
+class AlertResolveRequest(BaseModel):
+    resolution_summary: str = Field(min_length=10, max_length=2000)
+
+
+class AlertNoteRequest(BaseModel):
+    note: str = Field(min_length=1, max_length=2000)
+
+
+class AlertActivityRead(BaseModel):
+    activity_id: UUID
+    actor_type: str
+    actor_id: UUID
+    action: str
+    details: dict[str, Any]
+    created_at: datetime
+
+
+class AlertActivityPage(BaseModel):
+    items: list[AlertActivityRead]
+    total: int
