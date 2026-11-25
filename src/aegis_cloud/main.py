@@ -1,9 +1,12 @@
 """HTTP application entry point."""
-
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from aegis_cloud import __version__
 from aegis_cloud.config import Settings, get_settings
+from aegis_cloud.db import build_engine
+from aegis_cloud.routes import router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -19,6 +22,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url=None if runtime.environment == "production" else "/docs",
         redoc_url=None if runtime.environment == "production" else "/redoc",
     )
+    application.state.engine = build_engine(runtime.database_url)
+    application.include_router(router)
 
     @application.middleware("http")
     async def security_headers(request, call_next):
@@ -39,7 +44,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @application.get("/ready", tags=["operations"])
     def readiness() -> dict[str, str]:
-        """Configuration readiness; database connectivity is added with persistence."""
+        """Report ready only when the configured database accepts a query."""
+        try:
+            with application.state.engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        except SQLAlchemyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Persistence dependency unavailable",
+            ) from exc
         return {"status": "ready"}
 
     return application
