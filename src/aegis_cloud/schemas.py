@@ -139,6 +139,9 @@ class SecurityAlertRead(BaseModel):
     last_seen: datetime
     evidence_event_ids: list[UUID]
     evidence_count: int
+    assigned_operator_id: UUID | None
+    resolved_at: datetime | None
+    resolution_summary: str | None
     created_at: datetime
     updated_at: datetime
 
