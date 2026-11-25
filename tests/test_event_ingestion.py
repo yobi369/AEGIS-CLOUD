@@ -66,7 +66,9 @@ def test_event_is_bound_to_credential_tenant_and_audited(tenant_environment):
 
     with factory() as session:
         event = session.scalar(
-            select(TelemetryEvent).where(TelemetryEvent.event_id == body["event_id"])
+            select(TelemetryEvent).where(
+                TelemetryEvent.event_id == body["event_id"]
+            )
         )
         audit = session.scalar(
             select(AuditRecord).where(AuditRecord.target_id == event.event_id)
