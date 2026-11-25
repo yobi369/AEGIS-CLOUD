@@ -2,8 +2,8 @@
 
 import argparse
 import json
-from datetime import UTC, datetime
 import secrets
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session, sessionmaker
