@@ -100,6 +100,29 @@ Alert IDs are always looked up together with the authenticated organization ID. 
 
 Lifecycle transitions are deliberately constrained: open → acknowledged → resolved. Resolved alerts cannot be reassigned or receive additional notes. A new detection may reopen a resolved alert if subsequent qualifying evidence is observed; this reopening is recorded in the alert's audit trail.
 
+## Incident intelligence
+
+### `GET /v1/incidents?limit=50&offset=0&status=open`
+
+Requires `incident.read`, granted to owners, admins, and security operators.
+Returns tenant-scoped incident candidates and the UUIDs of their linked source
+alerts. The optional status filter accepts `open`, `investigating`, or
+`resolved`.
+
+### `GET /v1/incidents/{incident_id}`
+
+Returns one incident candidate and its source alert references. A missing or
+cross-tenant incident returns `404`.
+
+The first correlation rule requires at least two alerts in a rolling 30-minute
+window and evidence from at least two distinct agents in the same organization.
+It records a low-confidence cluster based only on temporal proximity and agent
+diversity. This is not proof of a shared actor, campaign, or causal relationship.
+Incident creation and its system audit record occur in the telemetry-ingestion
+transaction. Incident alert links enforce organization consistency in the
+database. Incident timelines, analyst incident lifecycle, and response proposals
+are not implemented in this milestone.
+
 ## Operator audit history
 
 ### `GET /v1/audit?limit=50&offset=0`
