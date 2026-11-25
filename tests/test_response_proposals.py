@@ -180,7 +180,9 @@ def test_security_operator_cannot_approve_proposal(db_session):
     proposal = create_proposal(
         db_session, proposer, incident.id, proposal_request(agent.id)
     )
-    security_operator = AuthenticatedOperator(uuid4(), proposer.organization_id, "security_operator")
+    security_operator = AuthenticatedOperator(
+        uuid4(), proposer.organization_id, "security_operator"
+    )
 
     with pytest.raises(AuthorizationDenied):
         decide_proposal(
