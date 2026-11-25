@@ -213,3 +213,45 @@ def test_result_rejects_unconfirmed_termination():
 
     with pytest.raises(SandboxContractViolation, match="destruction confirmation"):
         validate_job_result(handle, result)
+
+
+
+def test_running_observation_requires_started_at():
+    handle = _handle()
+    observation = SandboxJobObservation(
+        job_id=handle.job_id,
+        status=SandboxJobStatus.RUNNING,
+        observed_at=datetime.now(UTC),
+    )
+
+    with pytest.raises(SandboxContractViolation, match="requires started_at"):
+        validate_job_observation(handle, observation)
+
+
+def test_queued_observation_rejects_start_timestamp():
+    handle = _handle()
+    now = datetime.now(UTC)
+    observation = SandboxJobObservation(
+        job_id=handle.job_id,
+        status=SandboxJobStatus.QUEUED,
+        started_at=now,
+        observed_at=now,
+    )
+
+    with pytest.raises(SandboxContractViolation, match="queued state"):
+        validate_job_observation(handle, observation)
+
+
+def test_non_terminal_observation_rejects_finished_timestamp():
+    handle = _handle()
+    now = datetime.now(UTC)
+    observation = SandboxJobObservation(
+        job_id=handle.job_id,
+        status=SandboxJobStatus.RUNNING,
+        started_at=now - timedelta(seconds=1),
+        finished_at=now,
+        observed_at=now,
+    )
+
+    with pytest.raises(SandboxContractViolation, match="non-terminal"):
+        validate_job_observation(handle, observation)
