@@ -475,19 +475,6 @@ def test_alert_investigation_lifecycle_is_audited_and_tenant_scoped(
 ):
     client, factory, values = operator_environment
     with factory() as session:
-        timeline_time = utc_now()
-        event_id = uuid4()
-        session.add(
-            TelemetryEvent(
-                organization_id=values["org_one_id"],
-                agent_id=values["agent_one_id"],
-                event_id=event_id,
-                schema_version=1,
-                event_type="auth.login.failed",
-                occurred_at=timeline_time - timedelta(minutes=5),
-                payload={"secret": "must-not-appear-in-incident-timeline"},
-            )
-        )
         alert = SecurityAlert(
             organization_id=values["org_one_id"],
             fingerprint="c" * 64,
@@ -581,10 +568,10 @@ def test_alert_lifecycle_rejects_invalid_transitions_and_foreign_assignee(
             confidence="moderate",
             summary="Test alert",
             status="open",
-            first_seen=timeline_time - timedelta(minutes=5),
-            last_seen=timeline_time - timedelta(minutes=5),
-            evidence_event_ids=[str(event_id)],
-            evidence_count=1,
+            first_seen=utc_now(),
+            last_seen=utc_now(),
+            evidence_event_ids=[],
+            evidence_count=0,
         )
         session.add(alert)
         session.commit()
@@ -656,6 +643,19 @@ def test_incident_routes_are_tenant_scoped_and_role_protected(operator_environme
             )
         )
         session.commit()
+        timeline_time = utc_now()
+        event_id = uuid4()
+        session.add(
+            TelemetryEvent(
+                organization_id=values["org_one_id"],
+                agent_id=values["agent_one_id"],
+                event_id=event_id,
+                schema_version=1,
+                event_type="auth.login.failed",
+                occurred_at=timeline_time - timedelta(minutes=5),
+                payload={"secret": "must-not-appear-in-incident-timeline"},
+            )
+        )
         alert = SecurityAlert(
             organization_id=values["org_one_id"],
             fingerprint="route-incident-alert",
@@ -665,10 +665,10 @@ def test_incident_routes_are_tenant_scoped_and_role_protected(operator_environme
             confidence="moderate",
             summary="Repeated failed authentication attempts",
             status="open",
-            first_seen=utc_now(),
-            last_seen=utc_now(),
-            evidence_event_ids=[],
-            evidence_count=0,
+            first_seen=timeline_time - timedelta(minutes=5),
+            last_seen=timeline_time - timedelta(minutes=5),
+            evidence_event_ids=[str(event_id)],
+            evidence_count=1,
         )
         session.add(alert)
         session.flush()
