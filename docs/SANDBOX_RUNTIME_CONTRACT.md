@@ -19,7 +19,8 @@ The architecture decision and required trust controls are recorded in [ADR 0001]
 - `SandboxJobObservation`: normalized lifecycle state.
 - `SandboxJobResult` and `SandboxArtifactRef`: untrusted outcome and quarantined artifact metadata.
 - `require_high_assurance_capabilities`: admission policy rejecting providers that do not declare the required controls.
-- `validate_job_observation` and `validate_job_result`: consumer-side checks for handle binding, timezone-aware lifecycle timestamps, terminal-state evidence, confirmed destruction, and bounded artifact metadata.
+- `validate_job_observation` and `validate_job_result`: consumer-side checks for handle binding, timezone-aware lifecycle timestamps, state/timestamp consistency, terminal-state evidence, confirmed destruction, and bounded artifact metadata.
+- `tests/sandbox_conformance.py`: reusable async conformance harness for provider-specific integration suites. It checks declared admission controls, distinct per-job identities, normalized observations, terminal result metadata, and positive destruction confirmation. Its in-repository fixture is test-only and is not a sandbox provider.
 
 ## Admission policy
 
@@ -63,4 +64,4 @@ No adapter may expose production credentials to a guest or use the sandbox to ex
 
 ## Verification
 
-Unit tests cover schema bounds, rejection of arbitrary command/environment fields, immutable job specifications, fail-closed capability admission, handle substitution, timestamp ordering/awareness, terminal-state evidence, termination confirmation, and bounded result envelopes. They do not prove hypervisor isolation, egress enforcement, credential separation, or real job destruction because no provider is implemented.
+Unit tests cover schema bounds, rejection of arbitrary command/environment fields, immutable job specifications, fail-closed capability admission, handle substitution, timestamp ordering/awareness, state/timestamp consistency, terminal-state evidence, termination confirmation, and bounded result envelopes. The reusable conformance harness is self-tested against an explicitly in-memory test fixture; a future provider must run it against its own isolated integration environment. These tests do not prove hypervisor isolation, egress enforcement, credential separation, or real job destruction because no provider is implemented.
