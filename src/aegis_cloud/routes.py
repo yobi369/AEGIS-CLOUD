@@ -24,6 +24,8 @@ from aegis_cloud.schemas import (
     DashboardAuditSummary,
     DashboardEventSummary,
     DashboardOverview,
+    IncidentPage,
+    IncidentRead,
     SecurityAlertPage,
     SecurityAlertRead,
     TelemetryEventAccepted,
@@ -46,8 +48,11 @@ from aegis_cloud.services import (
     acknowledge_security_alert,
     add_alert_investigation_note,
     assign_security_alert,
+    correlate_tenant_incident,
     get_dashboard_overview,
+    get_incident,
     list_agents,
+    list_incidents,
     list_alert_activity,
     list_audit_records,
     list_security_alerts,
@@ -95,6 +100,12 @@ def ingest_event(
         session.add_all([record, audit])
         session.flush()
         persist_detection_alerts(
+            session,
+            agent.organization_id,
+            window_end=event.occurred_at,
+            actor_id=agent.agent_id,
+        )
+        correlate_tenant_incident(
             session,
             agent.organization_id,
             window_end=event.occurred_at,
@@ -489,3 +500,62 @@ def get_alert_activity_endpoint(
         ],
         total=total,
     )
+
+
+
+def _incident_read(session: Session, operator: AuthenticatedOperator, incident) -> IncidentRead:
+    _stored_incident, alert_ids = get_incident(session, operator, incident.id)
+    return IncidentRead(
+        incident_id=incident.id,
+        title=incident.title,
+        summary=incident.summary,
+        severity=incident.severity,
+        confidence=incident.confidence,
+        status=incident.status,
+        correlation_window_start=incident.correlation_window_start,
+        correlation_window_end=incident.correlation_window_end,
+        first_seen=incident.first_seen,
+        last_seen=incident.last_seen,
+        alert_ids=alert_ids,
+        created_at=incident.created_at,
+        updated_at=incident.updated_at,
+    )
+
+
+@router.get("/incidents", response_model=IncidentPage, tags=["operator"])
+def get_incident_list(
+    limit: int = Query(50, ge=1, le=100),  # noqa: B008
+    offset: int = Query(0, ge=0),  # noqa: B008
+    incident_status: str | None = Query(
+        None, alias="status", pattern="^(open|investigating|resolved)$"
+    ),  # noqa: B008
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_READ)  # noqa: B008
+    ),
+) -> IncidentPage:
+    """List explainable incident candidates scoped to the authenticated tenant."""
+    incidents, total = list_incidents(
+        session, operator, limit=limit, offset=offset, status=incident_status
+    )
+    return IncidentPage(
+        items=[_incident_read(session, operator, incident) for incident in incidents],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/incidents/{incident_id}", response_model=IncidentRead, tags=["operator"])
+def get_incident_detail(
+    incident_id: UUID,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_READ)  # noqa: B008
+    ),
+) -> IncidentRead:
+    """Read one incident candidate and its source alert references."""
+    incident, _alert_ids = get_incident(session, operator, incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return _incident_read(session, operator, incident)
