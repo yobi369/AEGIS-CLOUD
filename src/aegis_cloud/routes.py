@@ -10,15 +10,15 @@ from aegis_cloud.authorization import Permission
 from aegis_cloud.db import get_db
 from aegis_cloud.models import AuditRecord, TelemetryEvent
 from aegis_cloud.schemas import (
+    AgentPage,
+    AgentRevoked,
+    AgentSummary,
     AlertAcknowledgeRequest,
     AlertActivityPage,
     AlertActivityRead,
     AlertAssignRequest,
     AlertNoteRequest,
     AlertResolveRequest,
-    AgentPage,
-    AgentRevoked,
-    AgentSummary,
     AuditRecordPage,
     AuditRecordRead,
     DashboardAuditSummary,
@@ -47,8 +47,8 @@ from aegis_cloud.services import (
     add_alert_investigation_note,
     assign_security_alert,
     get_dashboard_overview,
-    list_alert_activity,
     list_agents,
+    list_alert_activity,
     list_audit_records,
     list_security_alerts,
     list_telemetry_events,
