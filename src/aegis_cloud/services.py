@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from aegis_cloud.authorization import AuthorizationDenied, Permission, require_permission
+from aegis_cloud.authorization import Permission, require_permission
 from aegis_cloud.models import Agent, AuditRecord
 from aegis_cloud.security import AuthenticatedOperator
 
