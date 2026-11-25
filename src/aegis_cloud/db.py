@@ -12,12 +12,13 @@ from sqlalchemy.pool import StaticPool
 def build_engine(database_url: str) -> Engine:
     """Build an engine with safe local SQLite behavior for tests and development."""
     options: dict = {"pool_pre_ping": True}
+    if database_url.startswith("sqlite"):
+        options["connect_args"] = {"check_same_thread": False}
+        if database_url in {"sqlite://", "sqlite:///:memory:"}:
+            options["poolclass"] = StaticPool
+
     engine = create_engine(database_url, **options)
     if database_url.startswith("sqlite"):
-        if database_url in {"sqlite://", "sqlite:///:memory:"}:
-            engine.dispose()
-            options["poolclass"] = StaticPool
-            engine = create_engine(database_url, **options)
 
         @event.listens_for(engine, "connect")
         def enable_sqlite_foreign_keys(connection, _record):
