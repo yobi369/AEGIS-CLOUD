@@ -36,6 +36,9 @@
 - [x] GitHub Actions quality workflow for Python 3.11 and 3.12.
 - [x] PostgreSQL 16 migration verification and test execution in CI.
 
+
+- [x] Provider-neutral sandbox adapter protocol and typed lifecycle models; high-assurance capability admission rejects shared-kernel containers and missing declared controls. No concrete provider, VM, container, or external job runtime is implemented.
+
 ## Not implemented or not yet verified
 
 - [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.
@@ -55,6 +58,8 @@
 Response proposal and dry-run details: [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).
 
 In-memory simulation details: [Isolated response simulation](ISOLATED_RESPONSE_SIMULATION.md).
+
+Sandbox adapter contract: [Sandbox runtime adapter contract](SANDBOX_RUNTIME_CONTRACT.md).
 
 ## Security and deployment boundary
 
