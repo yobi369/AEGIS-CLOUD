@@ -9,8 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from aegis_cloud.broker_job_persistence_model import BrokerJob
 from aegis_cloud.broker_recovery_evidence_model import BrokerRecoveryEvidence
+from aegis_cloud.broker_job_persistence_model import BrokerJob
 
 
 GENESIS_HASH = "0" * 64
@@ -70,10 +70,14 @@ class RecoveryEvidenceInput(BaseModel):
             if isinstance(item, dict):
                 for key, nested in item.items():
                     if not isinstance(key, str) or not key or len(key) > 80:
-                        raise ValueError("evidence_data keys must be non-empty strings up to 80 characters")
+                        raise ValueError(
+                            "evidence_data keys must be non-empty strings up to 80 characters"
+                        )
                     normalized = key.lower().replace("-", "_")
                     if any(part in normalized for part in _FORBIDDEN_KEY_PARTS):
-                        raise ValueError("evidence_data contains a prohibited sensitive or executable field")
+                        raise ValueError(
+                            "evidence_data contains a prohibited sensitive or executable field"
+                        )
                     inspect(nested, depth + 1)
             elif isinstance(item, list):
                 if len(item) > 100:
@@ -230,7 +234,9 @@ class SqlBrokerRecoveryEvidenceStore:
                 previous_hash=existing.previous_hash,
             )
             if expected != existing.record_hash:
-                raise RecoveryEvidenceError("existing evidence key conflicts with supplied evidence")
+                raise RecoveryEvidenceError(
+                    "existing evidence key conflicts with supplied evidence"
+                )
             return _to_record(existing)
 
         previous = self._session.scalar(
