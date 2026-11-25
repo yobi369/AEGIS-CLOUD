@@ -86,10 +86,14 @@ Non-privileged broker protocol contracts: `aegis_cloud.host_broker_protocol` (sc
 
 Broker job-state and idempotency contract: [Broker job-state and idempotency](BROKER_JOB_STATE_IDEMPOTENCY.md).
 
-Broker crash-recovery contract: [Broker crash recovery](BROKER_CRASH_RECOVERY_CONTRACT.md); design and fail-closed state guard only.
+Broker crash-recovery contract: [Broker crash recovery](BROKER_CRASH_RECOVERY_CONTRACT.md); includes a pure evidence classifier and PostgreSQL recovery lease coordination, but no recovery worker or host operations.
 
 - [x] SQLAlchemy-backed broker job persistence with tenant-scoped database uniqueness, stable idempotent retries, tenant-filtered reads, and revision-checked atomic state transitions; migration `0008_broker_jobs`.
-- [x] Append-only tenant/job-scoped dispatch-intent event ledger with unique event keys, launch-attempt binding, per-job sequence, and transactionally coupled `queued -> starting` transition; migration `0009_broker_job_events`. PostgreSQL verification pending.
+- [x] Append-only tenant/job-scoped dispatch-intent event ledger with unique event keys, launch-attempt binding, per-job sequence, and transactionally coupled `queued -> starting` transition; migration `0009_broker_job_events`. Verified passing in Python 3.11 and 3.12 CI.
 - [x] PostgreSQL 16 integration tests for concurrent idempotent reservations, competing compare-and-set writers, transaction rollback, savepoint recovery, and frozen indeterminate state; verified passing in Python 3.11 and 3.12 CI on the current PR head.
 - [x] Fail-closed crash-recovery state guard: generic transitions cannot move a job out of `indeterminate`.
 - [x] Broker crash-recovery contract defining recovery-only startup, durable dispatch intent, resource ownership checks, evidence-first reconciliation, host quarantine, and failure-injection gates (design only).
+
+
+- [x] PostgreSQL-only recovery lease persistence and fencing; migration `0010_broker_recovery_leases`. Competing ownership, expiry takeover, renewal/release, and stale-owner rejection tests passed in Python 3.11 and 3.12 CI.
+- [x] Pure recovery evidence classifier; tests cover queued-without-intent, uncertain dispatch, unavailable host observations, active resource observations, and independently verified terminal evidence. Verified passing in Python 3.11 and 3.12 CI.
