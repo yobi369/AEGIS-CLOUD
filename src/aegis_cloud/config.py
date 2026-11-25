@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     @classmethod
     def validate_production_database(cls, value: str, info):
         if info.data.get("environment") == "production" and not value.startswith(
-            ("postgresql://", "postgresql+psycopg://")
+            ("postgresql+psycopg://",)
         ):
             raise ValueError("production requires a PostgreSQL database URL")
         return value
