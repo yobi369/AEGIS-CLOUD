@@ -1,0 +1,46 @@
+"""Create tenant, agent, telemetry, and audit tables."""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "0001_tenant_telemetry"
+down_revision = None
+branch_labels = None
+depends_on = None
+
+def upgrade() -> None:
+    op.create_table("organizations",
+        sa.Column("id", sa.Uuid(), nullable=False), sa.Column("name", sa.String(160), nullable=False),
+        sa.Column("is_active", sa.Boolean(), nullable=False), sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id"))
+    op.create_table("agents",
+        sa.Column("id", sa.Uuid(), nullable=False), sa.Column("organization_id", sa.Uuid(), nullable=False),
+        sa.Column("name", sa.String(120), nullable=False), sa.Column("token_hash", sa.String(64), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False), sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+        sa.ForeignKeyConstraint(["organization_id"], ["organizations.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"), sa.UniqueConstraint("organization_id", "id", name="uq_agents_org_id"))
+    op.create_index("ix_agents_token_hash", "agents", ["token_hash"], unique=True)
+    op.create_table("telemetry_events",
+        sa.Column("id", sa.Uuid(), nullable=False), sa.Column("organization_id", sa.Uuid(), nullable=False),
+        sa.Column("agent_id", sa.Uuid(), nullable=False), sa.Column("event_id", sa.Uuid(), nullable=False),
+        sa.Column("schema_version", sa.Integer(), nullable=False), sa.Column("event_type", sa.String(100), nullable=False),
+        sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False), sa.Column("received_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("payload", sa.JSON(), nullable=False),
+        sa.ForeignKeyConstraint(["organization_id", "agent_id"], ["agents.organization_id", "agents.id"], name="fk_event_agent_same_org", ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"), sa.UniqueConstraint("organization_id", "agent_id", "event_id", name="uq_event_agent_idempotency"))
+    op.create_index("ix_events_org_received", "telemetry_events", ["organization_id", "received_at"])
+    op.create_table("audit_records",
+        sa.Column("id", sa.Uuid(), nullable=False), sa.Column("organization_id", sa.Uuid(), nullable=False),
+        sa.Column("actor_type", sa.String(40), nullable=False), sa.Column("actor_id", sa.Uuid(), nullable=False),
+        sa.Column("action", sa.String(100), nullable=False), sa.Column("target_id", sa.Uuid(), nullable=False),
+        sa.Column("details", sa.JSON(), nullable=False), sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(["organization_id"], ["organizations.id"], ondelete="CASCADE"), sa.PrimaryKeyConstraint("id"))
+    op.create_index("ix_audit_org_created", "audit_records", ["organization_id", "created_at"])
+
+def downgrade() -> None:
+    op.drop_index("ix_audit_org_created", table_name="audit_records")
+    op.drop_table("audit_records")
+    op.drop_index("ix_events_org_received", table_name="telemetry_events")
+    op.drop_table("telemetry_events")
+    op.drop_index("ix_agents_token_hash", table_name="agents")
+    op.drop_table("agents")
+    op.drop_table("organizations")
