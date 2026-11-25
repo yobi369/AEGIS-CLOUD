@@ -43,7 +43,7 @@ Cloud providers and identity providers are dependencies, not substitutes for app
 | Cross-tenant intelligence leakage | Shared indicator includes customer identifiers | Explicit opt-in sharing, minimization, review, aggregation thresholds where applicable |
 | Supply-chain compromise | Malicious dependency or build artifact | Lockfiles, dependency scanning, provenance, signed releases, minimal build permissions |
 | Audit tampering | Privileged user edits or deletes security records | Append-oriented audit design, restricted write path, external immutable export where required |
-| Unsafe remediation | AI-generated patch disables a production service | Human approval, allowlisted action types, isolated testing, staged rollout, rollback, post-action verification |
+| Unsafe remediation | AI-generated patch disables a production service | Human approval, allowlisted action types, isolated testing, staged rollout, rollback, post-action verification |\n| Simulation mistaken for execution | An operator interprets a fixture transition as proof that a live agent was revoked | Distinct simulation mode and IDs, explicit non-execution fields, immutable disposable fixture, audit evidence, no live-object mutation |
 | Stale or revoked approval | An approved proposal is evaluated after expiry or after the approver loses membership | Recheck approval, expiry, approver status, tenant membership, target state, and current role permissions at the dry-run boundary |
 | Denial of service | Oversized event floods ingestion | Request limits, quotas, backpressure, bounded queues, abuse monitoring |
 | Secret exposure | Tokens appear in logs or exception traces | Secret redaction, managed secret storage, short-lived credentials, log review |
@@ -68,7 +68,7 @@ Cloud providers and identity providers are dependencies, not substitutes for app
 - URL-fetching components reject loopback, private, link-local, reserved, and metadata destinations, including redirect and DNS-rebinding cases.
 - An unapproved, self-approved, expired, cross-tenant, stale, or unauthorized response proposal is ineligible at the dry-run gate.
 - A dry-run audit write failure returns an error and never produces an eligible result.
-- Dry-run evaluation never changes agent state or invokes an executor.
+- Dry-run evaluation never changes agent state or invokes an executor.\n- In-memory simulation changes only a fresh immutable fixture; the live agent row, credentials, and external systems remain untouched.\n- Simulation audit failure returns an error and never reports an audited simulation result.
 - Failed audit persistence prevents protected state changes.
 - Secrets are absent from application logs and error responses.
 
