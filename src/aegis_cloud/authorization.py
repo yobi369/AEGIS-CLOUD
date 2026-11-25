@@ -25,6 +25,7 @@ class Permission(StrEnum):
     AGENT_ROTATE = "agent.rotate"
     TELEMETRY_READ = "telemetry.read"
     AUDIT_READ = "audit.read"
+    ALERT_READ = "alert.read"
     POLICY_MANAGE = "policy.manage"
     REMEDIATION_APPROVE = "remediation.approve"
 
@@ -46,6 +47,7 @@ _ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             Permission.AGENT_ROTATE,
             Permission.TELEMETRY_READ,
             Permission.AUDIT_READ,
+            Permission.ALERT_READ,
             Permission.POLICY_MANAGE,
             Permission.REMEDIATION_APPROVE,
         }
@@ -56,13 +58,10 @@ _ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             Permission.AGENT_READ,
             Permission.TELEMETRY_READ,
             Permission.AUDIT_READ,
+            Permission.ALERT_READ,
         }
     ),
-    Role.AUDITOR: frozenset(
-        {
-            Permission.AUDIT_READ,
-        }
-    ),
+    Role.AUDITOR: frozenset({Permission.AUDIT_READ}),
 }
 
 
@@ -73,12 +72,10 @@ def has_permission(role: Role | str, permission: Permission | str) -> bool:
         normalized_permission = Permission(permission)
     except (TypeError, ValueError):
         return False
-    return normalized_permission in _ROLE_PERMISSIONS.get(
-        normalized_role, frozenset()
-    )
+    return normalized_permission in _ROLE_PERMISSIONS.get(normalized_role, frozenset())
 
 
 def require_permission(role: Role | str, permission: Permission | str) -> None:
-    """Raise AuthorizationDenied unless the role explicitly grants permission."""
+    """Raise AuthorizationDenied unless the role explicitly grants the permission."""
     if not has_permission(role, permission):
         raise AuthorizationDenied("Operator is not authorized for this action.")
