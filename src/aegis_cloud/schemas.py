@@ -225,3 +225,19 @@ class IncidentTimelinePage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class IncidentAcknowledgeRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class IncidentAssignRequest(BaseModel):
+    operator_id: UUID
+
+
+class IncidentResolveRequest(BaseModel):
+    resolution_summary: str = Field(min_length=10, max_length=2000)
+
+
+class IncidentNoteRequest(BaseModel):
+    note: str = Field(min_length=1, max_length=2000)
