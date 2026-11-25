@@ -143,10 +143,30 @@ def evaluate_response_dry_run(
             )
         )
 
+    approval_audit_records = (
+        session.scalars(
+            select(AuditRecord).where(
+                AuditRecord.organization_id == operator.organization_id,
+                AuditRecord.actor_type == "operator",
+                AuditRecord.actor_id == proposal.decided_by,
+                AuditRecord.action == "response.proposal.approved",
+                AuditRecord.target_id == proposal.incident_id,
+            )
+        ).all()
+        if proposal.decided_by is not None
+        else []
+    )
+    approval_audited = any(
+        record.details.get("proposal_id") == str(proposal.id)
+        and record.details.get("execution_performed") is False
+        for record in approval_audit_records
+    )
     approval_valid = (
         proposal.status == "approved"
+        and proposal.decided_at is not None
         and proposal.decided_by is not None
         and proposal.decided_by != proposal.requested_by
+        and approval_audited
         and approver is not None
         and approver.is_active
         and approver.revoked_at is None
