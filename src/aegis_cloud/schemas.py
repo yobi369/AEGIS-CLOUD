@@ -195,6 +195,9 @@ class IncidentRead(BaseModel):
     first_seen: datetime
     last_seen: datetime
     alert_ids: list[UUID]
+    assigned_operator_id: UUID | None = None
+    resolved_at: datetime | None = None
+    resolution_summary: str | None = None
     created_at: datetime
     updated_at: datetime
 
