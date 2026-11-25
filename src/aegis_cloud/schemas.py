@@ -204,3 +204,24 @@ class IncidentPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class IncidentTimelineEntry(BaseModel):
+    entry_id: UUID
+    entry_type: Literal["telemetry_event", "alert_activity", "incident_activity"]
+    occurred_at: datetime
+    action: str
+    summary: str
+    actor_type: str | None = None
+    actor_id: UUID | None = None
+    agent_id: UUID | None = None
+    alert_id: UUID | None = None
+    event_id: UUID | None = None
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class IncidentTimelinePage(BaseModel):
+    items: list[IncidentTimelineEntry]
+    total: int
+    limit: int
+    offset: int
