@@ -2,6 +2,7 @@ import json
 from uuid import UUID
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -16,7 +17,6 @@ from aegis_cloud.admin import (
 )
 from aegis_cloud.models import Agent, Operator, Organization, OrganizationMembership
 from aegis_cloud.security import hash_token, resolve_operator
-from fastapi import HTTPException
 
 
 def test_local_provisioning_creates_org_and_stores_only_token_hash(
