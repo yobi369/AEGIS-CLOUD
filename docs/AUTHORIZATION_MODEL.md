@@ -37,20 +37,32 @@ The operator authentication helper:
 
 Agent and operator credentials are resolved against separate tables and cannot be used interchangeably. A token does not grant access to any other tenant merely because the operator belongs to one tenant.
 
-The `require_operator_permission` dependency applies the existing deny-by-default role policy and returns HTTP 403 for denied permissions. It is a reusable enforcement dependency for future operator routes.
+The `require_operator_permission` dependency applies the existing deny-by-default role policy and returns HTTP 403 for denied permissions.
+
+## Service-boundary enforcement and audit attribution
+
+The first protected service operation is `revoke_agent`:
+- It checks `agent.revoke` against the role on the authenticated operator identity.
+- It scopes the agent lookup to both the target ID and the operator's authenticated organization. A cross-tenant target is indistinguishable from a missing target.
+- It records `actor_type=operator` and the verified operator ID; caller-supplied actor or tenant fields are not accepted.
+- The agent revocation and audit row are committed in one database transaction. A persistence failure rolls back the mutation and audit record together.
+- Repeated revocation is rejected rather than silently reported as a new successful action.
+
+This is a service-layer operation, not yet an exposed HTTP endpoint. Future privileged routes must authenticate the operator and call the service; route-level dependencies alone are not the security boundary.
 
 ## Current boundary and limitations
 
-These helpers and their unit tests are implemented, but they are not yet attached to any privileged operator HTTP routes because no such routes currently exist. Operator authentication is therefore not yet a complete public API login or session system. The selected-organization header is a tenant selector, not proof of membership; the database lookup is the proof.
+Operator authentication and service-level agent revocation are implemented. There are still no privileged operator HTTP routes, public operator enrollment/login flow, operator token rotation/revocation commands, or complete administrative service surface. The selected-organization header is a tenant selector, not proof of membership; the database lookup is the proof.
 
-Operator token rotation and revocation commands, remote enrollment, rate limiting, and audit attribution for privileged API actions remain future work. Do not expose privileged endpoints until they use both the authentication and permission dependencies and write audit records using the verified operator identity.
+The audit database trigger blocks ordinary UPDATE and DELETE operations, but a database owner or superuser can bypass it. This is not cryptographic immutability or externally anchored tamper evidence.
 
 ## Security invariants
 
 1. Resolve operator identity from a verified operator-only credential.
 2. Resolve active membership for the explicitly selected organization.
 3. Derive role from persisted membership, never request data.
-4. Check permission at each privileged service or route boundary.
-5. Deny if identity, membership, tenant scope, role, or permission is missing.
+4. Check permission at each privileged service boundary.
+5. Scope every target lookup to the authenticated organization.
 6. Attribute privileged actions to the verified operator.
-7. Never let an agent credential or AI/model output acquire operator privileges.
+7. Commit protected mutations and audit records atomically; fail closed on audit persistence failure.
+8. Never let an agent credential or AI/model output acquire operator privileges.
