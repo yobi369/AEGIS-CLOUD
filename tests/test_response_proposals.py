@@ -60,7 +60,7 @@ def setup_records(session):
     session.add_all([incident, agent, foreign_agent])
     session.commit()
     proposer_identity = AuthenticatedOperator(
-        proposer.id, org.id, "security_operator"
+        proposer.id, org.id, "admin"
     )
     approver_identity = AuthenticatedOperator(
         approver.id, org.id, "admin"
