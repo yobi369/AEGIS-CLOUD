@@ -5,12 +5,11 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from aegis_cloud.authorization import Permission
 from aegis_cloud.admin import create_operator_credential, create_organization, issue_agent_credential
+from aegis_cloud.authorization import Permission
 from aegis_cloud.models import Operator, Organization, OrganizationMembership
 from aegis_cloud.security import (
     AuthenticatedOperator,
-    hash_token,
     require_operator_permission,
     resolve_operator,
 )
