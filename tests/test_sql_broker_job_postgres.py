@@ -6,6 +6,7 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.orm import sessionmaker
 
 from aegis_cloud.broker_job_event_model import BrokerJobEvent
@@ -22,6 +23,11 @@ from aegis_cloud.host_broker_protocol import (
 from aegis_cloud.models import Organization
 from aegis_cloud.sandbox_runtime import SandboxJobSpec
 from aegis_cloud.sql_broker_job_store import SqlBrokerJobStore
+from aegis_cloud.sql_broker_recovery_lease_store import (
+    BrokerRecoveryLeaseError,
+    SqlBrokerRecoveryLeaseStore,
+)
+from aegis_cloud.broker_recovery_lease_model import BrokerRecoveryLease
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("AEGIS_TEST_DATABASE_URL", "sqlite://").startswith("sqlite"),
@@ -286,3 +292,158 @@ def test_postgres_dispatch_intent_rejects_wrong_revision_or_state(db_session):
         )
     db_session.rollback()
     assert db_session.query(BrokerJobEvent).filter_by(job_id=reservation.job_id).count() == 0
+
+
+
+def make_indeterminate_job(session, tenant_id):
+    reservation = SqlBrokerJobStore(session).reserve(make_request(tenant_id))
+    current = SqlBrokerJobStore(session).transition(
+        tenant_id=tenant_id,
+        job_id=reservation.job_id,
+        expected_revision=0,
+        new_state=BrokerJobState.INDETERMINATE,
+    )
+    session.commit()
+    return current
+
+
+def test_postgres_recovery_lease_excludes_competing_owner_and_fences_takeover(db_session):
+    tenant_id = create_tenant(db_session)
+    job = make_indeterminate_job(db_session, tenant_id)
+    first_owner, second_owner = uuid4(), uuid4()
+    leases = SqlBrokerRecoveryLeaseStore(db_session)
+
+    first = leases.acquire(
+        tenant_id=tenant_id, job_id=job.job_id, owner_id=first_owner, lease_seconds=30
+    )
+    assert first is not None
+    assert first.fencing_token == 1
+    db_session.commit()
+
+    assert leases.acquire(
+        tenant_id=tenant_id, job_id=job.job_id, owner_id=second_owner
+    ) is None
+    db_session.commit()
+
+    renewed = leases.renew(
+        tenant_id=tenant_id,
+        job_id=job.job_id,
+        owner_id=first_owner,
+        fencing_token=first.fencing_token,
+        lease_seconds=45,
+    )
+    assert renewed is not None
+    assert renewed.expires_at > first.expires_at
+    db_session.commit()
+
+    released = leases.release(
+        tenant_id=tenant_id,
+        job_id=job.job_id,
+        owner_id=first_owner,
+        fencing_token=first.fencing_token,
+    )
+    assert released is True
+    db_session.commit()
+
+    successor = leases.acquire(
+        tenant_id=tenant_id, job_id=job.job_id, owner_id=second_owner
+    )
+    assert successor is not None
+    assert successor.fencing_token == first.fencing_token + 1
+    assert leases.renew(
+        tenant_id=tenant_id,
+        job_id=job.job_id,
+        owner_id=first_owner,
+        fencing_token=first.fencing_token,
+    ) is None
+    assert leases.release(
+        tenant_id=tenant_id,
+        job_id=job.job_id,
+        owner_id=first_owner,
+        fencing_token=first.fencing_token,
+    ) is False
+    db_session.commit()
+
+
+def test_postgres_expired_recovery_lease_can_be_taken_over_with_new_fence(db_session):
+    from datetime import UTC, datetime, timedelta
+
+    tenant_id = create_tenant(db_session)
+    job = make_indeterminate_job(db_session, tenant_id)
+    first_owner, next_owner = uuid4(), uuid4()
+    leases = SqlBrokerRecoveryLeaseStore(db_session)
+    first = leases.acquire(
+        tenant_id=tenant_id, job_id=job.job_id, owner_id=first_owner
+    )
+    assert first is not None
+    db_session.commit()
+
+    db_session.execute(
+        update(BrokerRecoveryLease)
+        .where(
+            BrokerRecoveryLease.tenant_id == tenant_id,
+            BrokerRecoveryLease.job_id == job.job_id,
+        )
+        .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+    )
+    db_session.commit()
+
+    successor = leases.acquire(
+        tenant_id=tenant_id, job_id=job.job_id, owner_id=next_owner
+    )
+    assert successor is not None
+    assert successor.fencing_token == first.fencing_token + 1
+    assert leases.renew(
+        tenant_id=tenant_id,
+        job_id=job.job_id,
+        owner_id=first_owner,
+        fencing_token=first.fencing_token,
+    ) is None
+    db_session.commit()
+
+
+def test_postgres_concurrent_recovery_claims_have_one_owner(db_session):
+    tenant_id = create_tenant(db_session)
+    job = make_indeterminate_job(db_session, tenant_id)
+    factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
+    barrier = Barrier(2)
+
+    def claim_once(owner_id):
+        with factory() as session:
+            barrier.wait(timeout=10)
+            lease = SqlBrokerRecoveryLeaseStore(session).acquire(
+                tenant_id=tenant_id, job_id=job.job_id, owner_id=owner_id
+            )
+            session.commit()
+            return lease
+
+    owners = [uuid4(), uuid4()]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(claim_once, owners))
+    winners = [lease for lease in results if lease is not None]
+    assert len(winners) == 1
+    assert winners[0].owner_id in owners
+    assert winners[0].fencing_token == 1
+
+
+def test_postgres_recovery_lease_requires_indeterminate_job_and_postgres(db_session):
+    tenant_id = create_tenant(db_session)
+    reservation = SqlBrokerJobStore(db_session).reserve(make_request(tenant_id))
+    db_session.commit()
+    leases = SqlBrokerRecoveryLeaseStore(db_session)
+
+    with pytest.raises(BrokerRecoveryLeaseError, match="indeterminate"):
+        leases.acquire(
+            tenant_id=tenant_id,
+            job_id=reservation.job_id,
+            owner_id=uuid4(),
+        )
+    db_session.rollback()
+
+    with pytest.raises(BrokerRecoveryLeaseError, match="between 1 and 300"):
+        leases.acquire(
+            tenant_id=tenant_id,
+            job_id=reservation.job_id,
+            owner_id=uuid4(),
+            lease_seconds=0,
+        )
