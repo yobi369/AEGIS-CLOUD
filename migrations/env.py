@@ -3,6 +3,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from aegis_cloud.broker_job_event_model import BrokerJobEvent  # noqa: F401
 from aegis_cloud.broker_job_persistence_model import BrokerJob  # noqa: F401
 from aegis_cloud.config import get_settings
 from aegis_cloud.models import Base
