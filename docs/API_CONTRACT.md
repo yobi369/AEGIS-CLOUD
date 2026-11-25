@@ -45,7 +45,7 @@ Constraints:
 
 The event row and corresponding audit row are written in the same transaction. A failed audit write therefore prevents event acceptance.
 
-## Data minimization
+## Operator agent revocation\n\n`DELETE /v1/agents/{agent_id}` requires an operator bearer token and an explicit tenant selector:\n\n```http\nAuthorization: Bearer <operator-token>\nX-AEGIS-Organization: <organization-uuid>\n```\n\nThe server resolves the operator and active membership from persisted records, derives the role from that membership, and requires `agent.revoke`. The target lookup is scoped to the authenticated organization; a missing or cross-tenant agent returns `404`. An already-revoked agent returns `409`. A successful revocation returns `200` with the agent UUID and `revoked: true`. The mutation and operator-attributed audit record commit atomically. No credential or token hash is returned.\n\n## Data minimization
 
 The API stores the submitted payload as supplied. Edge connectors remain responsible for local minimization and redaction before submission. Do not send packet captures, credentials, secrets, personal data, or raw customer content unless an explicit approved data policy permits it.
 
