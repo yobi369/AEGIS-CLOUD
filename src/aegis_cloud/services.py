@@ -4,7 +4,7 @@ import hashlib
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from aegis_cloud.authorization import Permission, require_permission
@@ -821,3 +821,128 @@ def get_incident(
         )
     )
     return incident, alert_ids
+
+
+
+class IncidentNotFound(Exception):
+    """Raised when an incident is absent from the authenticated organization."""
+
+
+def list_incident_timeline(
+    session: Session,
+    operator: AuthenticatedOperator,
+    incident_id: UUID,
+    *,
+    limit: int = 100,
+    offset: int = 0,
+) -> tuple[list[dict], int]:
+    """Merge linked event metadata and audit-backed analyst activity chronologically."""
+    require_permission(operator.role, Permission.INCIDENT_READ)
+    _validate_page(limit, offset)
+    incident = session.scalar(
+        select(Incident).where(
+            Incident.id == incident_id,
+            Incident.organization_id == operator.organization_id,
+        )
+    )
+    if incident is None:
+        raise IncidentNotFound("Incident not found.")
+
+    alert_ids = list(
+        session.scalars(
+            select(IncidentAlertLink.alert_id).where(
+                IncidentAlertLink.organization_id == operator.organization_id,
+                IncidentAlertLink.incident_id == incident.id,
+            )
+        )
+    )
+    alerts = list(
+        session.scalars(
+            select(SecurityAlert).where(
+                SecurityAlert.organization_id == operator.organization_id,
+                SecurityAlert.id.in_(alert_ids),
+            )
+        )
+    ) if alert_ids else []
+    evidence_ids = {
+        UUID(event_id)
+        for alert in alerts
+        for event_id in alert.evidence_event_ids
+    }
+
+    entries: list[dict] = []
+    if evidence_ids:
+        events = list(
+            session.scalars(
+                select(TelemetryEvent)
+                .where(
+                    TelemetryEvent.organization_id == operator.organization_id,
+                    TelemetryEvent.event_id.in_(evidence_ids),
+                )
+                .order_by(TelemetryEvent.occurred_at.asc(), TelemetryEvent.id.asc())
+            )
+        )
+        for event in events:
+            entries.append(
+                {
+                    "entry_id": event.id,
+                    "entry_type": "telemetry_event",
+                    "occurred_at": event.occurred_at,
+                    "action": event.event_type,
+                    "summary": f"{event.event_type} observed by agent {event.agent_id}",
+                    "actor_type": "agent",
+                    "actor_id": event.agent_id,
+                    "agent_id": event.agent_id,
+                    "alert_id": None,
+                    "event_id": event.event_id,
+                    "details": {"schema_version": event.schema_version},
+                }
+            )
+
+    target_ids = [incident.id, *alert_ids]
+    audit_records = list(
+        session.scalars(
+            select(AuditRecord)
+            .where(
+                AuditRecord.organization_id == operator.organization_id,
+                AuditRecord.target_id.in_(target_ids),
+                or_(
+                    AuditRecord.action.like("incident.%"),
+                    AuditRecord.action.like("alert.%"),
+                    AuditRecord.action == "detection.alert.created",
+                ),
+            )
+            .order_by(AuditRecord.created_at.asc(), AuditRecord.id.asc())
+        )
+    )
+    for record in audit_records:
+        is_incident_activity = record.target_id == incident.id
+        note = record.details.get("note")
+        resolution = record.details.get("resolution_summary")
+        if note:
+            summary = f"Investigation note: {note}"
+        elif resolution:
+            summary = f"Resolution recorded: {resolution}"
+        else:
+            summary = record.action.replace(".", " ")
+        entries.append(
+            {
+                "entry_id": record.id,
+                "entry_type": (
+                    "incident_activity" if is_incident_activity else "alert_activity"
+                ),
+                "occurred_at": record.created_at,
+                "action": record.action,
+                "summary": summary,
+                "actor_type": record.actor_type,
+                "actor_id": record.actor_id,
+                "agent_id": None,
+                "alert_id": None if is_incident_activity else record.target_id,
+                "event_id": None,
+                "details": record.details,
+            }
+        )
+
+    entries.sort(key=lambda item: (item["occurred_at"], str(item["entry_id"])))
+    total = len(entries)
+    return entries[offset : offset + limit], total
