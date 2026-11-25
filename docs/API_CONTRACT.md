@@ -130,8 +130,28 @@ payloads are deliberately omitted; analyst notes and audit details are included
 for investigation context. Missing or cross-tenant incidents return `404`.
 Pagination is bounded to 1–100 entries per request.
 
-Analyst incident lifecycle and human-approved response proposals are not
-implemented in this milestone.
+### Incident investigation and lifecycle
+
+These routes require `incident.manage`, granted to owners, admins, and security
+operators. Every successful mutation appends an operator-attributed audit record
+to the incident timeline.
+
+- `POST /v1/incidents/{incident_id}/acknowledge` — moves an open incident to
+  `investigating`; accepts an optional note.
+- `POST /v1/incidents/{incident_id}/assign` — assigns an unresolved incident
+  to an active operator with active membership in the same organization.
+- `POST /v1/incidents/{incident_id}/notes` — appends an investigation note.
+- `POST /v1/incidents/{incident_id}/resolve` — resolves an investigated
+  incident and requires a 10–2,000 character resolution summary.
+
+Incident IDs are always looked up with the authenticated organization.
+Cross-tenant incidents return `404`; invalid transitions return `409`;
+assignees outside the active tenant membership return `422`. The allowed
+transition is `open → investigating → resolved`. Resolved incidents cannot
+be reassigned or receive new notes. The assignment, lifecycle mutation, and
+audit record are committed atomically.
+
+Human-approved response proposals and production remediation are not implemented.
 
 ## Operator audit history
 
