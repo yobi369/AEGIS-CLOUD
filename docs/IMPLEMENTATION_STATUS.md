@@ -14,7 +14,7 @@
 - [x] Authentication checks credential validity, revocation, and organization activation.
 - [x] Tenant identity is derived from the authenticated agent, never accepted from event input.
 - [x] Version-1 event envelope with timezone validation, strict fields, and a bounded payload.
-- [x] Trusted local CLI for organization creation and one-time agent credential issuance.
+- [x] Trusted local CLI for organization creation, one-time agent credential issuance, and credential revocation.
 - [x] Operator and API contract documentation.
 - [x] Event acceptance and its audit record are committed in one database transaction.
 - [x] Per-agent event idempotency constraint and duplicate rejection.
@@ -25,7 +25,7 @@
 ## Not implemented or not yet verified
 
 - [ ] Organization/user administration and secure operator onboarding.
-- [ ] Production credential issuance/revocation API and key rotation workflow.
+- [ ] Remote administrative credential API and key rotation workflow.
 - [ ] User identity federation, memberships, and role-based authorization.
 - [ ] Production PostgreSQL deployment, backup, restore, and operational failover verification.
 - [ ] Database-enforced append-only audit protection, tamper evidence, and external audit export.
