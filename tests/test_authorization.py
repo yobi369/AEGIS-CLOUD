@@ -12,12 +12,16 @@ from aegis_cloud.authorization import (
 @pytest.mark.parametrize(
     ("role", "permission", "allowed"),
     [
+        (Role.OWNER, Permission.DASHBOARD_READ, True),
         (Role.OWNER, Permission.OPERATOR_MANAGE, True),
+        (Role.ADMIN, Permission.DASHBOARD_READ, True),
         (Role.ADMIN, Permission.AGENT_ROTATE, True),
+        (Role.SECURITY_OPERATOR, Permission.DASHBOARD_READ, True),
         (Role.SECURITY_OPERATOR, Permission.AGENT_READ, True),
         (Role.SECURITY_OPERATOR, Permission.TELEMETRY_READ, True),
         (Role.SECURITY_OPERATOR, Permission.AGENT_REVOKE, False),
         (Role.ADMIN, Permission.AGENT_READ, True),
+        (Role.AUDITOR, Permission.DASHBOARD_READ, False),
         (Role.AUDITOR, Permission.AGENT_READ, False),
         (Role.AUDITOR, Permission.AUDIT_READ, True),
         (Role.AUDITOR, Permission.TELEMETRY_READ, False),
