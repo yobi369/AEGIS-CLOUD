@@ -165,3 +165,30 @@ def test_postgres_savepoint_conflict_preserves_outer_transaction(db_session):
     assert store.get(tenant_id=tenant_id, job_id=original.job_id) is not None
     db_session.add(Organization(name=f"Outer transaction survived {uuid4()}"))
     db_session.commit()
+
+
+def test_postgres_indeterminate_job_is_frozen_until_reconciliation_exists(db_session):
+    tenant_id = create_tenant(db_session)
+    store = SqlBrokerJobStore(db_session)
+    reservation = store.reserve(make_request(tenant_id))
+    db_session.commit()
+
+    unknown = store.transition(
+        tenant_id=tenant_id,
+        job_id=reservation.job_id,
+        expected_revision=0,
+        new_state=BrokerJobState.INDETERMINATE,
+    )
+    db_session.commit()
+
+    with pytest.raises(BrokerJobStateError, match="invalid broker job transition"):
+        store.transition(
+            tenant_id=tenant_id,
+            job_id=reservation.job_id,
+            expected_revision=unknown.revision,
+            new_state=BrokerJobState.TERMINATED,
+        )
+    db_session.rollback()
+    current = store.get(tenant_id=tenant_id, job_id=reservation.job_id)
+    assert current.state == BrokerJobState.INDETERMINATE
+    assert current.revision == 1
