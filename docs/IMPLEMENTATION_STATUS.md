@@ -78,4 +78,12 @@ The audit database trigger blocks ordinary UPDATE and DELETE operations, but dat
 The host probe trusts the configured expected SHA-256 digests and the local filesystem view. Its booleans are not signed attestation, do not prove that a binary is safe, and do not prove that kernel or network controls are enforced. Clock offset is an explicit input from a separate trusted time observer; it is not measured by the probe.
 
 Do not deploy this foundation as a production security service until deployment hardening, operational controls, privacy review, and independent security testing are complete.
-\nHost broker security contract (design only): [Host runtime broker security contract](HOST_BROKER_SECURITY_CONTRACT.md).\n\nNon-privileged broker protocol contracts: `aegis_cloud.host_broker_protocol` (schemas and validation only; cryptographic verifier and durable replay store are injected).\n\nBroker job-state and idempotency contract: [Broker job-state and idempotency](BROKER_JOB_STATE_IDEMPOTENCY.md); implementation is an interface plus in-memory test fixture, not durable production persistence.\n
+
+
+Host broker security contract (design only): [Host runtime broker security contract](HOST_BROKER_SECURITY_CONTRACT.md).
+
+Non-privileged broker protocol contracts: `aegis_cloud.host_broker_protocol` (schemas and validation only; cryptographic verifier and durable replay store are injected).
+
+Broker job-state and idempotency contract: [Broker job-state and idempotency](BROKER_JOB_STATE_IDEMPOTENCY.md); includes an in-memory concurrency fixture.
+
+- [x] SQLAlchemy-backed broker job persistence with tenant-scoped database uniqueness, stable idempotent retries, tenant-filtered reads, and revision-checked atomic state transitions; migration `0008_broker_jobs` and SQLite contract tests. PostgreSQL concurrency/failure integration verification remains required.
