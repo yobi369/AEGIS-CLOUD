@@ -10,6 +10,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import sessionmaker
 
 from aegis_cloud.broker_job_event_model import BrokerJobEvent
+from aegis_cloud.broker_recovery_lease_model import BrokerRecoveryLease
 from aegis_cloud.broker_job_state import (
     BrokerIdempotencyConflict,
     BrokerJobState,
@@ -27,7 +28,6 @@ from aegis_cloud.sql_broker_recovery_lease_store import (
     BrokerRecoveryLeaseError,
     SqlBrokerRecoveryLeaseStore,
 )
-from aegis_cloud.broker_recovery_lease_model import BrokerRecoveryLease
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("AEGIS_TEST_DATABASE_URL", "sqlite://").startswith("sqlite"),
