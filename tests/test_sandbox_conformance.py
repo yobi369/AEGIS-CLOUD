@@ -4,6 +4,8 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from sandbox_conformance import assert_sandbox_adapter_conformance
+
 from aegis_cloud.sandbox_runtime import (
     SandboxIsolationClass,
     SandboxJobHandle,
@@ -13,7 +15,6 @@ from aegis_cloud.sandbox_runtime import (
     SandboxJobStatus,
     SandboxRuntimeCapabilities,
 )
-from sandbox_conformance import assert_sandbox_adapter_conformance
 
 
 def _spec():
