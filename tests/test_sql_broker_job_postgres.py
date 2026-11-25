@@ -8,14 +8,17 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import sessionmaker
 
+from aegis_cloud.broker_job_event_model import BrokerJobEvent
 from aegis_cloud.broker_job_state import (
     BrokerIdempotencyConflict,
     BrokerJobState,
     BrokerJobStateError,
     ReservationDisposition,
 )
-from aegis_cloud.broker_job_event_model import BrokerJobEvent
-from aegis_cloud.host_broker_protocol import BrokerAuthorizationEnvelope, BrokerJobRequest
+from aegis_cloud.host_broker_protocol import (
+    BrokerAuthorizationEnvelope,
+    BrokerJobRequest,
+)
 from aegis_cloud.models import Organization
 from aegis_cloud.sandbox_runtime import SandboxJobSpec
 from aegis_cloud.sql_broker_job_store import SqlBrokerJobStore
@@ -216,7 +219,8 @@ def test_postgres_dispatch_intent_and_starting_transition_commit_atomically(db_s
     )
     assert event.sequence == 1
     assert event.job_revision == 2
-    assert store.get(tenant_id=tenant_id, job_id=reservation.job_id).state == BrokerJobState.STARTING
+    current = store.get(tenant_id=tenant_id, job_id=reservation.job_id)
+    assert current.state == BrokerJobState.STARTING
     db_session.rollback()
 
     assert store.get(tenant_id=tenant_id, job_id=reservation.job_id).state == BrokerJobState.QUEUED
