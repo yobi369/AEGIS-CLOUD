@@ -5,7 +5,11 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from aegis_cloud.admin import create_organization, issue_agent_credential
+from aegis_cloud.admin import (
+    create_organization,
+    issue_agent_credential,
+    revoke_agent_credential,
+)
 from aegis_cloud.models import Agent, Organization
 from aegis_cloud.security import hash_token
 
@@ -34,3 +38,18 @@ def test_local_provisioning_rejects_inactive_organization(db_session: Session):
 
     with pytest.raises(SystemExit, match="not found or inactive"):
         issue_agent_credential(db_session, organization.id, "edge-a")
+
+
+
+def test_local_operator_can_revoke_an_agent_credential(db_session: Session, capsys):
+    organization = Organization(name="Revocation Org")
+    db_session.add(organization)
+    db_session.commit()
+    issue_agent_credential(db_session, organization.id, "edge-revocable")
+    output = json.loads(capsys.readouterr().out)
+    agent_id = UUID(output["agent_id"])
+
+    revoke_agent_credential(db_session, agent_id)
+    assert capsys.readouterr().out.strip() == str(agent_id)
+    agent = db_session.get(Agent, agent_id)
+    assert agent.revoked_at is not None
