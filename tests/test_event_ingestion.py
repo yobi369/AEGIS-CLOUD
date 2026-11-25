@@ -16,7 +16,7 @@ from aegis_cloud.security import issue_agent_token
 
 @pytest.fixture
 def tenant_environment():
-        database_url = os.environ.get("AEGIS_TEST_DATABASE_URL", "sqlite://")
+    database_url = os.environ.get("AEGIS_TEST_DATABASE_URL", "sqlite://")
     app = create_app(Settings(environment="test", database_url=database_url))
     Base.metadata.drop_all(app.state.engine)
     Base.metadata.create_all(app.state.engine)
