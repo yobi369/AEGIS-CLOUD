@@ -9,6 +9,7 @@ from aegis_cloud.db import build_engine
 from aegis_cloud.execution_gate import router as execution_gate_router
 from aegis_cloud.response_proposals import router as response_proposals_router
 from aegis_cloud.routes import router
+from aegis_cloud.simulation import router as simulation_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -28,6 +29,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(router)
     application.include_router(response_proposals_router)
     application.include_router(execution_gate_router)
+    application.include_router(simulation_router)
 
     @application.middleware("http")
     async def security_headers(request, call_next):
