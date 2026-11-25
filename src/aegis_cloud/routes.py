@@ -10,9 +10,9 @@ from aegis_cloud.authorization import Permission
 from aegis_cloud.db import get_db
 from aegis_cloud.models import AuditRecord, TelemetryEvent
 from aegis_cloud.schemas import (
+    AlertAcknowledgeRequest,
     AlertActivityPage,
     AlertActivityRead,
-    AlertAcknowledgeRequest,
     AlertAssignRequest,
     AlertNoteRequest,
     AlertResolveRequest,
