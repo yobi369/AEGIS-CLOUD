@@ -1,0 +1,107 @@
+from datetime import datetime, timezone
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from aegis_cloud.config import Settings
+from aegis_cloud.main import create_app
+from aegis_cloud.models import Agent, AuditRecord, Base, Organization, TelemetryEvent
+from aegis_cloud.security import issue_agent_token
+
+
+@pytest.fixture
+def tenant_environment():
+    app = create_app(Settings(environment="test", database_url="sqlite://"))
+    Base.metadata.create_all(app.state.engine)
+    factory = sessionmaker(bind=app.state.engine, expire_on_commit=False)
+    with factory() as session:
+        org_one = Organization(name="Tenant One")
+        org_two = Organization(name="Tenant Two")
+        session.add_all([org_one, org_two])
+        session.flush()
+        agent_one, token_one = issue_agent_token(
+            session, organization_id=org_one.id, name="edge-one"
+        )
+        agent_two, token_two = issue_agent_token(
+            session, organization_id=org_two.id, name="edge-two"
+        )
+        session.commit()
+        ids = (org_one.id, org_two.id, agent_one.id, agent_two.id)
+    try:
+        yield TestClient(app), factory, (token_one, token_two), ids
+    finally:
+        app.state.engine.dispose()
+
+
+def event_body(event_id=None):
+    return {
+        "event_id": str(event_id or uuid4()),
+        "schema_version": 1,
+        "event_type": "network.flow.observed",
+        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "payload": {"source": "edge", "bytes": 128},
+    }
+
+
+def test_event_requires_agent_authentication(tenant_environment):
+    client, _, _, _ = tenant_environment
+    response = client.post("/v1/events", json=event_body())
+    assert response.status_code == 401
+
+
+def test_event_is_bound_to_credential_tenant_and_audited(tenant_environment):
+    client, factory, tokens, ids = tenant_environment
+    org_one_id, org_two_id, agent_one_id, _ = ids
+    body = event_body()
+    response = client.post(
+        "/v1/events", json=body, headers={"Authorization": f"Bearer {tokens[0]}"}
+    )
+    assert response.status_code == 202
+    assert response.json()["accepted"] is True
+
+    with factory() as session:
+        event = session.scalar(select(TelemetryEvent).where(TelemetryEvent.event_id == body["event_id"]))
+        audit = session.scalar(select(AuditRecord).where(AuditRecord.target_id == event.event_id))
+        assert event.organization_id == org_one_id
+        assert event.organization_id != org_two_id
+        assert event.agent_id == agent_one_id
+        assert audit.organization_id == org_one_id
+        assert audit.actor_id == agent_one_id
+
+
+def test_client_cannot_supply_or_override_tenant_identity(tenant_environment):
+    client, factory, tokens, ids = tenant_environment
+    body = event_body()
+    body["organization_id"] = str(ids[1])
+    response = client.post(
+        "/v1/events", json=body, headers={"Authorization": f"Bearer {tokens[0]}"}
+    )
+    assert response.status_code == 422
+    with factory() as session:
+        assert session.scalar(select(TelemetryEvent)) is None
+
+
+def test_duplicate_event_is_rejected_idempotently(tenant_environment):
+    client, factory, tokens, _ = tenant_environment
+    body = event_body()
+    headers = {"Authorization": f"Bearer {tokens[0]}"}
+    assert client.post("/v1/events", json=body, headers=headers).status_code == 202
+    assert client.post("/v1/events", json=body, headers=headers).status_code == 409
+    with factory() as session:
+        assert len(session.scalars(select(TelemetryEvent)).all()) == 1
+        assert len(session.scalars(select(AuditRecord)).all()) == 1
+
+
+def test_revoked_agent_credential_is_rejected(tenant_environment):
+    client, factory, tokens, ids = tenant_environment
+    with factory() as session:
+        agent = session.get(Agent, ids[2])
+        agent.revoked_at = datetime.now(timezone.utc)
+        session.commit()
+    response = client.post(
+        "/v1/events", json=event_body(), headers={"Authorization": f"Bearer {tokens[0]}"}
+    )
+    assert response.status_code == 401
