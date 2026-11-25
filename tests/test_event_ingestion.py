@@ -1,5 +1,5 @@
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 
 from aegis_cloud.config import Settings
 from aegis_cloud.main import create_app
-from aegis_cloud.models import Agent, AuditRecord, Base, Organization, TelemetryEvent
+from aegis_cloud.models import Agent, AuditRecord, Base, Organization, SecurityAlert, TelemetryEvent
 from aegis_cloud.security import issue_agent_token
 
 
@@ -142,3 +142,35 @@ def test_database_rejects_agent_from_a_different_tenant(tenant_environment):
         with pytest.raises(IntegrityError):
             session.commit()
         session.rollback()
+
+
+
+def test_five_failed_logins_create_one_persisted_alert_with_evidence(tenant_environment):
+    client, factory, tokens, ids = tenant_environment
+    organization_id, _other_org_id, agent_id, _other_agent_id = ids
+    base_time = datetime.now(UTC).replace(second=0, microsecond=0)
+    headers = {"Authorization": f"Bearer {tokens[0]}"}
+
+    for minute in range(5):
+        body = {
+            "event_id": str(uuid4()),
+            "schema_version": 1,
+            "event_type": "auth.login.failed",
+            "occurred_at": (base_time + timedelta(minutes=minute)).isoformat(),
+            "payload": {"source_ip": "203.0.113.25"},
+        }
+        response = client.post("/v1/events", json=body, headers=headers)
+        assert response.status_code == 202
+
+    with factory() as session:
+        alerts = session.scalars(select(SecurityAlert).where(SecurityAlert.organization_id == organization_id)).all()
+        detection_audit = session.scalar(select(AuditRecord).where(AuditRecord.action == "detection.alert.created"))
+        assert len(alerts) == 1
+        assert alerts[0].rule_id == "AUTH-001"
+        assert alerts[0].status == "open"
+        assert alerts[0].severity == "medium"
+        assert alerts[0].evidence_count == 5
+        assert len(alerts[0].evidence_event_ids) == 5
+        assert detection_audit.organization_id == organization_id
+        assert detection_audit.actor_id == agent_id
+        assert detection_audit.target_id == alerts[0].id
