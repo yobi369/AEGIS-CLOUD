@@ -22,6 +22,8 @@ from aegis_cloud.schemas import (
     TelemetryEventCreate,
     TelemetryEventPage,
     TelemetryEventRead,
+    SecurityAlertPage,
+    SecurityAlertRead,
 )
 from aegis_cloud.security import (
     AuthenticatedAgent,
@@ -36,6 +38,8 @@ from aegis_cloud.services import (
     list_agents,
     list_audit_records,
     list_telemetry_events,
+    list_security_alerts,
+    persist_detection_alerts,
     revoke_agent,
 )
 
@@ -75,6 +79,13 @@ def ingest_event(
     )
     try:
         session.add_all([record, audit])
+        session.flush()
+        persist_detection_alerts(
+            session,
+            agent.organization_id,
+            window_end=event.occurred_at,
+            actor_id=agent.agent_id,
+        )
         session.commit()
     except IntegrityError as exc:
         session.rollback()
@@ -247,4 +258,45 @@ def get_operator_dashboard_overview(
             )
             for record in data["recent_audit_activity"]
         ],
+    )
+
+
+
+@router.get("/alerts", response_model=SecurityAlertPage, tags=["operator"])
+def get_security_alerts(
+    limit: int = Query(50, ge=1, le=100),  # noqa: B008
+    offset: int = Query(0, ge=0),  # noqa: B008
+    alert_status: str | None = Query(None, alias="status", pattern="^(open|acknowledged|resolved)$"),  # noqa: B008
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.ALERT_READ)  # noqa: B008
+    ),
+) -> SecurityAlertPage:
+    """List evidence-linked alerts belonging only to the authenticated tenant."""
+    alerts, total = list_security_alerts(
+        session, operator, limit=limit, offset=offset, status=alert_status
+    )
+    return SecurityAlertPage(
+        items=[
+            SecurityAlertRead(
+                alert_id=alert.id,
+                fingerprint=alert.fingerprint,
+                rule_id=alert.rule_id,
+                rule_name=alert.rule_name,
+                severity=alert.severity,
+                confidence=alert.confidence,
+                summary=alert.summary,
+                status=alert.status,
+                first_seen=alert.first_seen,
+                last_seen=alert.last_seen,
+                evidence_event_ids=alert.evidence_event_ids,
+                evidence_count=alert.evidence_count,
+                created_at=alert.created_at,
+                updated_at=alert.updated_at,
+            )
+            for alert in alerts
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
     )
