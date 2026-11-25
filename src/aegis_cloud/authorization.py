@@ -28,6 +28,7 @@ class Permission(StrEnum):
     ALERT_READ = "alert.read"
     ALERT_MANAGE = "alert.manage"
     INCIDENT_READ = "incident.read"
+    INCIDENT_MANAGE = "incident.manage"
     POLICY_MANAGE = "policy.manage"
     REMEDIATION_APPROVE = "remediation.approve"
 
@@ -52,6 +53,7 @@ _ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             Permission.ALERT_READ,
             Permission.ALERT_MANAGE,
             Permission.INCIDENT_READ,
+            Permission.INCIDENT_MANAGE,
             Permission.POLICY_MANAGE,
             Permission.REMEDIATION_APPROVE,
         }
@@ -65,6 +67,7 @@ _ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             Permission.ALERT_READ,
             Permission.ALERT_MANAGE,
             Permission.INCIDENT_READ,
+            Permission.INCIDENT_MANAGE,
         }
     ),
     Role.AUDITOR: frozenset({Permission.AUDIT_READ}),
