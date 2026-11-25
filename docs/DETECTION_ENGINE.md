@@ -35,9 +35,7 @@ This initial rule requires a source IP and groups observations by that address.
 It does not yet persist alerts, maintain cross-request correlation state, apply
 allowlists, enrich indicators, or deduplicate alerts across ingestion batches.
 Alert persistence, evidence references, ingestion-time evaluation, and a
-tenant-protected read API are now implemented. Acknowledgement and resolution
-workflows, alert retention policy, cross-agent correlation beyond the current
-source-IP rule, and concurrent ingestion race hardening remain future work. Severity and
+tenant-protected read API are now implemented. Alert acknowledgement, same-tenant assignment, documented resolution, analyst notes, and chronological audit-backed activity are implemented. Alert retention policy, cross-agent correlation beyond the current source-IP rule, and concurrent ingestion race hardening remain future work. Severity and
 confidence are rule outputs, not calibrated probabilities.
 
 Automated remediation remains disabled. Human investigation and approval
