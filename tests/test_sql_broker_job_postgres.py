@@ -1,5 +1,6 @@
 """PostgreSQL integration tests for broker transaction and concurrency guarantees."""
 from concurrent.futures import ThreadPoolExecutor
+import os
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from uuid import uuid4
@@ -8,6 +9,7 @@ import pytest
 from sqlalchemy.orm import sessionmaker
 
 from aegis_cloud.broker_job_state import (
+    BrokerIdempotencyConflict,
     BrokerJobState,
     BrokerJobStateError,
     ReservationDisposition,
@@ -155,7 +157,7 @@ def test_postgres_savepoint_conflict_preserves_outer_transaction(db_session):
             "job": conflicting.job.model_copy(update={"policy_version": "policy-v2"}),
         }
     )
-    with pytest.raises(Exception, match="idempotency key"):
+    with pytest.raises(BrokerIdempotencyConflict, match="idempotency key"):
         store.reserve(conflicting)
 
     # The nested savepoint rolls back only the failed insert; the outer
