@@ -59,7 +59,7 @@ Response proposal and dry-run details: [Response execution safety](RESPONSE_EXEC
 
 In-memory simulation details: [Isolated response simulation](ISOLATED_RESPONSE_SIMULATION.md).
 
-Sandbox adapter contract: [Sandbox runtime adapter contract](SANDBOX_RUNTIME_CONTRACT.md).
+Sandbox adapter contract: [Sandbox runtime adapter contract](SANDBOX_RUNTIME_CONTRACT.md).\n\nFirecracker provider design (architecture only; no runtime implementation): [Firecracker provider architecture](FIRECRACKER_PROVIDER_ARCHITECTURE.md).
 
 ## Security and deployment boundary
 
