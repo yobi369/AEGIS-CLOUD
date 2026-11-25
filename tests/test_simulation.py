@@ -4,20 +4,14 @@ from uuid import uuid4
 
 import pytest
 
-from aegis_cloud.models import AuditRecord
-from aegis_cloud.response_proposals import (
-    ProposalCreate,
-    ProposalDecision,
-    create_proposal,
-    decide_proposal,
-)
-from aegis_cloud.security import AuthenticatedOperator
+from aegis_cloud.models import AuditRecord, OrganizationMembership
+from aegis_cloud.response_proposals import create_proposal
 from aegis_cloud.simulation import (
     SandboxAgentState,
     run_isolated_simulation,
     simulate_allowlisted_action,
 )
-from test_execution_gate import _approved_proposal
+from test_execution_gate import _approved_proposal, _records, _request
 
 
 def test_simulator_returns_new_state_without_mutating_input():
@@ -59,7 +53,8 @@ def test_isolated_simulation_is_audited_and_never_mutates_real_agent(db_session)
     assert result.production_execution_performed is False
     assert result.state_before.active is True
     assert result.state_after.active is False
-    assert agent.revoked_at == original_revocation_time is None
+    assert agent.revoked_at == original_revocation_time
+    assert original_revocation_time is None
 
     audit = (
         db_session.query(AuditRecord)
@@ -74,15 +69,9 @@ def test_isolated_simulation_is_audited_and_never_mutates_real_agent(db_session)
 
 
 def test_ineligible_proposal_is_not_simulated(db_session):
-    from test_execution_gate import _records, _request
-
     incident, agent, proposer, _approver = _records(db_session)
-    proposal = create_proposal(
-        db_session, proposer, incident.id, _request(agent.id)
-    )
     db_session.add(
-        __import__("aegis_cloud.models", fromlist=["OrganizationMembership"])
-        .OrganizationMembership(
+        OrganizationMembership(
             organization_id=proposer.organization_id,
             operator_id=proposer.operator_id,
             role="admin",
@@ -90,6 +79,9 @@ def test_ineligible_proposal_is_not_simulated(db_session):
         )
     )
     db_session.commit()
+    proposal = create_proposal(
+        db_session, proposer, incident.id, _request(agent.id)
+    )
 
     result = run_isolated_simulation(db_session, proposer, proposal.id)
 
