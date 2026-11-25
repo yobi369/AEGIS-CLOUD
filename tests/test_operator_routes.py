@@ -2,6 +2,8 @@
 
 import os
 import secrets
+
+import pytest
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
