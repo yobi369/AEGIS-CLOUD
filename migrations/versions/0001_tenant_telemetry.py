@@ -88,12 +88,12 @@ def upgrade() -> None:
     op.execute(
         """
         CREATE FUNCTION reject_audit_record_mutation()
-        RETURNS trigger AS $
-        BEGIN
-            RAISE EXCEPTION 'audit_records is append-only'
-                USING ERRCODE = '55000';
-        END;
-        $ LANGUAGE plpgsql
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS 'BEGIN
+            RAISE EXCEPTION ''audit_records is append-only''
+                USING ERRCODE = ''55000'';
+        END;'
         """
     )
     op.execute(
