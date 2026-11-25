@@ -27,8 +27,12 @@ consume authorization nonces, or perform privileged operations.
 The migration is database-backed persistence, but it does not by itself prove
 multi-host runtime safety or broker availability. PostgreSQL concurrency and
 failure behavior must be exercised in CI and deployment integration tests.
-The SQLite fixture validates the data-access contract only; production concurrency
-claims depend on PostgreSQL's unique constraints and atomic UPDATE semantics.
+The PostgreSQL 16 CI service runs dedicated integration tests for concurrent
+idempotent reservations (one stable job identity), competing compare-and-set writers
+(one winner), rollback of uncommitted reservations, savepoint recovery after an
+idempotency conflict, and the frozen `indeterminate` state. These tests passed in the
+Python 3.11 and 3.12 CI jobs on the current PR head. SQLite tests remain useful for
+the portable data-access contract but do not establish PostgreSQL concurrency behavior.
 
 No broker daemon, Firecracker process, VM, namespace, cgroup, network rule,
 credential, or production response action is created or changed by this module.
