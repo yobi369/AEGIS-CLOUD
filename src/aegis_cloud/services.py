@@ -7,7 +7,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from aegis_cloud.authorization import Permission, require_permission
-from aegis_cloud.models import Agent, AuditRecord, TelemetryEvent
+from aegis_cloud.models import Agent, AuditRecord, SecurityAlert, TelemetryEvent
+from aegis_cloud.detection import detect_suspicious_activity
 from aegis_cloud.security import AuthenticatedOperator
 
 
@@ -226,3 +227,125 @@ def get_dashboard_overview(
         "recent_events": recent_events,
         "recent_audit_activity": recent_audit_activity,
     }
+
+
+
+def persist_detection_alerts(
+    session: Session,
+    organization_id: UUID,
+    *,
+    window_end: datetime,
+    actor_id: UUID,
+) -> list[SecurityAlert]:
+    """Evaluate one tenant-local window and persist deduplicated alert evidence.
+
+    The caller owns the surrounding transaction. Event ingestion therefore
+    commits the event, alert, and system audit record atomically.
+    """
+    from aegis_cloud.detection import BRUTE_FORCE_WINDOW
+
+    if window_end.tzinfo is None or window_end.utcoffset() is None:
+        raise ValueError("window_end must be timezone-aware")
+    window_start = window_end - BRUTE_FORCE_WINDOW
+    events = list(
+        session.scalars(
+            select(TelemetryEvent).where(
+                TelemetryEvent.organization_id == organization_id,
+                TelemetryEvent.event_type == "auth.login.failed",
+                TelemetryEvent.occurred_at >= window_start,
+                TelemetryEvent.occurred_at <= window_end,
+            )
+        )
+    )
+    detections = detect_suspicious_activity(organization_id, events)
+    persisted: list[SecurityAlert] = []
+    now = datetime.now(UTC)
+    for detection in detections:
+        alert = session.scalar(
+            select(SecurityAlert).where(
+                SecurityAlert.organization_id == organization_id,
+                SecurityAlert.fingerprint == detection.fingerprint,
+            )
+        )
+        is_new = alert is None
+        if is_new:
+            alert = SecurityAlert(
+                organization_id=organization_id,
+                fingerprint=detection.fingerprint,
+                rule_id=detection.rule_id,
+                rule_name=detection.rule_name,
+                severity=detection.severity,
+                confidence=detection.confidence,
+                summary=detection.summary,
+                status="open",
+                first_seen=detection.first_seen,
+                last_seen=detection.last_seen,
+                evidence_event_ids=[str(item) for item in detection.evidence_event_ids],
+                evidence_count=detection.evidence_count,
+                created_at=now,
+                updated_at=now,
+            )
+            session.add(alert)
+            session.flush()
+            session.add(
+                AuditRecord(
+                    organization_id=organization_id,
+                    actor_type="system",
+                    actor_id=actor_id,
+                    action="detection.alert.created",
+                    target_id=alert.id,
+                    details={
+                        "rule_id": detection.rule_id,
+                        "evidence_count": detection.evidence_count,
+                    },
+                )
+            )
+        else:
+            existing_ids = set(alert.evidence_event_ids)
+            existing_ids.update(str(item) for item in detection.evidence_event_ids)
+            alert.evidence_event_ids = sorted(existing_ids)
+            alert.evidence_count = len(existing_ids)
+            alert.first_seen = min(alert.first_seen, detection.first_seen)
+            alert.last_seen = max(alert.last_seen, detection.last_seen)
+            alert.summary = (
+                f"{alert.evidence_count} failed authentication attempts from one "
+                "source address have been observed within correlated ten-minute windows"
+            )
+            alert.updated_at = now
+            if alert.status == "resolved":
+                alert.status = "open"
+        persisted.append(alert)
+    session.flush()
+    return persisted
+
+
+def list_security_alerts(
+    session: Session,
+    operator: AuthenticatedOperator,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+    status: str | None = None,
+) -> tuple[list[SecurityAlert], int]:
+    """Return a bounded alert list scoped to the authenticated organization."""
+    require_permission(operator.role, Permission.ALERT_READ)
+    _validate_page(limit, offset)
+    if status is not None and status not in {"open", "acknowledged", "resolved"}:
+        raise ValueError("status must be open, acknowledged, or resolved")
+    scope = SecurityAlert.organization_id == operator.organization_id
+    if status is not None:
+        scope = scope & (SecurityAlert.status == status)
+    total = (
+        session.scalar(select(func.count()).select_from(SecurityAlert).where(scope))
+        or 0
+    )
+    items = list(
+        session.scalars(
+            select(SecurityAlert)
+            .where(scope)
+            .order_by(SecurityAlert.last_seen.desc(), SecurityAlert.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+    return items, total
