@@ -120,8 +120,18 @@ It records a low-confidence cluster based only on temporal proximity and agent
 diversity. This is not proof of a shared actor, campaign, or causal relationship.
 Incident creation and its system audit record occur in the telemetry-ingestion
 transaction. Incident alert links enforce organization consistency in the
-database. Incident timelines, analyst incident lifecycle, and response proposals
-are not implemented in this milestone.
+database.
+
+### `GET /v1/incidents/{incident_id}/timeline?limit=100&offset=0`
+
+Requires `incident.read`. Merges metadata for the incident's linked evidence
+events with alert and incident audit activity in chronological order. Event
+payloads are deliberately omitted; analyst notes and audit details are included
+for investigation context. Missing or cross-tenant incidents return `404`.
+Pagination is bounded to 1–100 entries per request.
+
+Analyst incident lifecycle and human-approved response proposals are not
+implemented in this milestone.
 
 ## Operator audit history
 
