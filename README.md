@@ -46,6 +46,9 @@ These are architectural goals, not claims that every capability is implemented t
 AEGIS CLOUD is not yet a production security product. Do not connect it to production networks, ingest real customer data, or enable automated changes until the relevant controls have been implemented, independently reviewed, and tested.
 
 See:
+- [Implementation status](docs/IMPLEMENTATION_STATUS.md)
+- [Telemetry API contract](docs/API_CONTRACT.md)
+- [Operator guide](docs/OPERATIONS.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Threat model](docs/THREAT_MODEL.md)
 - [Development plan](docs/DEVELOPMENT_PLAN.md)
