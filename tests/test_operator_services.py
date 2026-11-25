@@ -107,8 +107,8 @@ def test_audit_failure_rolls_back_agent_revocation(db_session):
         role="owner",
     )
 
-    def reject_audit_flush(_session, _flush_context, instances):
-        if any(isinstance(item, AuditRecord) for item in (instances or [])):
+    def reject_audit_flush(session, _flush_context, _instances):
+        if any(isinstance(item, AuditRecord) for item in session.new):
             raise RuntimeError("simulated audit persistence failure")
 
     event.listen(db_session, "before_flush", reject_audit_flush)
