@@ -78,6 +78,14 @@ Requires `agent.read`. Returns only agents belonging to the authenticated organi
 
 Requires `agent.revoke`. The target lookup is scoped to the authenticated organization. A missing or cross-tenant agent returns `404`; an already-revoked agent returns `409`. Success returns the agent UUID and `revoked: true`. The mutation and operator-attributed audit record commit atomically.
 
+## Detection alerts
+
+### `GET /v1/alerts?limit=50&offset=0&status=open`
+
+Requires `alert.read`. Returns persisted detection leads for the authenticated organization only. Each item includes its stable fingerprint, rule metadata, severity, confidence, lifecycle status, first/last-seen timestamps, and event UUID evidence references. Raw telemetry payloads are not copied into alert records or responses. The optional `status` filter accepts `open`, `acknowledged`, or `resolved`. Owners, admins, and security operators can read alerts; auditors cannot.
+
+The `AUTH-001` rule is evaluated during event ingestion. A qualifying alert and its system-attributed audit record are committed atomically with the event. Repeated detections for the same tenant/rule/source-IP fingerprint update the existing alert evidence rather than creating a new row. This is an investigation lead, not a confirmed incident.
+
 ## Operator audit history
 
 ### `GET /v1/audit?limit=50&offset=0`
@@ -92,7 +100,7 @@ Requires `telemetry.read`. Returns event records and payloads for the authentica
 
 ## Pagination and response behavior
 
-All three read endpoints accept:
+All list/read endpoints accept:
 - `limit`: integer from 1 through 100; default 50.
 - `offset`: integer greater than or equal to 0; default 0.
 
@@ -113,3 +121,6 @@ The foundation does not yet provide:
 - A replay time window or clock-skew policy beyond event-ID idempotency.
 - Customer-configurable schema versions or retention controls.
 - mTLS or signed agent payloads. Trusted local operators can rotate active agent credentials with `aegis-admin rotate-agent`; the previous token becomes invalid after commit.
+
+
+Alert acknowledgement/resolution endpoints, configurable retention, and hardening for concurrent duplicate detections are not yet implemented. The current rule correlates failed-login events by source IP within one organization and a ten-minute window; it is not a general cross-agent correlation engine.
