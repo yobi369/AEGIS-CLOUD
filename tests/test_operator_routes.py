@@ -18,6 +18,7 @@ from aegis_cloud.models import (
     Operator,
     Organization,
     OrganizationMembership,
+    TelemetryEvent,
     utc_now,
 )
 from aegis_cloud.security import hash_token
@@ -47,9 +48,15 @@ def operator_environment():
             name="tenant-two-agent",
             token_hash=secrets.token_hex(32),
         )
+        agent_one_extra = Agent(
+            organization_id=org_one.id,
+            name="tenant-one-agent-extra",
+            token_hash=secrets.token_hex(32),
+        )
 
         admin_token = secrets.token_urlsafe(32)
         auditor_token = secrets.token_urlsafe(32)
+        security_token = secrets.token_urlsafe(32)
         admin = Operator(
             email="route-admin@example.test",
             display_name="Route Admin",
@@ -60,7 +67,12 @@ def operator_environment():
             display_name="Route Auditor",
             token_hash=hash_token(auditor_token),
         )
-        session.add_all([agent_one, agent_two, admin, auditor])
+        security_operator = Operator(
+            email="route-security@example.test",
+            display_name="Route Security",
+            token_hash=hash_token(security_token),
+        )
+        session.add_all([agent_one, agent_two, agent_one_extra, admin, auditor, security_operator])
         session.flush()
         session.add_all(
             [
@@ -74,6 +86,11 @@ def operator_environment():
                     operator_id=auditor.id,
                     role="auditor",
                 ),
+                OrganizationMembership(
+                    organization_id=org_one.id,
+                    operator_id=security_operator.id,
+                    role="security_operator",
+                ),
             ]
         )
         session.commit()
@@ -82,9 +99,11 @@ def operator_environment():
             "org_two_id": org_two.id,
             "agent_one_id": agent_one.id,
             "agent_two_id": agent_two.id,
+            "agent_one_extra_id": agent_one_extra.id,
             "admin_id": admin.id,
             "admin_token": admin_token,
             "auditor_token": auditor_token,
+            "security_token": security_token,
         }
 
     try:
@@ -191,3 +210,124 @@ def test_already_revoked_agent_returns_conflict(operator_environment):
     )
 
     assert response.status_code == 409
+
+
+
+def test_agent_inventory_is_tenant_scoped_and_paginated(operator_environment):
+    client, _factory, values = operator_environment
+    headers = operator_headers(values["security_token"], values["org_one_id"])
+
+    first = client.get("/v1/agents?limit=1&offset=0", headers=headers)
+    second = client.get("/v1/agents?limit=1&offset=1", headers=headers)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["total"] == 2
+    assert second.json()["total"] == 2
+    assert first.json()["limit"] == 1
+    assert first.json()["offset"] == 0
+    assert len(first.json()["items"]) == 1
+    assert len(second.json()["items"]) == 1
+    returned_ids = {
+        first.json()["items"][0]["agent_id"],
+        second.json()["items"][0]["agent_id"],
+    }
+    assert returned_ids == {
+        str(values["agent_one_id"]),
+        str(values["agent_one_extra_id"]),
+    }
+    assert "token_hash" not in first.text
+    assert "token" not in first.text
+
+
+def test_auditor_can_read_only_own_tenant_audit_history(operator_environment):
+    client, factory, values = operator_environment
+    with factory() as session:
+        session.add_all(
+            [
+                AuditRecord(
+                    organization_id=values["org_one_id"],
+                    actor_type="operator",
+                    actor_id=values["admin_id"],
+                    action="test.tenant.one",
+                    target_id=values["agent_one_id"],
+                    details={"scope": "one"},
+                ),
+                AuditRecord(
+                    organization_id=values["org_two_id"],
+                    actor_type="system",
+                    actor_id=uuid4(),
+                    action="test.tenant.two",
+                    target_id=values["agent_two_id"],
+                    details={"scope": "two"},
+                ),
+            ]
+        )
+        session.commit()
+
+    response = client.get(
+        "/v1/audit?limit=10&offset=0",
+        headers=operator_headers(values["auditor_token"], values["org_one_id"]),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert len(body["items"]) == 1
+    assert body["items"][0]["action"] == "test.tenant.one"
+    assert body["items"][0]["details"] == {"scope": "one"}
+
+
+def test_security_operator_can_read_telemetry_but_auditor_cannot(
+    operator_environment,
+):
+    client, factory, values = operator_environment
+    with factory() as session:
+        session.add_all(
+            [
+                TelemetryEvent(
+                    organization_id=values["org_one_id"],
+                    agent_id=values["agent_one_id"],
+                    event_id=uuid4(),
+                    schema_version=1,
+                    event_type="network.flow.observed",
+                    occurred_at=utc_now(),
+                    payload={"source": "tenant-one"},
+                ),
+                TelemetryEvent(
+                    organization_id=values["org_two_id"],
+                    agent_id=values["agent_two_id"],
+                    event_id=uuid4(),
+                    schema_version=1,
+                    event_type="network.flow.observed",
+                    occurred_at=utc_now(),
+                    payload={"source": "tenant-two"},
+                ),
+            ]
+        )
+        session.commit()
+
+    allowed = client.get(
+        "/v1/events?limit=10",
+        headers=operator_headers(values["security_token"], values["org_one_id"]),
+    )
+    denied = client.get(
+        "/v1/events",
+        headers=operator_headers(values["auditor_token"], values["org_one_id"]),
+    )
+
+    assert allowed.status_code == 200
+    assert allowed.json()["total"] == 1
+    assert allowed.json()["items"][0]["payload"] == {"source": "tenant-one"}
+    assert denied.status_code == 403
+
+
+def test_operator_read_routes_enforce_pagination_bounds(operator_environment):
+    client, _factory, values = operator_environment
+    headers = operator_headers(values["security_token"], values["org_one_id"])
+
+    too_many = client.get("/v1/agents?limit=101", headers=headers)
+    negative_offset = client.get("/v1/audit?offset=-1", headers=headers)
+
+    assert too_many.status_code == 422
+    assert negative_offset.status_code == 422
