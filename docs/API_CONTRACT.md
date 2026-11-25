@@ -1,22 +1,31 @@
-# Telemetry API contract — v1
+# AEGIS CLOUD API contract — v1
 
 **Status:** Implemented foundation contract; not a production certification.
 
-## Authentication
+## Authentication and tenant selection
 
-The endpoint requires an agent bearer token:
+Agent ingestion requires an agent bearer token:
 
 ```http
 Authorization: Bearer <agent-token>
 ```
 
-Tokens are generated only through the trusted local `aegis-admin issue-agent` command. The plaintext token is displayed once; the database stores only its SHA-256 digest. Revoked agents and agents belonging to inactive organizations are rejected.
+Operator endpoints require an operator bearer token and an explicit tenant selector:
 
-The organization ID is not accepted from the event body. The service resolves the organization from the authenticated agent record.
+```http
+Authorization: Bearer <operator-token>
+X-AEGIS-Organization: <organization-uuid>
+```
 
-## Endpoint
+The server verifies the operator token, active organization, and active membership. The role is derived from persisted membership, never from request input. The selected-organization header is only a selector; membership lookup proves authorization.
 
-`POST /v1/events`
+Agent and operator credentials are stored as SHA-256 digests and are not interchangeable. Credential plaintext is shown once by trusted local provisioning commands.
+
+## Agent telemetry ingestion
+
+### `POST /v1/events`
+
+The endpoint accepts an event from an authenticated agent and derives the organization from that agent record. Organization IDs are not accepted in the event body.
 
 Accepted requests return HTTP `202`. A repeated event ID from the same agent returns `409`. Missing or invalid credentials return `401`; invalid schemas return `422`.
 
@@ -43,18 +52,50 @@ Constraints:
 - `payload` must be a JSON object whose serialized UTF-8 representation is no larger than 262,144 bytes.
 - Unknown top-level fields are rejected.
 
-The event row and corresponding audit row are written in the same transaction. A failed audit write therefore prevents event acceptance.
+The event row and corresponding audit row are written in the same transaction. A failed audit write prevents event acceptance.
 
-## Operator agent revocation\n\n`DELETE /v1/agents/{agent_id}` requires an operator bearer token and an explicit tenant selector:\n\n```http\nAuthorization: Bearer <operator-token>\nX-AEGIS-Organization: <organization-uuid>\n```\n\nThe server resolves the operator and active membership from persisted records, derives the role from that membership, and requires `agent.revoke`. The target lookup is scoped to the authenticated organization; a missing or cross-tenant agent returns `404`. An already-revoked agent returns `409`. A successful revocation returns `200` with the agent UUID and `revoked: true`. The mutation and operator-attributed audit record commit atomically. No credential or token hash is returned.\n\n## Data minimization
+## Operator agent inventory and revocation
 
-The API stores the submitted payload as supplied. Edge connectors remain responsible for local minimization and redaction before submission. Do not send packet captures, credentials, secrets, personal data, or raw customer content unless an explicit approved data policy permits it.
+### `GET /v1/agents?limit=50&offset=0`
+
+Requires `agent.read`. Returns only agents belonging to the authenticated organization, ordered newest first. Each item contains the agent UUID, name, creation time, revocation time, and derived credential status (`active` or `revoked`). Credential tokens and token hashes are never returned.
+
+### `DELETE /v1/agents/{agent_id}`
+
+Requires `agent.revoke`. The target lookup is scoped to the authenticated organization. A missing or cross-tenant agent returns `404`; an already-revoked agent returns `409`. Success returns the agent UUID and `revoked: true`. The mutation and operator-attributed audit record commit atomically.
+
+## Operator audit history
+
+### `GET /v1/audit?limit=50&offset=0`
+
+Requires `audit.read`. Returns audit metadata for the authenticated organization only, ordered newest first. Each item includes audit ID, actor type and ID, action, target ID, details, and creation time.
+
+## Operator telemetry read
+
+### `GET /v1/events?limit=50&offset=0`
+
+Requires `telemetry.read`. Returns event records and payloads for the authenticated organization only, ordered by receipt time newest first. Treat payloads as untrusted customer data; do not expose this endpoint to roles that do not need raw event content.
+
+## Pagination and response behavior
+
+All three read endpoints accept:
+- `limit`: integer from 1 through 100; default 50.
+- `offset`: integer greater than or equal to 0; default 0.
+
+Responses contain `items`, `total`, `limit`, and `offset`. Ordering includes a stable UUID tie-breaker. Invalid pagination values return `422`. These endpoints currently use offset pagination; cursor pagination may be preferable for very large or rapidly changing datasets.
+
+Operator endpoints return `401` for missing or invalid credentials, `403` for missing active membership or insufficient permission, and tenant-scoped `404` for missing resources where applicable.
+
+## Data minimization
+
+The API stores submitted event payloads as supplied. Edge connectors remain responsible for local minimization and redaction before submission. Do not send packet captures, credentials, secrets, personal data, or raw customer content unless an explicit approved data policy permits it.
 
 ## Current limitations
 
-The current contract does not yet provide:
-- User sessions, OIDC, organization membership, or role-based access.
-- Event query/list endpoints.
+The foundation does not yet provide:
+- Public operator enrollment, interactive login, OIDC, or browser sessions.
+- Cursor pagination, query filters, export controls, or field-level redaction for telemetry payloads.
 - Per-agent quotas, rate limits, or transport-level body-size limits.
 - A replay time window or clock-skew policy beyond event-ID idempotency.
 - Customer-configurable schema versions or retention controls.
-- mTLS, signed payloads, or remote key rotation. Trusted local operators can replace an active agent token with `aegis-admin rotate-agent`; the previous token becomes invalid when the database transaction commits.
+- mTLS or signed agent payloads. Trusted local operators can rotate active agent credentials with `aegis-admin rotate-agent`; the previous token becomes invalid after commit.
