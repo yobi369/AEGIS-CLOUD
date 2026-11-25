@@ -1,0 +1,70 @@
+# Foundation operations
+
+This guide is for local development and trusted operator environments only. Do not run provisioning commands in an untrusted shell or paste bearer tokens into tickets, chat, source control, or logs.
+
+## 1. Install
+
+```bash
+python -m pip install -e ".[dev]"
+cp .env.example .env
+```
+
+Configure `AEGIS_DATABASE_URL`. SQLite is for local development and tests. Production configuration requires an explicit `postgresql+psycopg://` URL.
+
+## 2. Apply migrations
+
+```bash
+alembic upgrade head
+```
+
+The API readiness endpoint verifies database connectivity. It does not currently verify migration drift or the presence of every expected schema object.
+
+## 3. Create an organization
+
+```bash
+aegis-admin create-org --name "Example Organization"
+```
+
+The command prints the new organization UUID.
+
+## 4. Issue an agent credential
+
+```bash
+aegis-admin issue-agent --organization-id <ORGANIZATION_UUID> --name "edge-site-01"
+```
+
+The command prints a JSON object containing the agent ID, organization ID, and bearer token. The plaintext token is shown once and is not stored by the service. Transfer it to the agent through an approved secret-delivery mechanism and store it in a secret manager or protected local secret store.
+
+If the output is lost, issue a replacement credential after adding a controlled revocation workflow; do not attempt to recover the original token from the database.
+
+## 5. Run the API
+
+```bash
+uvicorn aegis_cloud.main:app --host 127.0.0.1 --port 8000
+```
+
+The local API documentation is available at `/docs` outside production mode. Liveness is `/health`; database connectivity is checked by `/ready`.
+
+## 6. Send a test event
+
+```bash
+curl --fail-with-body http://127.0.0.1:8000/v1/events \
+  -H "Authorization: Bearer <AGENT_TOKEN>" \
+  -H "Content-Type: application/json" \
+  --data '{
+    "event_id": "d6b7a8a0-32d8-4b9c-bf5e-6b1c4d2a2a01",
+    "schema_version": 1,
+    "event_type": "network.flow.observed",
+    "occurred_at": "2026-11-25T08:30:00Z",
+    "payload": {"source": "local-test"}
+  }'
+```
+
+Do not use real customer telemetry during this foundation stage.
+
+## Operational caveats
+
+- The current agent issuance command is a local operator utility, not a remotely exposed enrollment API.
+- Credential revocation is currently a database-level operation; a managed administrative command is still to be built.
+- Audit records are transactionally coupled to event acceptance but are not tamper-proof.
+- Production PostgreSQL, TLS termination, secrets management, backups, monitoring, quotas, and retention must be configured and independently tested before any real deployment.
