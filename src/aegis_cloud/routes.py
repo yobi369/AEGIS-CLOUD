@@ -1,7 +1,8 @@
-"""Authenticated telemetry ingestion routes."""
+"""Authenticated telemetry ingestion and operator routes."""
+
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
