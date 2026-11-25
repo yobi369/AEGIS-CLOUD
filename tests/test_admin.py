@@ -6,12 +6,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from aegis_cloud.admin import (
+    create_operator_credential,
     create_organization,
     issue_agent_credential,
     revoke_agent_credential,
     rotate_agent_credential,
 )
-from aegis_cloud.models import Agent, Organization
+from aegis_cloud.models import Agent, Operator, Organization, OrganizationMembership
 from aegis_cloud.security import hash_token
 
 
@@ -88,3 +89,70 @@ def test_rotation_rejects_revoked_agent_without_reactivating_it(db_session: Sess
     with pytest.raises(SystemExit, match="credential is revoked"):
         rotate_agent_credential(db_session, agent_id)
     assert db_session.get(Agent, agent_id).revoked_at is not None
+
+
+
+def test_local_operator_provisioning_stores_only_hash_and_creates_membership(
+    db_session: Session, capsys
+):
+    organization = create_organization(db_session, "Operator Tenant")
+    capsys.readouterr()
+
+    create_operator_credential(
+        db_session,
+        organization.id,
+        "  SECURITY@EXAMPLE.TEST ",
+        "  Security Lead  ",
+        "security_operator",
+    )
+    output = json.loads(capsys.readouterr().out)
+    operator = db_session.get(Operator, UUID(output["operator_id"]))
+    membership = db_session.scalar(
+        select(OrganizationMembership).where(
+            OrganizationMembership.operator_id == operator.id
+        )
+    )
+
+    assert output["email"] == "security@example.test"
+    assert output["role"] == "security_operator"
+    assert operator.display_name == "Security Lead"
+    assert operator.token_hash == hash_token(output["token"])
+    assert operator.token_hash != output["token"]
+    assert membership.organization_id == organization.id
+    assert membership.role == "security_operator"
+
+
+def test_local_operator_provisioning_rejects_inactive_tenant(db_session: Session):
+    organization = Organization(name="Inactive Operator Tenant", is_active=False)
+    db_session.add(organization)
+    db_session.commit()
+
+    with pytest.raises(SystemExit, match="not found or inactive"):
+        create_operator_credential(
+            db_session, organization.id, "owner@example.test", "Owner", "owner"
+        )
+
+
+def test_local_operator_provisioning_rejects_duplicate_email(db_session: Session):
+    organization = Organization(name="Duplicate Operator Tenant")
+    db_session.add(organization)
+    db_session.commit()
+    create_operator_credential(
+        db_session, organization.id, "owner@example.test", "Owner", "owner"
+    )
+
+    with pytest.raises(SystemExit, match="already exists"):
+        create_operator_credential(
+            db_session, organization.id, "OWNER@example.test", "Second Owner", "owner"
+        )
+
+
+def test_local_operator_provisioning_rejects_invalid_role(db_session: Session):
+    organization = Organization(name="Invalid Role Tenant")
+    db_session.add(organization)
+    db_session.commit()
+
+    with pytest.raises(SystemExit, match="Unsupported operator role"):
+        create_operator_credential(
+            db_session, organization.id, "admin@example.test", "Admin", "superuser"
+        )
