@@ -10,10 +10,13 @@ from aegis_cloud.admin import (
     create_organization,
     issue_agent_credential,
     revoke_agent_credential,
+    revoke_operator_credential,
     rotate_agent_credential,
+    rotate_operator_credential,
 )
 from aegis_cloud.models import Agent, Operator, Organization, OrganizationMembership
-from aegis_cloud.security import hash_token
+from aegis_cloud.security import hash_token, resolve_operator
+from fastapi import HTTPException
 
 
 def test_local_provisioning_creates_org_and_stores_only_token_hash(
@@ -156,3 +159,80 @@ def test_local_operator_provisioning_rejects_invalid_role(db_session: Session):
         create_operator_credential(
             db_session, organization.id, "admin@example.test", "Admin", "superuser"
         )
+
+
+
+def test_operator_rotation_replaces_token_and_preserves_memberships(
+    db_session: Session, capsys
+):
+    organization = create_organization(db_session, "Operator Rotation Tenant")
+    capsys.readouterr()
+    create_operator_credential(
+        db_session, organization.id, "rotate@example.test", "Rotate", "admin"
+    )
+    original = json.loads(capsys.readouterr().out)
+    operator_id = UUID(original["operator_id"])
+    original_hash = hash_token(original["token"])
+
+    rotate_operator_credential(db_session, operator_id)
+    replacement = json.loads(capsys.readouterr().out)
+    operator = db_session.get(Operator, operator_id)
+    membership = db_session.scalar(
+        select(OrganizationMembership).where(
+            OrganizationMembership.operator_id == operator_id
+        )
+    )
+
+    assert replacement["operator_id"] == str(operator_id)
+    assert replacement["token"] != original["token"]
+    assert operator.token_hash == hash_token(replacement["token"])
+    assert operator.token_hash != original_hash
+    assert operator.is_active is True
+    assert operator.revoked_at is None
+    assert membership.organization_id == organization.id
+    assert resolve_operator(
+        db_session, replacement["token"], organization.id
+    ).operator_id == operator_id
+    with pytest.raises(HTTPException) as error:
+        resolve_operator(db_session, original["token"], organization.id)
+    assert error.value.status_code == 401
+
+
+def test_operator_revocation_disables_identity_and_is_idempotent(
+    db_session: Session, capsys
+):
+    organization = create_organization(db_session, "Operator Revocation Tenant")
+    capsys.readouterr()
+    create_operator_credential(
+        db_session, organization.id, "revoke@example.test", "Revoke", "owner"
+    )
+    credentials = json.loads(capsys.readouterr().out)
+    operator_id = UUID(credentials["operator_id"])
+
+    revoke_operator_credential(db_session, operator_id)
+    assert capsys.readouterr().out.strip() == str(operator_id)
+    operator = db_session.get(Operator, operator_id)
+    revoked_at = operator.revoked_at
+    assert operator.is_active is False
+    assert revoked_at is not None
+
+    revoke_operator_credential(db_session, operator_id)
+    assert capsys.readouterr().out.strip() == str(operator_id)
+    assert db_session.get(Operator, operator_id).revoked_at == revoked_at
+    with pytest.raises(HTTPException) as error:
+        resolve_operator(db_session, credentials["token"], organization.id)
+    assert error.value.status_code == 401
+
+
+def test_operator_rotation_rejects_revoked_identity(db_session: Session, capsys):
+    organization = create_organization(db_session, "Revoked Operator Rotation Tenant")
+    capsys.readouterr()
+    create_operator_credential(
+        db_session, organization.id, "revoked-rotate@example.test", "Revoked", "admin"
+    )
+    operator_id = UUID(json.loads(capsys.readouterr().out)["operator_id"])
+    revoke_operator_credential(db_session, operator_id)
+    capsys.readouterr()
+
+    with pytest.raises(SystemExit, match="inactive or revoked"):
+        rotate_operator_credential(db_session, operator_id)
