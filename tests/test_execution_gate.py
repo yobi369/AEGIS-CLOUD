@@ -196,3 +196,34 @@ def test_audit_write_failure_fails_closed(db_session, monkeypatch):
         evaluate_response_dry_run(db_session, approver, proposal.id)
 
     assert agent.revoked_at is None
+
+
+def test_approval_without_durable_audit_evidence_is_blocked(db_session):
+    incident, agent, _proposer, approver = _records(db_session)
+    db_session.add(
+        OrganizationMembership(
+            organization_id=approver.organization_id,
+            operator_id=approver.operator_id,
+            role="admin",
+            is_active=True,
+        )
+    )
+    db_session.commit()
+    proposal = create_proposal(
+        db_session,
+        _proposer,
+        incident.id,
+        _request(agent.id),
+    )
+    proposal.status = "approved"
+    proposal.decided_by = approver.operator_id
+    proposal.decided_at = utc_now()
+    db_session.commit()
+
+    result = evaluate_response_dry_run(db_session, approver, proposal.id)
+
+    assert result.eligible is False
+    assert not next(
+        check for check in result.checks if check.name == "proposal_approved"
+    ).passed
+    assert agent.revoked_at is None
