@@ -57,4 +57,4 @@ The current contract does not yet provide:
 - Per-agent quotas, rate limits, or transport-level body-size limits.
 - A replay time window or clock-skew policy beyond event-ID idempotency.
 - Customer-configurable schema versions or retention controls.
-- mTLS, signed payloads, or key rotation.
+- mTLS, signed payloads, or remote key rotation. Trusted local operators can replace an active agent token with `aegis-admin rotate-agent`; the previous token becomes invalid when the database transaction commits.
