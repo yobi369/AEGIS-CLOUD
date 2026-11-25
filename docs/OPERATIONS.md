@@ -37,7 +37,15 @@ The command prints a JSON object containing the agent ID, organization ID, and b
 
 If the output is lost, issue a replacement credential after adding a controlled revocation workflow; do not attempt to recover the original token from the database.
 
-## 5. Run the API
+## 5. Revoke an agent credential
+
+```bash
+aegis-admin revoke-agent --agent-id <AGENT_UUID>
+```
+
+Revocation is idempotent. Once revoked, the agent token is rejected by the API. This command requires trusted local database access.
+
+## 6. Run the API
 
 ```bash
 uvicorn aegis_cloud.main:app --host 127.0.0.1 --port 8000
@@ -45,7 +53,7 @@ uvicorn aegis_cloud.main:app --host 127.0.0.1 --port 8000
 
 The local API documentation is available at `/docs` outside production mode. Liveness is `/health`; database connectivity is checked by `/ready`.
 
-## 6. Send a test event
+## 7. Send a test event
 
 ```bash
 curl --fail-with-body http://127.0.0.1:8000/v1/events \
