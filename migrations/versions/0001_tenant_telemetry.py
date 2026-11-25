@@ -83,9 +83,31 @@ def upgrade() -> None:
         "audit_records",
         ["organization_id", "created_at"],
     )
+    # Protect against ordinary application-role UPDATE/DELETE mistakes.
+    # A database owner/superuser can still disable or replace this trigger.
+    op.execute(
+        """
+        CREATE FUNCTION reject_audit_record_mutation()
+        RETURNS trigger AS $
+        BEGIN
+            RAISE EXCEPTION 'audit_records is append-only'
+                USING ERRCODE = '55000';
+        END;
+        $ LANGUAGE plpgsql
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER trg_audit_records_append_only
+        BEFORE UPDATE OR DELETE ON audit_records
+        FOR EACH ROW EXECUTE FUNCTION reject_audit_record_mutation()
+        """
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER IF EXISTS trg_audit_records_append_only ON audit_records")
+    op.execute("DROP FUNCTION IF EXISTS reject_audit_record_mutation()")
     op.drop_index("ix_audit_org_created", table_name="audit_records")
     op.drop_table("audit_records")
     op.drop_index("ix_events_org_received", table_name="telemetry_events")
