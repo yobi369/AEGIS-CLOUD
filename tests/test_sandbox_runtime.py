@@ -111,3 +111,110 @@ def test_contract_models_are_immutable():
 
     with pytest.raises(ValidationError):
         spec.network_egress = "allow"
+
+
+from datetime import datetime, timedelta, timezone
+
+from aegis_cloud.sandbox_runtime import (
+    SandboxContractViolation,
+    SandboxJobHandle,
+    SandboxJobObservation,
+    SandboxJobResult,
+    SandboxJobStatus,
+    validate_job_observation,
+    validate_job_result,
+)
+
+
+def _handle():
+    return SandboxJobHandle(job_id=uuid4(), provider_job_ref="opaque-test-ref")
+
+
+def test_observation_accepts_consistent_terminal_lifecycle():
+    handle = _handle()
+    started = datetime.now(timezone.utc)
+    finished = started + timedelta(seconds=3)
+    observation = SandboxJobObservation(
+        job_id=handle.job_id,
+        status=SandboxJobStatus.SUCCEEDED,
+        started_at=started,
+        finished_at=finished,
+        observed_at=finished + timedelta(seconds=1),
+    )
+
+    validate_job_observation(handle, observation)
+
+
+def test_observation_rejects_handle_substitution():
+    handle = _handle()
+    observation = SandboxJobObservation(
+        job_id=uuid4(),
+        status=SandboxJobStatus.RUNNING,
+        observed_at=datetime.now(timezone.utc),
+    )
+
+    with pytest.raises(SandboxContractViolation, match="does not match"):
+        validate_job_observation(handle, observation)
+
+
+def test_observation_rejects_naive_timestamps():
+    handle = _handle()
+    observation = SandboxJobObservation(
+        job_id=handle.job_id,
+        status=SandboxJobStatus.RUNNING,
+        observed_at=datetime.now(),
+    )
+
+    with pytest.raises(SandboxContractViolation, match="timezone-aware"):
+        validate_job_observation(handle, observation)
+
+
+def test_observation_rejects_unconfirmed_termination():
+    handle = _handle()
+    started = datetime.now(timezone.utc)
+    finished = started + timedelta(seconds=1)
+    observation = SandboxJobObservation(
+        job_id=handle.job_id,
+        status=SandboxJobStatus.TERMINATED,
+        started_at=started,
+        finished_at=finished,
+        observed_at=finished,
+        termination_confirmed=False,
+    )
+
+    with pytest.raises(SandboxContractViolation, match="destruction confirmation"):
+        validate_job_observation(handle, observation)
+
+
+def test_result_rejects_non_terminal_state():
+    handle = _handle()
+    result = SandboxJobResult(
+        job_id=handle.job_id,
+        status=SandboxJobStatus.RUNNING,
+    )
+
+    with pytest.raises(SandboxContractViolation, match="terminal"):
+        validate_job_result(handle, result)
+
+
+def test_result_rejects_handle_substitution():
+    handle = _handle()
+    result = SandboxJobResult(
+        job_id=uuid4(),
+        status=SandboxJobStatus.SUCCEEDED,
+    )
+
+    with pytest.raises(SandboxContractViolation, match="does not match"):
+        validate_job_result(handle, result)
+
+
+def test_result_rejects_unconfirmed_termination():
+    handle = _handle()
+    result = SandboxJobResult(
+        job_id=handle.job_id,
+        status=SandboxJobStatus.TERMINATED,
+        termination_confirmed=False,
+    )
+
+    with pytest.raises(SandboxContractViolation, match="destruction confirmation"):
+        validate_job_result(handle, result)
