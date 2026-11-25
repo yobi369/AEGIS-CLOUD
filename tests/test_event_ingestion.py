@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -68,7 +68,7 @@ def test_event_is_bound_to_credential_tenant_and_audited(tenant_environment):
     with factory() as session:
         event = session.scalar(
             select(TelemetryEvent).where(
-                TelemetryEvent.event_id == body["event_id"]
+                TelemetryEvent.event_id == UUID(body["event_id"])
             )
         )
         audit = session.scalar(
