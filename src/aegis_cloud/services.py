@@ -614,9 +614,10 @@ def correlate_tenant_incident(
 ) -> Incident | None:
     """Create/update a cautious incident candidate from multi-alert, multi-agent evidence.
 
-    Correlation is tenant-local and time-bucketed. It deliberately labels the
-    result low-confidence: temporal proximity and agent diversity are not proof
-    of a shared actor, campaign, or causal relationship.
+    Correlation is tenant-local and uses a rolling 30-minute evidence window.
+    A fixed time bucket supplies a stable idempotency key. The result is
+    deliberately low-confidence: temporal proximity and agent diversity are
+    not proof of a shared actor, campaign, or causal relationship.
     """
     if window_end.tzinfo is None or window_end.utcoffset() is None:
         raise ValueError("window_end must be timezone-aware")
@@ -624,7 +625,7 @@ def correlate_tenant_incident(
     bucket_seconds = int(INCIDENT_CORRELATION_WINDOW.total_seconds())
     bucket_epoch = int(window_end.timestamp()) // bucket_seconds * bucket_seconds
     bucket_start = datetime.fromtimestamp(bucket_epoch, UTC)
-    bucket_end = bucket_start + INCIDENT_CORRELATION_WINDOW
+    window_start = window_end - INCIDENT_CORRELATION_WINDOW
 
     alerts = list(
         session.scalars(
@@ -688,8 +689,8 @@ def correlate_tenant_incident(
             severity=severity,
             confidence="low",
             status="open",
-            correlation_window_start=bucket_start,
-            correlation_window_end=bucket_end,
+            correlation_window_start=window_start,
+            correlation_window_end=window_end,
             first_seen=first_seen,
             last_seen=last_seen,
             created_at=now,
@@ -714,6 +715,13 @@ def correlate_tenant_incident(
         )
     else:
         incident.severity = severity
+        incident.summary = (
+            f"{len(alerts)} detection alerts across {len(agent_ids)} agents "
+            "overlap within a rolling 30-minute window. Temporal and agent "
+            "overlap justify investigation but do not establish common causation."
+        )
+        incident.correlation_window_start = window_start
+        incident.correlation_window_end = window_end
         incident.first_seen = min(incident.first_seen, first_seen)
         incident.last_seen = max(incident.last_seen, last_seen)
         incident.updated_at = now
@@ -726,15 +734,31 @@ def correlate_tenant_incident(
             )
         )
     )
-    for alert_id in alert_ids:
-        if alert_id not in existing_links:
-            session.add(
-                IncidentAlertLink(
-                    organization_id=organization_id,
-                    incident_id=incident.id,
-                    alert_id=alert_id,
-                )
+    newly_linked_ids = [
+        alert_id for alert_id in alert_ids if alert_id not in existing_links
+    ]
+    for alert_id in newly_linked_ids:
+        session.add(
+            IncidentAlertLink(
+                organization_id=organization_id,
+                incident_id=incident.id,
+                alert_id=alert_id,
             )
+        )
+    if incident.created_at != now and newly_linked_ids:
+        session.add(
+            AuditRecord(
+                organization_id=organization_id,
+                actor_type="system",
+                actor_id=actor_id,
+                action="incident.evidence.updated",
+                target_id=incident.id,
+                details={
+                    "new_alert_ids": [str(alert_id) for alert_id in newly_linked_ids],
+                    "linked_alert_count": len(existing_links) + len(newly_linked_ids),
+                },
+            )
+        )
     session.flush()
     return incident
 
