@@ -36,3 +36,22 @@ the portable data-access contract but do not establish PostgreSQL concurrency be
 
 No broker daemon, Firecracker process, VM, namespace, cgroup, network rule,
 credential, or production response action is created or changed by this module.
+
+
+## Dispatch-intent ledger (recovery foundation)
+
+Migration `0009_broker_job_events` adds a tenant/job-scoped event ledger. The
+initial allowlisted event is `dispatch_intent_recorded`. Each row has a monotonic
+per-job sequence, unique event key, job revision, and launch-attempt ID; it contains
+no command, credential, host path, or arbitrary payload.
+
+`SqlBrokerJobStore.record_dispatch_intent` uses a row lock and a nested transaction
+to append the event and move a queued job to `starting` atomically. A repeated event
+key is accepted only for the same launch-attempt ID. If the event append or state
+transition fails, the nested transaction rolls both back. The caller owns the outer
+transaction and must commit it before any future external side effect.
+
+This is a durable intent record, not proof that a host received or executed anything.
+No dispatcher consumes this ledger, and no host action is performed. PostgreSQL
+failure-injection and contention tests are required before considering this
+transaction boundary verified.
