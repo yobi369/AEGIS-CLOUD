@@ -1,0 +1,94 @@
+# Implementation status
+
+**Release line:** v0.1 foundation  
+**Status:** In progress — not production-ready.
+
+## Implemented on the secure service foundation branch
+
+- [x] Python package, FastAPI application factory, typed configuration, liveness, and database readiness endpoints.
+- [x] Baseline HTTP security headers.
+- [x] SQLAlchemy models and Alembic migrations for organizations, operators, memberships, agents, telemetry events, and audit records.
+- [x] High-entropy agent and operator bearer credentials; only SHA-256 token digests are persisted.
+- [x] Agent authentication checks credential validity, revocation, and organization activation.
+- [x] Operator authentication verifies active identity, active organization, and active membership; role is derived from persisted membership.
+- [x] Trusted local CLI for organization creation, agent issuance/rotation/revocation, operator provisioning, and operator token rotation/revocation.
+- [x] Deny-by-default role/permission policy, enforced at operator route and service boundaries.
+- [x] Tenant-scoped security dashboard overview with agent counts, telemetry volume, rolling 24-hour event count, audit count, and metadata-only recent activity.
+- [x] Deterministic `AUTH-001` failed-authentication detection during telemetry ingestion.
+- [x] Persisted, tenant-scoped security alerts with stable fingerprints, evidence event references, severity/confidence metadata, and system-attributed audit records.
+- [x] Permission-gated `GET /v1/alerts` API with tenant isolation, pagination, and optional lifecycle-status filtering.
+- [x] Alert acknowledgement, same-tenant assignment, resolution summaries, and append-only investigation notes.
+- [x] Audit-backed chronological alert activity endpoint with role and tenant enforcement.
+- [x] Tenant-scoped incident records with composite tenant-enforced alert associations.
+- [x] Deterministic 30-minute cross-agent alert clustering, explainable low-confidence classification, and idempotent incident upsert.
+- [x] Permission-gated incident list and detail APIs with source alert references.
+- [x] Chronological incident timeline merging linked event metadata and alert/incident audit activity without exposing raw telemetry payloads.
+- [x] Incident acknowledgement, same-tenant assignment, append-only investigation notes, and documented resolution with atomic operator audit records.
+- [x] Tenant-scoped agent inventory with active/revoked credential status; token material and token hashes are excluded from responses.
+- [x] Tenant-scoped telemetry read API, permission-gated to roles with `telemetry.read`.
+- [x] Tenant-scoped audit history API.
+- [x] Bounded offset pagination (limit 1–100), deterministic newest-first ordering, and tenant-scoped result counts for agent, telemetry, and audit read APIs.
+- [x] Protected tenant-scoped agent revocation with atomic operator-attributed audit record.
+- [x] Version-1 event envelope with timezone validation, strict fields, and a 262,144-byte JSON payload bound.
+- [x] Event acceptance and audit record committed in one transaction; per-agent event idempotency.
+- [x] PostgreSQL trigger rejects UPDATE and DELETE against audit records for ordinary database roles.
+- [x] Automated tests for authentication, membership, permission policy, tenant isolation, credential lifecycle, API read/write behavior, pagination bounds, and audit rollback.
+- [x] GitHub Actions quality workflow for Python 3.11 and 3.12.
+- [x] PostgreSQL 16 migration verification and test execution in CI.
+- [x] Tenant-scoped, allowlisted response proposals with distinct human approval, bounded expiry, and atomic audit records; approval does not execute the action.
+- [x] Audited dry-run response safety gate rechecking approval, expiry, tenant scope, incident state, target-agent state, current operator membership, and role/action permissions.
+- [x] Audited in-memory simulation for the typed `agent.revoke` action using a fresh immutable fixture; the live agent row is not mutated.
+- [x] Provider-neutral sandbox adapter protocol and typed lifecycle models; high-assurance capability admission rejects shared-kernel containers and missing declared controls; consumer-side validators reject handle substitution, inconsistent lifecycle timestamps/state transitions, unconfirmed termination, and invalid/oversized result envelopes; a reusable async provider-conformance harness is self-tested against a test-only in-memory fixture.
+- [x] Read-only host preflight evaluator for caller-supplied observations and a Linux filesystem probe that hashes pinned Firecracker, jailer, and guest artifacts; reads KVM/TAP access, cgroup v2, seccomp indicators, namespace presence, CPU/memory capacity, and disk availability. The probe does not execute commands or mutate the host.
+- [x] Composed Linux probe-to-admission evaluation with fail-closed integration tests; admission thresholds reject negative, non-integer, and out-of-bound values.\n- [x] Host runtime broker security contract covering privilege separation, local IPC authentication, replay protection, independent policy checks, idempotency, resource ownership, cleanup, and crash recovery (design only).\n- [x] Non-privileged broker wire models, canonical authorization payload/fingerprint generation, injected signature-verifier and replay-store interfaces, and fail-closed request-binding/time-window validation with deterministic tests.\n- [x] Broker job lifecycle state graph, immutable revisioned snapshots, tenant-scoped idempotency reservation contract, compare-and-set transition protocol, and thread-safe in-memory concurrency fixture with tests (no durable production store).
+
+## Not implemented or not yet verified
+
+- [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.
+- [ ] A production response executor, external sandbox runtime, rollback, and independent post-action verification. The in-memory simulator is not a security isolation boundary.
+- [ ] Host-level verification that KVM, cgroups, seccomp, network controls, and resource limits are actually enforced; current probe output is diagnostic evidence, not attestation.
+- [ ] A privileged host broker, Firecracker VMM lifecycle, per-job namespaces/TAP devices, network policy enforcement, artifact quarantine, and verified teardown. The protocol package does not implement key custody/signing, a production signature verifier, durable replay storage, IPC, daemon lifecycle, privileged helpers, or host mutation.
+- [ ] Alert retention controls, concurrent duplicate-detection hardening, and a dedicated alert evidence-retention policy.
+- [ ] Broader multi-signal correlation rules and calibrated severity/confidence.
+- [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
+- [ ] Rate limits, quotas, transport-level request-body limits, and retention/deletion policies.
+- [ ] Tamper-evident hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export.
+- [ ] Production PostgreSQL deployment, backup/restore drills, monitoring, and operational failover verification.
+- [ ] Edge-agent signing/mTLS, replay windows, and clock-skew policy.
+- [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.
+
+Response proposal and dry-run details: [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).
+
+In-memory simulation details: [Isolated response simulation](ISOLATED_RESPONSE_SIMULATION.md).
+
+Sandbox adapter contract: [Sandbox runtime adapter contract](SANDBOX_RUNTIME_CONTRACT.md).
+
+Firecracker provider design (architecture only): [Firecracker provider architecture](FIRECRACKER_PROVIDER_ARCHITECTURE.md).
+
+Host preflight evaluator, Linux probe, and composed admission check: `aegis_cloud.host_preflight`, `aegis_cloud.linux_host_probe`, and `aegis_cloud.linux_host_admission`.
+
+## Security and deployment boundary
+
+Operator access is API-token based, not a browser login system. Operator credentials are provisioned and managed through trusted local CLI commands. The organization header selects a tenant; database membership verification proves access.
+
+Telemetry read responses include stored event payloads. Payloads are untrusted data and may contain customer-sensitive information; grant `telemetry.read` only to roles that need it and minimize data at the edge.
+
+The audit database trigger blocks ordinary UPDATE and DELETE operations, but database owners or superusers can bypass it. This is not cryptographic immutability or independently anchored tamper evidence.
+
+The host probe trusts the configured expected SHA-256 digests and the local filesystem view. Its booleans are not signed attestation, do not prove that a binary is safe, and do not prove that kernel or network controls are enforced. Clock offset is an explicit input from a separate trusted time observer; it is not measured by the probe.
+
+Do not deploy this foundation as a production security service until deployment hardening, operational controls, privacy review, and independent security testing are complete.
+
+
+Host broker security contract (design only): [Host runtime broker security contract](HOST_BROKER_SECURITY_CONTRACT.md).
+
+Non-privileged broker protocol contracts: `aegis_cloud.host_broker_protocol` (schemas and validation only; cryptographic verifier and durable replay store are injected).
+
+Broker job-state and idempotency contract: [Broker job-state and idempotency](BROKER_JOB_STATE_IDEMPOTENCY.md).
+
+Broker crash-recovery contract: [Broker crash recovery](BROKER_CRASH_RECOVERY_CONTRACT.md); design and fail-closed state guard only.
+
+- [x] SQLAlchemy-backed broker job persistence with tenant-scoped database uniqueness, stable idempotent retries, tenant-filtered reads, and revision-checked atomic state transitions; migration `0008_broker_jobs`.
+- [x] PostgreSQL-specific integration tests for concurrent idempotent reservations, competing compare-and-set writers, transaction rollback, and savepoint recovery; CI execution must pass before treating these guarantees as verified.
+- [x] Fail-closed crash-recovery state guard: generic transitions cannot move a job out of `indeterminate`.
+- [x] Broker crash-recovery contract defining recovery-only startup, durable dispatch intent, resource ownership checks, evidence-first reconciliation, host quarantine, and failure-injection gates (design only).
