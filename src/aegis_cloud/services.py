@@ -670,6 +670,7 @@ def correlate_tenant_incident(
         )
     )
     now = datetime.now(UTC)
+    is_new = incident is None
     severity = max(
         (alert.severity for alert in alerts),
         key=lambda value: _SEVERITY_ORDER.get(value, 0),
@@ -683,7 +684,7 @@ def correlate_tenant_incident(
             title="Cross-agent security activity cluster",
             summary=(
                 f"{len(alerts)} detection alerts across {len(agent_ids)} agents "
-                "occurred in the same 30-minute UTC window. Temporal and agent "
+                "overlap within a rolling 30-minute window. Temporal and agent "
                 "overlap justify investigation but do not establish common causation."
             ),
             severity=severity,
@@ -745,7 +746,7 @@ def correlate_tenant_incident(
                 alert_id=alert_id,
             )
         )
-    if incident.created_at != now and newly_linked_ids:
+    if not is_new and newly_linked_ids:
         session.add(
             AuditRecord(
                 organization_id=organization_id,
