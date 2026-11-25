@@ -2,21 +2,21 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from aegis_cloud.authorization import Permission
 from aegis_cloud.db import get_db
 from aegis_cloud.models import AuditRecord, TelemetryEvent
-from aegis_cloud.schemas import AgentRevoked, TelemetryEventAccepted, TelemetryEventCreate
+from aegis_cloud.schemas import (\n    AgentPage,\n    AgentRevoked,\n    AgentSummary,\n    AuditRecordPage,\n    AuditRecordRead,\n    TelemetryEventAccepted,\n    TelemetryEventCreate,\n    TelemetryEventPage,\n    TelemetryEventRead,\n)
 from aegis_cloud.security import (
     AuthenticatedAgent,
     AuthenticatedOperator,
     authenticate_agent,
     require_operator_permission,
 )
-from aegis_cloud.services import AgentAlreadyRevoked, AgentNotFound, revoke_agent
+from aegis_cloud.services import (\n    AgentAlreadyRevoked,\n    AgentNotFound,\n    list_agents,\n    list_audit_records,\n    list_telemetry_events,\n    revoke_agent,\n)
 
 router = APIRouter(prefix="/v1", tags=["telemetry"])
 
@@ -92,3 +92,96 @@ def revoke_agent_endpoint(
         ) from exc
 
     return AgentRevoked(agent_id=agent.id)
+
+
+
+@router.get("/agents", response_model=AgentPage, tags=["operator"])
+def get_agents(
+    limit: int = Query(50, ge=1, le=100),  # noqa: B008
+    offset: int = Query(0, ge=0),  # noqa: B008
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.AGENT_READ)  # noqa: B008
+    ),
+) -> AgentPage:
+    """List the authenticated tenant's agents without exposing credential hashes."""
+    agents, total = list_agents(session, operator, limit=limit, offset=offset)
+    return AgentPage(
+        items=[
+            AgentSummary(
+                agent_id=agent.id,
+                name=agent.name,
+                created_at=agent.created_at,
+                revoked_at=agent.revoked_at,
+                credential_status="revoked" if agent.revoked_at else "active",
+            )
+            for agent in agents
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/audit", response_model=AuditRecordPage, tags=["operator"])
+def get_audit_history(
+    limit: int = Query(50, ge=1, le=100),  # noqa: B008
+    offset: int = Query(0, ge=0),  # noqa: B008
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.AUDIT_READ)  # noqa: B008
+    ),
+) -> AuditRecordPage:
+    """Read the authenticated tenant's audit history."""
+    records, total = list_audit_records(
+        session, operator, limit=limit, offset=offset
+    )
+    return AuditRecordPage(
+        items=[
+            AuditRecordRead(
+                audit_id=record.id,
+                actor_type=record.actor_type,
+                actor_id=record.actor_id,
+                action=record.action,
+                target_id=record.target_id,
+                details=record.details,
+                created_at=record.created_at,
+            )
+            for record in records
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/events", response_model=TelemetryEventPage, tags=["operator"])
+def get_telemetry_events(
+    limit: int = Query(50, ge=1, le=100),  # noqa: B008
+    offset: int = Query(0, ge=0),  # noqa: B008
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.TELEMETRY_READ)  # noqa: B008
+    ),
+) -> TelemetryEventPage:
+    """Read the authenticated tenant's event records and payloads."""
+    events, total = list_telemetry_events(
+        session, operator, limit=limit, offset=offset
+    )
+    return TelemetryEventPage(
+        items=[
+            TelemetryEventRead(
+                event_id=event.event_id,
+                agent_id=event.agent_id,
+                schema_version=event.schema_version,
+                event_type=event.event_type,
+                occurred_at=event.occurred_at,
+                received_at=event.received_at,
+                payload=event.payload,
+            )
+            for event in events
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
