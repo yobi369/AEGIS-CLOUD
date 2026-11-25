@@ -42,7 +42,8 @@
 - [ ] A production response executor, external sandbox runtime, rollback, and independent post-action verification. The in-memory simulator is not a security isolation boundary.
 - [ ] Alert retention controls, concurrent duplicate-detection hardening, and a dedicated alert evidence-retention policy.
 - [x] Tenant-scoped, allowlisted response proposals with distinct human approval, bounded expiry, and atomic audit records; approval does not execute the action.
-- [x] Audited dry-run response safety gate rechecking approval, expiry, tenant scope, incident state, target-agent state, current operator membership, and role/action permissions.\n- [x] Audited in-memory simulation for the typed `agent.revoke` action using a fresh immutable fixture; the live agent row is not mutated.
+- [x] Audited dry-run response safety gate rechecking approval, expiry, tenant scope, incident state, target-agent state, current operator membership, and role/action permissions.
+- [x] Audited in-memory simulation for the typed `agent.revoke` action using a fresh immutable fixture; the live agent row is not mutated.
 - [ ] Broader multi-signal correlation rules and calibrated severity/confidence.
 - [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
 - [ ] Rate limits, quotas, transport-level request-body limits, and retention/deletion policies.
@@ -51,7 +52,9 @@
 - [ ] Edge-agent signing/mTLS, replay windows, and clock-skew policy.
 - [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.
 
-Response proposal and dry-run details: [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).\n\nIn-memory simulation details: [Isolated response simulation](ISOLATED_RESPONSE_SIMULATION.md).
+Response proposal and dry-run details: [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).
+
+In-memory simulation details: [Isolated response simulation](ISOLATED_RESPONSE_SIMULATION.md).
 
 ## Security and deployment boundary
 
