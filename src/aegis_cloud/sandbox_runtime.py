@@ -166,3 +166,95 @@ class SandboxRuntimeAdapter(Protocol):
 
     async def terminate_job(self, handle: SandboxJobHandle) -> SandboxJobObservation:
         """Terminate a job and report whether destruction was confirmed."""
+
+
+
+class SandboxContractViolation(SandboxRuntimeError):
+    """Raised when an adapter returns data that violates the lifecycle contract."""
+
+
+def validate_job_observation(
+    handle: SandboxJobHandle,
+    observation: SandboxJobObservation,
+) -> None:
+    """Validate adapter identity, timestamp ordering, and terminal-state evidence."""
+    if observation.job_id != handle.job_id:
+        raise SandboxContractViolation("Observation job ID does not match handle")
+
+    timestamps = {
+        "observed_at": observation.observed_at,
+        "started_at": observation.started_at,
+        "finished_at": observation.finished_at,
+    }
+    for name, value in timestamps.items():
+        if value is not None and (
+            value.tzinfo is None or value.utcoffset() is None
+        ):
+            raise SandboxContractViolation(f"{name} must be timezone-aware")
+
+    if (
+        observation.started_at is not None
+        and observation.started_at > observation.observed_at
+    ):
+        raise SandboxContractViolation("started_at cannot follow observed_at")
+    if observation.finished_at is not None:
+        if observation.started_at is None:
+            raise SandboxContractViolation("finished job must have started_at")
+        if observation.finished_at < observation.started_at:
+            raise SandboxContractViolation("finished_at cannot precede started_at")
+        if observation.finished_at > observation.observed_at:
+            raise SandboxContractViolation("finished_at cannot follow observed_at")
+
+    terminal = {
+        SandboxJobStatus.SUCCEEDED,
+        SandboxJobStatus.FAILED,
+        SandboxJobStatus.TIMED_OUT,
+        SandboxJobStatus.TERMINATED,
+    }
+    if observation.status in terminal and observation.finished_at is None:
+        raise SandboxContractViolation("terminal state requires finished_at")
+    if (
+        observation.status == SandboxJobStatus.TERMINATED
+        and not observation.termination_confirmed
+    ):
+        raise SandboxContractViolation("terminated state requires destruction confirmation")
+    if (
+        observation.termination_confirmed
+        and observation.status != SandboxJobStatus.TERMINATED
+    ):
+        raise SandboxContractViolation(
+            "destruction confirmation is valid only for terminated state"
+        )
+
+
+def validate_job_result(
+    handle: SandboxJobHandle,
+    result: SandboxJobResult,
+) -> None:
+    """Reject mismatched, non-terminal, or oversized adapter result envelopes."""
+    if result.job_id != handle.job_id:
+        raise SandboxContractViolation("Result job ID does not match handle")
+    terminal = {
+        SandboxJobStatus.SUCCEEDED,
+        SandboxJobStatus.FAILED,
+        SandboxJobStatus.TIMED_OUT,
+        SandboxJobStatus.TERMINATED,
+    }
+    if result.status not in terminal:
+        raise SandboxContractViolation("Result must describe a terminal job state")
+    if (
+        result.status == SandboxJobStatus.TERMINATED
+        and not result.termination_confirmed
+    ):
+        raise SandboxContractViolation("terminated result requires destruction confirmation")
+    if result.termination_confirmed and result.status != SandboxJobStatus.TERMINATED:
+        raise SandboxContractViolation(
+            "destruction confirmation is valid only for terminated result"
+        )
+    if len(result.artifacts) > 10:
+        raise SandboxContractViolation("result exceeds artifact count limit")
+    artifact_ids = [artifact.artifact_id for artifact in result.artifacts]
+    if len(artifact_ids) != len(set(artifact_ids)):
+        raise SandboxContractViolation("result contains duplicate artifact IDs")
+    if sum(artifact.size_bytes for artifact in result.artifacts) > 26_214_400:
+        raise SandboxContractViolation("result exceeds aggregate artifact size limit")
