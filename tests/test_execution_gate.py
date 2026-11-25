@@ -6,14 +6,13 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
-from aegis_cloud.execution_gate import (
-    AuditUnavailable,
-    evaluate_response_dry_run,
-)
+from aegis_cloud.execution_gate import AuditUnavailable, evaluate_response_dry_run
 from aegis_cloud.models import (
     Agent,
     AuditRecord,
+    Incident,
     Operator,
+    Organization,
     OrganizationMembership,
     utc_now,
 )
@@ -26,11 +25,59 @@ from aegis_cloud.response_proposals import (
 )
 from aegis_cloud.security import AuthenticatedOperator
 
-from test_response_proposals import setup_records, proposal_request
+
+def _records(session):
+    organization = Organization(name="Dry-run tenant")
+    foreign_organization = Organization(name="Foreign tenant")
+    proposer_record = Operator(
+        email=f"{uuid4()}@example.test",
+        display_name="Proposer",
+        token_hash="a" * 64,
+    )
+    approver_record = Operator(
+        email=f"{uuid4()}@example.test",
+        display_name="Approver",
+        token_hash="b" * 64,
+    )
+    session.add_all(
+        [organization, foreign_organization, proposer_record, approver_record]
+    )
+    session.flush()
+    incident = Incident(
+        organization_id=organization.id,
+        fingerprint="c" * 64,
+        title="Test incident",
+        summary="Investigation candidate",
+        severity="medium",
+        confidence="low",
+        status="investigating",
+        correlation_window_start=utc_now(),
+        correlation_window_end=utc_now(),
+        first_seen=utc_now(),
+        last_seen=utc_now(),
+    )
+    agent = Agent(
+        organization_id=organization.id,
+        name="Target agent",
+        token_hash="d" * 64,
+    )
+    session.add_all([incident, agent])
+    session.commit()
+    proposer = AuthenticatedOperator(proposer_record.id, organization.id, "admin")
+    approver = AuthenticatedOperator(approver_record.id, organization.id, "admin")
+    return incident, agent, proposer, approver
+
+
+def _request(agent_id):
+    return ProposalCreate(
+        action="agent.revoke",
+        agent_id=agent_id,
+        rationale="Contain suspected compromised endpoint.",
+    )
 
 
 def _approved_proposal(session):
-    incident, agent, _foreign, proposer, approver = setup_records(session)
+    incident, agent, proposer, approver = _records(session)
     session.add(
         OrganizationMembership(
             organization_id=proposer.organization_id,
@@ -40,12 +87,7 @@ def _approved_proposal(session):
         )
     )
     session.commit()
-    proposal = create_proposal(
-        session,
-        proposer,
-        incident.id,
-        proposal_request(agent.id),
-    )
+    proposal = create_proposal(session, proposer, incident.id, _request(agent.id))
     decide_proposal(
         session,
         approver,
@@ -78,12 +120,9 @@ def test_eligible_dry_run_is_audited_and_never_revokes_agent(db_session):
 
 
 def test_unapproved_proposal_is_ineligible_and_does_not_execute(db_session):
-    incident, agent, _foreign, proposer, _approver = setup_records(db_session)
+    incident, agent, proposer, _approver = _records(db_session)
     proposal = create_proposal(
-        db_session,
-        proposer,
-        incident.id,
-        proposal_request(agent.id),
+        db_session, proposer, incident.id, _request(agent.id)
     )
 
     result = evaluate_response_dry_run(db_session, proposer, proposal.id)
@@ -138,15 +177,11 @@ def test_dry_run_blocks_agent_that_was_revoked_after_approval(db_session):
 
 
 def test_dry_run_hides_cross_tenant_proposals(db_session):
-    _incident, _agent, _proposal, approver = _approved_proposal(db_session)
-    foreign_operator = AuthenticatedOperator(
-        uuid4(), uuid4(), "admin"
-    )
+    _incident, _agent, _proposal, _approver = _approved_proposal(db_session)
+    foreign_operator = AuthenticatedOperator(uuid4(), uuid4(), "admin")
 
     with pytest.raises(ProposalNotFound):
-        evaluate_response_dry_run(
-            db_session, foreign_operator, uuid4()
-        )
+        evaluate_response_dry_run(db_session, foreign_operator, uuid4())
 
 
 def test_audit_write_failure_fails_closed(db_session, monkeypatch):
