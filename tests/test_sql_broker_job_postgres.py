@@ -14,6 +14,7 @@ from aegis_cloud.broker_job_state import (
     BrokerJobStateError,
     ReservationDisposition,
 )
+from aegis_cloud.broker_job_event_model import BrokerJobEvent
 from aegis_cloud.host_broker_protocol import BrokerAuthorizationEnvelope, BrokerJobRequest
 from aegis_cloud.models import Organization
 from aegis_cloud.sandbox_runtime import SandboxJobSpec
@@ -192,3 +193,92 @@ def test_postgres_indeterminate_job_is_frozen_until_reconciliation_exists(db_ses
     current = store.get(tenant_id=tenant_id, job_id=reservation.job_id)
     assert current.state == BrokerJobState.INDETERMINATE
     assert current.revision == 1
+
+def test_postgres_dispatch_intent_and_starting_transition_commit_atomically(db_session):
+    tenant_id = create_tenant(db_session)
+    store = SqlBrokerJobStore(db_session)
+    reservation = store.reserve(make_request(tenant_id))
+    store.transition(
+        tenant_id=tenant_id,
+        job_id=reservation.job_id,
+        expected_revision=0,
+        new_state=BrokerJobState.QUEUED,
+    )
+    db_session.commit()
+
+    event_key, attempt_id = uuid4(), uuid4()
+    event = store.record_dispatch_intent(
+        tenant_id=tenant_id,
+        job_id=reservation.job_id,
+        expected_revision=1,
+        event_key=event_key,
+        launch_attempt_id=attempt_id,
+    )
+    assert event.sequence == 1
+    assert event.job_revision == 2
+    assert store.get(tenant_id=tenant_id, job_id=reservation.job_id).state == BrokerJobState.STARTING
+    db_session.rollback()
+
+    assert store.get(tenant_id=tenant_id, job_id=reservation.job_id).state == BrokerJobState.QUEUED
+    assert db_session.query(BrokerJobEvent).filter_by(job_id=reservation.job_id).count() == 0
+
+
+def test_postgres_dispatch_intent_retry_is_idempotent_and_attempt_bound(db_session):
+    tenant_id = create_tenant(db_session)
+    store = SqlBrokerJobStore(db_session)
+    reservation = store.reserve(make_request(tenant_id))
+    store.transition(
+        tenant_id=tenant_id,
+        job_id=reservation.job_id,
+        expected_revision=0,
+        new_state=BrokerJobState.QUEUED,
+    )
+    db_session.commit()
+
+    event_key, attempt_id = uuid4(), uuid4()
+    first = store.record_dispatch_intent(
+        tenant_id=tenant_id,
+        job_id=reservation.job_id,
+        expected_revision=1,
+        event_key=event_key,
+        launch_attempt_id=attempt_id,
+    )
+    db_session.commit()
+    retry = store.record_dispatch_intent(
+        tenant_id=tenant_id,
+        job_id=reservation.job_id,
+        expected_revision=1,
+        event_key=event_key,
+        launch_attempt_id=attempt_id,
+    )
+    assert retry.id == first.id
+    assert retry.sequence == first.sequence
+
+    with pytest.raises(BrokerJobStateError, match="conflicts with launch attempt"):
+        store.record_dispatch_intent(
+            tenant_id=tenant_id,
+            job_id=reservation.job_id,
+            expected_revision=1,
+            event_key=event_key,
+            launch_attempt_id=uuid4(),
+        )
+    db_session.rollback()
+    assert db_session.query(BrokerJobEvent).filter_by(job_id=reservation.job_id).count() == 1
+
+
+def test_postgres_dispatch_intent_rejects_wrong_revision_or_state(db_session):
+    tenant_id = create_tenant(db_session)
+    store = SqlBrokerJobStore(db_session)
+    reservation = store.reserve(make_request(tenant_id))
+    db_session.commit()
+
+    with pytest.raises(BrokerJobStateError, match="requires a queued"):
+        store.record_dispatch_intent(
+            tenant_id=tenant_id,
+            job_id=reservation.job_id,
+            expected_revision=0,
+            event_key=uuid4(),
+            launch_attempt_id=uuid4(),
+        )
+    db_session.rollback()
+    assert db_session.query(BrokerJobEvent).filter_by(job_id=reservation.job_id).count() == 0
