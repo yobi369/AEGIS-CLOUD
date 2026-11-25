@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -41,7 +41,7 @@ def event_body(event_id=None):
         "event_id": str(event_id or uuid4()),
         "schema_version": 1,
         "event_type": "network.flow.observed",
-        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "occurred_at": datetime.now(UTC).isoformat(),
         "payload": {"source": "edge", "bytes": 128},
     }
 
@@ -57,14 +57,20 @@ def test_event_is_bound_to_credential_tenant_and_audited(tenant_environment):
     org_one_id, org_two_id, agent_one_id, _ = ids
     body = event_body()
     response = client.post(
-        "/v1/events", json=body, headers={"Authorization": f"Bearer {tokens[0]}"}
+        "/v1/events",
+        json=body,
+        headers={"Authorization": f"Bearer {tokens[0]}"},
     )
     assert response.status_code == 202
     assert response.json()["accepted"] is True
 
     with factory() as session:
-        event = session.scalar(select(TelemetryEvent).where(TelemetryEvent.event_id == body["event_id"]))
-        audit = session.scalar(select(AuditRecord).where(AuditRecord.target_id == event.event_id))
+        event = session.scalar(
+            select(TelemetryEvent).where(TelemetryEvent.event_id == body["event_id"])
+        )
+        audit = session.scalar(
+            select(AuditRecord).where(AuditRecord.target_id == event.event_id)
+        )
         assert event.organization_id == org_one_id
         assert event.organization_id != org_two_id
         assert event.agent_id == agent_one_id
@@ -77,7 +83,9 @@ def test_client_cannot_supply_or_override_tenant_identity(tenant_environment):
     body = event_body()
     body["organization_id"] = str(ids[1])
     response = client.post(
-        "/v1/events", json=body, headers={"Authorization": f"Bearer {tokens[0]}"}
+        "/v1/events",
+        json=body,
+        headers={"Authorization": f"Bearer {tokens[0]}"},
     )
     assert response.status_code == 422
     with factory() as session:
@@ -99,9 +107,11 @@ def test_revoked_agent_credential_is_rejected(tenant_environment):
     client, factory, tokens, ids = tenant_environment
     with factory() as session:
         agent = session.get(Agent, ids[2])
-        agent.revoked_at = datetime.now(timezone.utc)
+        agent.revoked_at = datetime.now(UTC)
         session.commit()
     response = client.post(
-        "/v1/events", json=event_body(), headers={"Authorization": f"Bearer {tokens[0]}"}
+        "/v1/events",
+        json=event_body(),
+        headers={"Authorization": f"Bearer {tokens[0]}"},
     )
     assert response.status_code == 401
