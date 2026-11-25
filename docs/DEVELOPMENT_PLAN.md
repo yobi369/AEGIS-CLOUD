@@ -82,6 +82,8 @@ Acceptance:
 
 ## Milestone 5 — Isolated validation
 
+Architecture decision: [Disposable sandbox runtime](decisions/0001-disposable-sandbox-runtime.md). The selected high-assurance target is a disposable Firecracker microVM on dedicated KVM hosts behind a provider-neutral adapter. This is a design decision only; no external runtime is implemented.
+
 Deliverables:
 - CyberSandbox integration contract.
 - Disposable, isolated test environments.
