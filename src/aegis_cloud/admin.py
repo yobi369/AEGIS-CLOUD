@@ -1,4 +1,4 @@
-""""Trusted local operator commands for initial tenant and agent provisioning."""
+"""Trusted local operator commands for initial tenant and agent provisioning."""
 
 import argparse
 import json
