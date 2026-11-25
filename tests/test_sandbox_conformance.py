@@ -5,12 +5,12 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from aegis_cloud.sandbox_runtime import (
+    SandboxIsolationClass,
     SandboxJobHandle,
     SandboxJobObservation,
     SandboxJobResult,
     SandboxJobSpec,
     SandboxJobStatus,
-    SandboxIsolationClass,
     SandboxRuntimeCapabilities,
 )
 from sandbox_conformance import assert_sandbox_adapter_conformance
