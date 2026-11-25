@@ -4,7 +4,6 @@ import os
 import secrets
 from uuid import uuid4
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
@@ -18,6 +17,7 @@ from aegis_cloud.models import (
     Operator,
     Organization,
     OrganizationMembership,
+    utc_now,
 )
 from aegis_cloud.security import hash_token
 
@@ -181,8 +181,6 @@ def test_already_revoked_agent_returns_conflict(operator_environment):
     client, factory, values = operator_environment
     with factory() as session:
         agent = session.get(Agent, values["agent_one_id"])
-        from aegis_cloud.models import utc_now
-
         agent.revoked_at = utc_now()
         session.commit()
 
