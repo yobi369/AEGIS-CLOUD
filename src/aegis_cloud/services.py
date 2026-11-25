@@ -321,6 +321,21 @@ def persist_detection_alerts(
             alert.updated_at = now
             if alert.status == "resolved":
                 alert.status = "open"
+                alert.resolved_at = None
+                alert.resolution_summary = None
+                session.add(
+                    AuditRecord(
+                        organization_id=organization_id,
+                        actor_type="system",
+                        actor_id=actor_id,
+                        action="alert.reopened",
+                        target_id=alert.id,
+                        details={
+                            "reason": "new_qualifying_evidence",
+                            "evidence_count": alert.evidence_count,
+                        },
+                    )
+                )
         persisted.append(alert)
     session.flush()
     return persisted
