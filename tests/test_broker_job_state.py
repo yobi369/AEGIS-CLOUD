@@ -5,7 +5,6 @@ from uuid import uuid4
 
 import pytest
 
-from aegis_cloud.host_broker_protocol import BrokerAuthorizationEnvelope, BrokerJobRequest
 from aegis_cloud.broker_job_state import (
     BrokerIdempotencyConflict,
     BrokerJobState,
@@ -14,6 +13,7 @@ from aegis_cloud.broker_job_state import (
     ReservationDisposition,
     validate_state_transition,
 )
+from aegis_cloud.host_broker_protocol import BrokerAuthorizationEnvelope, BrokerJobRequest
 from aegis_cloud.sandbox_runtime import SandboxJobSpec
 
 
