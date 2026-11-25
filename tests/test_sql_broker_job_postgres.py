@@ -17,6 +17,13 @@ from aegis_cloud.broker_job_state import (
     ReservationDisposition,
 )
 from aegis_cloud.broker_recovery_lease_model import BrokerRecoveryLease
+from aegis_cloud.sql_broker_recovery_evidence_store import (
+    GENESIS_HASH,
+    RecoveryEvidenceError,
+    RecoveryEvidenceInput,
+    RecoveryEvidenceType,
+    SqlBrokerRecoveryEvidenceStore,
+)
 from aegis_cloud.host_broker_protocol import (
     BrokerAuthorizationEnvelope,
     BrokerJobRequest,
@@ -447,3 +454,109 @@ def test_postgres_recovery_lease_requires_indeterminate_job_and_postgres(db_sess
             owner_id=uuid4(),
             lease_seconds=0,
         )
+
+
+
+def make_recovery_evidence(evidence_key=None, **overrides):
+    values = {
+        "evidence_key": evidence_key or uuid4(),
+        "evidence_type": RecoveryEvidenceType.HOST_OBSERVATION,
+        "launch_attempt_id": uuid4(),
+        "source_ref": "probe:host-01:observation-01",
+        "observed_at": datetime.now(UTC),
+        "evidence_data": {"kvm_present": True, "firecracker_digest_verified": True},
+    }
+    values.update(overrides)
+    return RecoveryEvidenceInput(**values)
+
+
+def test_postgres_recovery_evidence_hash_chain_and_idempotent_append(db_session):
+    tenant_id = create_tenant(db_session)
+    job = make_indeterminate_job(db_session, tenant_id)
+    store = SqlBrokerRecoveryEvidenceStore(db_session)
+    first_input = make_recovery_evidence()
+    first = store.append(tenant_id=tenant_id, job_id=job.job_id, evidence=first_input)
+    assert first.sequence == 1
+    assert first.previous_hash == GENESIS_HASH
+    assert len(first.record_hash) == 64
+
+    retry = store.append(tenant_id=tenant_id, job_id=job.job_id, evidence=first_input)
+    assert retry.id == first.id
+    assert retry.record_hash == first.record_hash
+
+    second = store.append(
+        tenant_id=tenant_id,
+        job_id=job.job_id,
+        evidence=make_recovery_evidence(),
+    )
+    assert second.sequence == 2
+    assert second.previous_hash == first.record_hash
+    db_session.commit()
+
+    verification = store.verify(tenant_id=tenant_id, job_id=job.job_id)
+    assert verification.valid is True
+    assert verification.records_checked == 2
+    assert verification.terminal_hash == second.record_hash
+
+
+def test_postgres_recovery_evidence_rejects_conflicting_key_and_cross_tenant_reads(db_session):
+    tenant_id = create_tenant(db_session)
+    other_tenant_id = create_tenant(db_session)
+    job = make_indeterminate_job(db_session, tenant_id)
+    store = SqlBrokerRecoveryEvidenceStore(db_session)
+    key = uuid4()
+    original = make_recovery_evidence(evidence_key=key)
+    store.append(tenant_id=tenant_id, job_id=job.job_id, evidence=original)
+
+    conflicting = original.model_copy(
+        update={"evidence_data": {"kvm_present": False}}
+    )
+    with pytest.raises(RecoveryEvidenceError, match="conflicts"):
+        store.append(tenant_id=tenant_id, job_id=job.job_id, evidence=conflicting)
+    db_session.rollback()
+
+    with pytest.raises(RecoveryEvidenceError, match="not found"):
+        store.verify(tenant_id=other_tenant_id, job_id=job.job_id)
+    db_session.rollback()
+
+
+def test_postgres_recovery_evidence_verifier_detects_record_tampering(db_session):
+    tenant_id = create_tenant(db_session)
+    job = make_indeterminate_job(db_session, tenant_id)
+    store = SqlBrokerRecoveryEvidenceStore(db_session)
+    record = store.append(
+        tenant_id=tenant_id,
+        job_id=job.job_id,
+        evidence=make_recovery_evidence(),
+    )
+    db_session.commit()
+
+    row = db_session.get(BrokerRecoveryEvidence, record.id)
+    assert row is not None
+    row.evidence_data = {"kvm_present": False}
+    verification = store.verify(tenant_id=tenant_id, job_id=job.job_id)
+    assert verification.valid is False
+    assert verification.broken_sequence == 1
+    assert verification.reason == "record_hash_mismatch"
+    db_session.rollback()
+
+
+def test_postgres_recovery_evidence_requires_aware_time_and_rejects_sensitive_fields():
+    with pytest.raises(ValueError, match="timezone-aware"):
+        make_recovery_evidence(observed_at=datetime(2026, 1, 1))
+    with pytest.raises(ValueError, match="prohibited"):
+        make_recovery_evidence(evidence_data={"access_token": "do-not-store"})
+    with pytest.raises(ValueError, match="prohibited"):
+        make_recovery_evidence(evidence_data={"shell_command": "uname -a"})
+
+
+def test_postgres_recovery_evidence_rejects_unknown_job_and_non_postgres(db_session):
+    tenant_id = create_tenant(db_session)
+    store = SqlBrokerRecoveryEvidenceStore(db_session)
+    with pytest.raises(RecoveryEvidenceError, match="not found"):
+        store.append(
+            tenant_id=tenant_id,
+            job_id=uuid4(),
+            evidence=make_recovery_evidence(),
+        )
+    db_session.rollback()
