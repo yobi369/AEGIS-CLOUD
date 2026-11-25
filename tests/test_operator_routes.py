@@ -2,9 +2,9 @@
 
 import os
 import secrets
+from uuid import uuid4
 
 import pytest
-from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
