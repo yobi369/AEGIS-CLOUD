@@ -40,6 +40,7 @@
 - [x] Audited in-memory simulation for the typed `agent.revoke` action using a fresh immutable fixture; the live agent row is not mutated.
 - [x] Provider-neutral sandbox adapter protocol and typed lifecycle models; high-assurance capability admission rejects shared-kernel containers and missing declared controls; consumer-side validators reject handle substitution, inconsistent lifecycle timestamps/state transitions, unconfirmed termination, and invalid/oversized result envelopes; a reusable async provider-conformance harness is self-tested against a test-only in-memory fixture.
 - [x] Read-only host preflight evaluator for caller-supplied observations and a Linux filesystem probe that hashes pinned Firecracker, jailer, and guest artifacts; reads KVM/TAP access, cgroup v2, seccomp indicators, namespace presence, CPU/memory capacity, and disk availability. The probe does not execute commands or mutate the host.
+- [x] Composed Linux probe-to-admission evaluation with fail-closed integration tests; admission thresholds reject negative, non-integer, and out-of-bound values.
 
 ## Not implemented or not yet verified
 
@@ -64,7 +65,7 @@ Sandbox adapter contract: [Sandbox runtime adapter contract](SANDBOX_RUNTIME_CON
 
 Firecracker provider design (architecture only): [Firecracker provider architecture](FIRECRACKER_PROVIDER_ARCHITECTURE.md).
 
-Host preflight evaluator and Linux probe: `aegis_cloud.host_preflight` and `aegis_cloud.linux_host_probe`.
+Host preflight evaluator, Linux probe, and composed admission check: `aegis_cloud.host_preflight`, `aegis_cloud.linux_host_probe`, and `aegis_cloud.linux_host_admission`.
 
 ## Security and deployment boundary
 
