@@ -1,0 +1,81 @@
+"""Trusted local operator commands for initial tenant and agent provisioning."""
+
+import argparse
+import json
+from uuid import UUID
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from aegis_cloud.config import get_settings
+from aegis_cloud.db import build_engine
+from aegis_cloud.models import Organization
+from aegis_cloud.security import issue_agent_token
+
+
+def create_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="aegis-admin")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    create_org = commands.add_parser("create-org", help="Create an organization")
+    create_org.add_argument("--name", required=True)
+
+    create_agent = commands.add_parser("issue-agent", help="Issue a one-time agent token")
+    create_agent.add_argument("--organization-id", required=True, type=UUID)
+    create_agent.add_argument("--name", required=True)
+    return parser
+
+
+def main() -> None:
+    args = create_parser().parse_args()
+    engine = build_engine(get_settings().database_url)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+
+    try:
+        with factory() as session:
+            if args.command == "create-org":
+                create_organization(session, args.name)
+            elif args.command == "issue-agent":
+                issue_agent_credential(session, args.organization_id, args.name)
+    finally:
+        engine.dispose()
+
+
+def create_organization(session: Session, name: str) -> Organization:
+    """Create an organization through an authenticated local operator workflow."""
+    normalized = name.strip()
+    if not normalized or len(normalized) > 160:
+        raise SystemExit("Organization name must contain 1 to 160 characters.")
+    organization = Organization(name=normalized)
+    session.add(organization)
+    session.commit()
+    print(str(organization.id))
+    return organization
+
+
+def issue_agent_credential(session: Session, organization_id: UUID, name: str) -> None:
+    """Issue a high-entropy agent token and print it once for secure handoff."""
+    normalized = name.strip()
+    if not normalized or len(normalized) > 120:
+        raise SystemExit("Agent name must contain 1 to 120 characters.")
+    organization = session.get(Organization, organization_id)
+    if organization is None or not organization.is_active:
+        raise SystemExit("Organization not found or inactive.")
+    agent, token = issue_agent_token(
+        session,
+        organization_id=organization_id,
+        name=normalized,
+    )
+    session.commit()
+    print(
+        json.dumps(
+            {
+                "agent_id": str(agent.id),
+                "organization_id": str(organization_id),
+                "token": token,
+            }
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
