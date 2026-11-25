@@ -1,7 +1,7 @@
 import os
 
 import pytest
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from aegis_cloud.db import build_engine
 from aegis_cloud.models import Base
