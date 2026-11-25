@@ -197,7 +197,8 @@ def evaluate_response_dry_run(
         _check(
             "current_operator_policy",
             evaluating_operator_authorized,
-            "The evaluating operator must remain active with current membership and both required permissions.",
+            "The evaluating operator must remain active with current membership "
+            "and both required permissions.",
         ),
     ]
     eligible = all(item.passed for item in checks)
