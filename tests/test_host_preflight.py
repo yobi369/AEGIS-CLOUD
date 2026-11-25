@@ -98,3 +98,19 @@ def test_report_and_checks_are_immutable():
         report.eligible = False
     with pytest.raises(ValidationError):
         report.checks[0].passed = False
+
+
+@pytest.mark.parametrize(
+    ("argument", "value"),
+    [
+        ("minimum_cpu_millis", -1),
+        ("minimum_memory_mb", -1),
+        ("minimum_disk_mb", -1),
+        ("maximum_clock_offset_ms", -1),
+        ("maximum_clock_offset_ms", 60_001),
+        ("minimum_cpu_millis", True),
+    ],
+)
+def test_preflight_rejects_invalid_admission_thresholds(argument, value):
+    with pytest.raises(ValueError, match="must be an integer"):
+        evaluate_host_preflight(_snapshot(), **{argument: value})
