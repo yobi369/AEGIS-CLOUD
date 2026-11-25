@@ -352,9 +352,9 @@ router = APIRouter(prefix="/v1", tags=["response proposals"])
 def post_proposal(
     incident_id: UUID,
     request: ProposalCreate,
-    session: Session = Depends(get_db),
-    operator: AuthenticatedOperator = Depends(
-        require_operator_permission(Permission.INCIDENT_MANAGE)
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_MANAGE)  # noqa: B008
     ),
 ) -> ProposalRead:
     try:
@@ -372,9 +372,9 @@ def post_proposal(
 )
 def get_proposals(
     incident_id: UUID,
-    session: Session = Depends(get_db),
-    operator: AuthenticatedOperator = Depends(
-        require_operator_permission(Permission.INCIDENT_READ)
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_READ)  # noqa: B008
     ),
 ) -> ProposalPage:
     try:
@@ -391,9 +391,9 @@ def get_proposals(
 def post_decision(
     proposal_id: UUID,
     request: ProposalDecision,
-    session: Session = Depends(get_db),
-    operator: AuthenticatedOperator = Depends(
-        require_operator_permission(Permission.REMEDIATION_APPROVE)
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.REMEDIATION_APPROVE)  # noqa: B008
     ),
 ) -> ProposalRead:
     try:
