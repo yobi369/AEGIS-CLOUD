@@ -38,15 +38,15 @@
 
 ## Not implemented or not yet verified
 
-- [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.
+- [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.\n- [ ] A production response executor, sandbox validation, rollback, and independent post-action verification; the current dry-run gate never executes actions.
 - [ ] Alert retention controls, concurrent duplicate-detection hardening, and a dedicated alert evidence-retention policy.
-- [ ] Broader multi-signal correlation rules, human-approved response proposals, and calibrated severity/confidence.
+- [x] Tenant-scoped, allowlisted response proposals with distinct human approval, bounded expiry, and atomic audit records; approval does not execute the action.\n- [x] Audited dry-run response safety gate rechecking approval, expiry, tenant scope, incident state, target-agent state, current operator membership, and role/action permissions.\n- [ ] Broader multi-signal correlation rules and calibrated severity/confidence.
 - [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
 - [ ] Rate limits, quotas, transport-level request-body limits, and retention/deletion policies.
 - [ ] Tamper-evident hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export.
 - [ ] Production PostgreSQL deployment, backup/restore drills, monitoring, and operational failover verification.
 - [ ] Edge-agent signing/mTLS, replay windows, and clock-skew policy.
-- [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.
+- [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.\n\nResponse proposal and dry-run details: [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).
 
 ## Security and deployment boundary
 
