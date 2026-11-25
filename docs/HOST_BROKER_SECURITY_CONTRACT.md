@@ -1,0 +1,148 @@
+# Host Runtime Broker Security Contract
+
+**Status:** Design contract only. No privileged broker, IPC server, Firecracker process manager, or host mutation is implemented by this document.
+
+## 1. Objective
+
+Define the narrow security boundary between the unprivileged AEGIS control plane and a future host-local service that manages Firecracker microVM resources. The broker is a small privileged trusted-computing-base component. It must not become a remote shell, general-purpose process launcher, or tenant-controlled host API.
+
+The existing Linux probe and admission evaluator are read-only diagnostics. An eligible report is not authorization to launch a VM and is not proof that controls are enforced.
+
+## 2. Process and privilege separation
+
+- Run the AEGIS API/control plane as an unprivileged identity with no access to `/dev/kvm`, TAP administration, host cgroup delegation, or broker-owned directories.
+- Run the broker as a dedicated service identity with only the capabilities and filesystem permissions required for its selected resource-management design.
+- Do not run the broker as root by default. If a narrowly scoped privileged helper is unavoidable, isolate it behind a fixed, auditable interface and document each required capability.
+- Keep Firecracker and jailer execution under a per-job unprivileged identity and jailer boundary.
+- Do not share credentials, writable directories, process namespaces, or environment variables between the API and broker.
+- The broker must not load application plugins or model-generated code.
+
+The broker's privilege inventory must be explicit, reviewed, and tested. Avoid ambient capabilities and broad group membership.
+
+## 3. IPC authentication and request integrity
+
+The initial deployment target is a local Unix domain socket.
+
+- Socket parent directory is broker-owned and not writable by the API identity or tenants.
+- Enforce restrictive socket and directory permissions; authenticate the connecting peer using operating-system peer credentials.
+- Allow only the configured API service identity. Peer identity is necessary but not sufficient: every request must also carry a short-lived, integrity-protected authorization envelope.
+- Bind authorization to tenant ID, request ID, proposal ID, action type, target reference, policy version, expiry, and a unique nonce.
+- Reject expired, replayed, mismatched, malformed, oversized, or unknown-field requests.
+- Use a bounded message format with strict schemas and version negotiation. No pickle, executable serialization, or permissive polymorphic deserialization.
+- Do not expose the socket over TCP or a remotely reachable network interface.
+- Fail closed when peer identity, signature/MAC verification, replay protection, or policy lookup is unavailable.
+
+The signing key must be unavailable to tenants and guest workloads. Key provisioning, rotation, revocation, and recovery require a separate reviewed design; do not hardcode secrets or place them in source control.
+
+## 4. Request contract
+
+The broker accepts only the existing typed sandbox job specification and a separately authenticated authorization envelope. The initial action allowlist remains exactly `agent.revoke` as a simulation workload.
+
+The broker must reject:
+- arbitrary executable names, command strings, shell fragments, or process arguments;
+- caller-supplied host paths, mount points, device names, namespace names, cgroup paths, or TAP names;
+- arbitrary URLs, DNS names, IP destinations, port forwards, or network policies other than deny-all;
+- environment variables, credentials, secret values, cloud metadata access, or host file descriptors;
+- unpinned image references, malformed digests, unknown action types, and unsupported protocol versions;
+- resource requests outside broker-owned policy bounds.
+
+All host identifiers, paths, process arguments, and resource names are generated internally from validated opaque identifiers. Never interpolate request data into a shell command. Use fixed executable paths and argument-vector process invocation with explicit environment, working directory, file descriptors, output limits, and deadlines.
+
+## 5. Independent policy checks
+
+The broker is not a blind executor of API decisions. Before allocating resources it independently verifies:
+
+1. authorization envelope integrity, audience, expiry, and nonce uniqueness;
+2. tenant/request/proposal/action/target binding;
+3. exact action allowlist and policy version;
+4. fresh host admission evidence and host health;
+5. pinned VMM, jailer, kernel, initrd, and rootfs artifact digests;
+6. concurrency, CPU, memory, disk, process, and wall-clock quotas;
+7. deny-all network policy;
+8. absence of an existing job with the same idempotency key.
+
+A missing, stale, contradictory, or unverifiable check rejects the request. The API's prior dry-run or simulation result is not a substitute for broker-side validation.
+
+## 6. Job state machine and idempotency
+
+The broker owns the authoritative provider lifecycle. Suggested states:
+
+`accepted -> allocating -> starting -> running -> terminating -> terminated`
+
+Failure states include `rejected`, `failed`, and `indeterminate`.
+
+- State transitions are monotonic and persisted before returning success to the caller.
+- Duplicate requests with the same tenant-scoped idempotency key return the existing job handle and never create a second VMM.
+- A conflicting request reusing a key with different canonical request content is rejected.
+- Every transition records a broker-generated event ID, UTC timestamp, host identity, job ID, and reason code.
+- A crash during allocation or teardown leaves the job indeterminate until reconciliation completes.
+- No guest-reported state can advance the broker's authoritative lifecycle.
+- Only the broker can assert `terminated`, after positive cleanup evidence.
+
+The broker's durable state store must be unavailable to the API and guest. Its corruption or unavailability blocks new jobs.
+
+## 7. Resource ownership and cleanup
+
+The broker owns all job resources and creates them from fixed templates:
+
+- unique job directory with restrictive ownership and permissions;
+- cgroup v2 subtree with validated CPU, memory, process, and I/O limits;
+- isolated network namespace and TAP device with deny-all host firewall policy;
+- Firecracker/jailer process identity and bounded file descriptors;
+- read-only base artifacts and job-scoped writable overlays;
+- bounded quarantine storage for output artifacts.
+
+Cleanup is a verified transaction, not a best-effort script. The broker must confirm VMM exit, empty job cgroup, removal of network namespace and TAP device, and deletion or secure disposal of writable job state. If any check is inconclusive, mark the job indeterminate and quarantine the host from new high-assurance jobs.
+
+Broker restart recovery must enumerate broker-owned resources, reconcile them against durable job state, and avoid deleting resources it cannot positively attribute to AEGIS.
+
+## 8. Audit and observability
+
+Emit structured, append-only broker events for request acceptance/rejection, authorization checks, allocation, VMM lifecycle, resource enforcement, timeout, artifact quarantine, cleanup, and reconciliation.
+
+- Never log authorization tokens, signing keys, secrets, guest memory, or unrestricted artifact contents.
+- Use stable reason codes and bounded fields; sanitize control characters and untrusted strings.
+- Correlate broker events with AEGIS audit IDs without trusting tenant-supplied correlation values.
+- Protect broker logs from API and guest modification.
+- Define retention, access, integrity protection, and export before production use.
+
+Broker logs are operational evidence, not independent proof of kernel enforcement.
+
+## 9. Failure and containment rules
+
+Fail closed and reject new work when:
+- broker identity or IPC authentication fails;
+- durable state or replay protection is unavailable;
+- host admission is stale or any prerequisite fails;
+- policy, artifact, or executable verification fails;
+- resource controls or deny-all network policy cannot be applied;
+- process lifecycle becomes ambiguous;
+- cleanup cannot be positively confirmed;
+- broker detects an orphan or unexpected privileged resource.
+
+On an indeterminate job, quarantine the host from new high-assurance work. Do not automatically retry the same job on another host. Require reconciliation and a fresh authorization decision.
+
+## 10. Verification gates before implementation
+
+Before writing privileged code, produce and review:
+- threat model and privilege/capability inventory;
+- IPC schema, authentication, replay, and key lifecycle specification;
+- canonical request signing and idempotency rules;
+- resource ownership and crash-recovery state machine;
+- host firewall and network namespace enforcement design;
+- artifact quarantine format and filesystem threat model;
+- broker deployment, upgrade, rollback, logging, and incident runbook.
+
+Before any production-impacting action is enabled, independently test on a dedicated Linux/KVM host: unauthorized peer rejection, replay rejection, malformed request rejection, tenant binding, concurrent job isolation, host-enforced egress denial, quota enforcement, broker crash recovery, orphan reconciliation, artifact attacks, and complete teardown. Obtain an independent security review.
+
+## 11. Explicit non-goals
+
+This contract does not implement or claim:
+- a broker daemon, Unix socket, signature system, or key store;
+- privileged operations, namespace or cgroup creation;
+- Firecracker or jailer process execution;
+- network isolation or enforced quotas;
+- artifact collection or quarantine;
+- production response execution, rollback, or independent verification.
+
+The next implementation step should be a non-privileged protocol/schema package and deterministic tests. Host-mutating code must wait for a dedicated Linux/KVM environment and reviewed privilege design.
