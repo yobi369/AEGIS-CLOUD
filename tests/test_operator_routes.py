@@ -105,6 +105,7 @@ def operator_environment():
             "admin_token": admin_token,
             "auditor_token": auditor_token,
             "security_token": security_token,
+            "security_operator_id": security_operator.id,
         }
 
     try:
@@ -463,3 +464,161 @@ def test_security_alert_api_is_tenant_scoped_and_permission_gated(operator_envir
     assert allowed.json()["items"][0]["evidence_count"] == 1
     assert "Foreign tenant alert" not in allowed.text
     assert denied.status_code == 403
+
+
+
+def test_alert_investigation_lifecycle_is_audited_and_tenant_scoped(
+    operator_environment,
+):
+    client, factory, values = operator_environment
+    with factory() as session:
+        alert = SecurityAlert(
+            organization_id=values["org_one_id"],
+            fingerprint="c" * 64,
+            rule_id="AUTH-001",
+            rule_name="Repeated failed authentication",
+            severity="medium",
+            confidence="moderate",
+            summary="Five failed authentication attempts in ten minutes",
+            status="open",
+            first_seen=utc_now(),
+            last_seen=utc_now(),
+            evidence_event_ids=[str(uuid4())],
+            evidence_count=1,
+        )
+        session.add(alert)
+        session.commit()
+        alert_id = alert.id
+
+    headers = operator_headers(values["security_token"], values["org_one_id"])
+    acknowledged = client.post(
+        f"/v1/alerts/{alert_id}/acknowledge",
+        json={"note": "Analyst has started reviewing the evidence."},
+        headers=headers,
+    )
+    assert acknowledged.status_code == 200
+    assert acknowledged.json()["status"] == "acknowledged"
+
+    note = client.post(
+        f"/v1/alerts/{alert_id}/notes",
+        json={"note": "Source address appears in repeated authentication failures."},
+        headers=headers,
+    )
+    assert note.status_code == 201
+    assert note.json()["action"] == "alert.note.added"
+
+    assigned = client.post(
+        f"/v1/alerts/{alert_id}/assign",
+        json={"operator_id": str(values["admin_id"])},
+        headers=headers,
+    )
+    assert assigned.status_code == 200
+    assert assigned.json()["assigned_operator_id"] == str(values["admin_id"])
+
+    resolved = client.post(
+        f"/v1/alerts/{alert_id}/resolve",
+        json={"resolution_summary": "Reviewed the evidence and confirmed the activity was authorized."},
+        headers=headers,
+    )
+    assert resolved.status_code == 200
+    assert resolved.json()["status"] == "resolved"
+    assert resolved.json()["resolved_at"] is not None
+    assert resolved.json()["resolution_summary"].startswith("Reviewed the evidence")
+
+    activity = client.get(
+        f"/v1/alerts/{alert_id}/activity",
+        headers=headers,
+    )
+    assert activity.status_code == 200
+    actions = [item["action"] for item in activity.json()["items"]]
+    assert actions == [
+        "alert.acknowledged",
+        "alert.note.added",
+        "alert.assigned",
+        "alert.resolved",
+    ]
+
+    with factory() as session:
+        persisted = session.get(SecurityAlert, alert_id)
+        assert persisted.status == "resolved"
+        assert persisted.assigned_operator_id == values["admin_id"]
+        assert session.query(AuditRecord).filter(
+            AuditRecord.target_id == alert_id
+        ).count() == 4
+
+
+def test_alert_lifecycle_rejects_invalid_transitions_and_foreign_assignee(
+    operator_environment,
+):
+    client, factory, values = operator_environment
+    with factory() as session:
+        alert = SecurityAlert(
+            organization_id=values["org_one_id"],
+            fingerprint="d" * 64,
+            rule_id="AUTH-001",
+            rule_name="Repeated failed authentication",
+            severity="medium",
+            confidence="moderate",
+            summary="Test alert",
+            status="open",
+            first_seen=utc_now(),
+            last_seen=utc_now(),
+            evidence_event_ids=[],
+            evidence_count=0,
+        )
+        session.add(alert)
+        session.commit()
+        alert_id = alert.id
+
+    headers = operator_headers(values["security_token"], values["org_one_id"])
+    resolve_before_ack = client.post(
+        f"/v1/alerts/{alert_id}/resolve",
+        json={"resolution_summary": "This should not resolve before acknowledgement."},
+        headers=headers,
+    )
+    foreign_assignee = client.post(
+        f"/v1/alerts/{alert_id}/assign",
+        json={"operator_id": str(uuid4())},
+        headers=headers,
+    )
+    assert resolve_before_ack.status_code == 409
+    assert foreign_assignee.status_code == 422
+
+    with factory() as session:
+        persisted = session.get(SecurityAlert, alert_id)
+        assert persisted.status == "open"
+        assert persisted.assigned_operator_id is None
+        assert session.query(AuditRecord).filter(
+            AuditRecord.target_id == alert_id
+        ).count() == 0
+
+
+def test_auditor_cannot_manage_alerts(operator_environment):
+    client, factory, values = operator_environment
+    with factory() as session:
+        alert = SecurityAlert(
+            organization_id=values["org_one_id"],
+            fingerprint="e" * 64,
+            rule_id="AUTH-001",
+            rule_name="Repeated failed authentication",
+            severity="medium",
+            confidence="moderate",
+            summary="Test alert",
+            status="open",
+            first_seen=utc_now(),
+            last_seen=utc_now(),
+            evidence_event_ids=[],
+            evidence_count=0,
+        )
+        session.add(alert)
+        session.commit()
+        alert_id = alert.id
+
+    response = client.post(
+        f"/v1/alerts/{alert_id}/acknowledge",
+        json={},
+        headers=operator_headers(values["auditor_token"], values["org_one_id"]),
+    )
+    assert response.status_code == 403
+    with factory() as session:
+        assert session.get(SecurityAlert, alert_id).status == "open"
