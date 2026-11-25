@@ -1,0 +1,165 @@
+"""PostgreSQL integration tests for broker transaction and concurrency guarantees."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from threading import Barrier
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.orm import sessionmaker
+
+from aegis_cloud.broker_job_state import (
+    BrokerJobState,
+    BrokerJobStateError,
+    ReservationDisposition,
+)
+from aegis_cloud.host_broker_protocol import BrokerAuthorizationEnvelope, BrokerJobRequest
+from aegis_cloud.models import Organization
+from aegis_cloud.sandbox_runtime import SandboxJobSpec
+from aegis_cloud.sql_broker_job_store import SqlBrokerJobStore
+
+pytestmark = pytest.mark.skipif(
+    __import__("os").environ.get("AEGIS_TEST_DATABASE_URL", "").startswith("sqlite"),
+    reason="PostgreSQL-specific concurrency and transaction tests",
+)
+
+
+def make_request(tenant_id, *, idempotency_key=None):
+    request_id, target_id = uuid4(), uuid4()
+    now = datetime.now(UTC)
+    envelope = BrokerAuthorizationEnvelope(
+        protocol_version="v1",
+        audience="aegis-host-broker",
+        key_id="postgres-test-key",
+        tenant_id=tenant_id,
+        request_id=request_id,
+        proposal_id=uuid4(),
+        action="agent.revoke",
+        target_ref=target_id,
+        policy_version="policy-v1",
+        nonce=uuid4(),
+        issued_at=now,
+        expires_at=now + timedelta(minutes=2),
+        signature="A" * 43,
+    )
+    job = SandboxJobSpec(
+        tenant_id=tenant_id,
+        request_id=request_id,
+        action="agent.revoke",
+        target_ref=target_id,
+        policy_version="policy-v1",
+        image_digest="sha256:" + "b" * 64,
+        timeout_seconds=60,
+        cpu_millis=500,
+        memory_mb=256,
+        disk_mb=128,
+        network_egress="deny",
+    )
+    return BrokerJobRequest(
+        envelope=envelope,
+        job=job,
+        idempotency_key=idempotency_key or uuid4(),
+    )
+
+
+def create_tenant(session):
+    tenant = Organization(name=f"PG broker tenant {uuid4()}")
+    session.add(tenant)
+    session.commit()
+    return tenant.id
+
+
+def test_postgres_concurrent_reservations_are_unique_and_idempotent(db_session):
+    tenant_id = create_tenant(db_session)
+    request = make_request(tenant_id)
+    factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
+    barrier = Barrier(2)
+
+    def reserve_once():
+        with factory() as session:
+            barrier.wait(timeout=10)
+            reservation = SqlBrokerJobStore(session).reserve(request)
+            session.commit()
+            return reservation
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = list(pool.map(lambda _: reserve_once(), range(2)))
+
+    assert first.job_id == second.job_id
+    assert first.request_fingerprint == second.request_fingerprint
+    assert {first.disposition, second.disposition} == {
+        ReservationDisposition.CREATED,
+        ReservationDisposition.REPLAYED,
+    }
+
+
+def test_postgres_competing_compare_and_set_writers_have_one_winner(db_session):
+    tenant_id = create_tenant(db_session)
+    reservation = SqlBrokerJobStore(db_session).reserve(make_request(tenant_id))
+    db_session.commit()
+    factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
+    barrier = Barrier(2)
+
+    def advance_once():
+        with factory() as session:
+            barrier.wait(timeout=10)
+            try:
+                result = SqlBrokerJobStore(session).transition(
+                    tenant_id=tenant_id,
+                    job_id=reservation.job_id,
+                    expected_revision=0,
+                    new_state=BrokerJobState.QUEUED,
+                )
+                session.commit()
+                return result
+            except BrokerJobStateError:
+                session.rollback()
+                return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: advance_once(), range(2)))
+
+    winners = [result for result in results if result is not None]
+    assert len(winners) == 1
+    assert winners[0].state == BrokerJobState.QUEUED
+    assert winners[0].revision == 1
+
+
+def test_postgres_rollback_removes_uncommitted_reservation(db_session):
+    tenant_id = create_tenant(db_session)
+    request = make_request(tenant_id)
+    store = SqlBrokerJobStore(db_session)
+
+    uncommitted = store.reserve(request)
+    db_session.rollback()
+    assert store.get(tenant_id=tenant_id, job_id=uncommitted.job_id) is None
+
+    retried = store.reserve(request)
+    assert retried.disposition == ReservationDisposition.CREATED
+    assert retried.job_id != uncommitted.job_id
+    db_session.commit()
+
+
+def test_postgres_savepoint_conflict_preserves_outer_transaction(db_session):
+    tenant_id = create_tenant(db_session)
+    key = uuid4()
+    store = SqlBrokerJobStore(db_session)
+    original = store.reserve(make_request(tenant_id, idempotency_key=key))
+    db_session.commit()
+
+    conflicting = make_request(tenant_id, idempotency_key=key)
+    conflicting = conflicting.model_copy(
+        update={
+            "envelope": conflicting.envelope.model_copy(
+                update={"policy_version": "policy-v2"}
+            ),
+            "job": conflicting.job.model_copy(update={"policy_version": "policy-v2"}),
+        }
+    )
+    with pytest.raises(Exception, match="idempotency key"):
+        store.reserve(conflicting)
+
+    # The nested savepoint rolls back only the failed insert; the outer
+    # transaction remains usable and the original reservation remains intact.
+    assert store.get(tenant_id=tenant_id, job_id=original.job_id) is not None
+    db_session.add(Organization(name=f"Outer transaction survived {uuid4()}"))
+    db_session.commit()
