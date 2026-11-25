@@ -517,7 +517,11 @@ def test_alert_investigation_lifecycle_is_audited_and_tenant_scoped(
 
     resolved = client.post(
         f"/v1/alerts/{alert_id}/resolve",
-        json={"resolution_summary": "Reviewed the evidence and confirmed the activity was authorized."},
+        json={
+            "resolution_summary": (
+                "Reviewed the evidence and confirmed the activity was authorized."
+            )
+        },
         headers=headers,
     )
     assert resolved.status_code == 200
