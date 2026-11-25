@@ -66,6 +66,8 @@ def test_probe_fails_closed_for_digest_mismatch_and_missing_guest_artifacts(tmp_
     binary = _write(tmp_path / "firecracker", "untrusted")
     jailer = _write(tmp_path / "jailer", "untrusted")
     paths = HostProbePaths(
+        kvm_device=tmp_path / "missing-kvm",
+        tap_device=tmp_path / "missing-tap",
         firecracker_binary=binary,
         jailer_binary=jailer,
         meminfo=_write(tmp_path / "meminfo", "MemAvailable: 0 kB\n"),
