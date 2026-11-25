@@ -474,6 +474,19 @@ def test_alert_investigation_lifecycle_is_audited_and_tenant_scoped(
 ):
     client, factory, values = operator_environment
     with factory() as session:
+        timeline_time = utc_now()
+        event_id = uuid4()
+        session.add(
+            TelemetryEvent(
+                organization_id=values["org_one_id"],
+                agent_id=values["agent_one_id"],
+                event_id=event_id,
+                schema_version=1,
+                event_type="auth.login.failed",
+                occurred_at=timeline_time - timedelta(minutes=5),
+                payload={"secret": "must-not-appear-in-incident-timeline"},
+            )
+        )
         alert = SecurityAlert(
             organization_id=values["org_one_id"],
             fingerprint="c" * 64,
@@ -567,10 +580,10 @@ def test_alert_lifecycle_rejects_invalid_transitions_and_foreign_assignee(
             confidence="moderate",
             summary="Test alert",
             status="open",
-            first_seen=utc_now(),
-            last_seen=utc_now(),
-            evidence_event_ids=[],
-            evidence_count=0,
+            first_seen=timeline_time - timedelta(minutes=5),
+            last_seen=timeline_time - timedelta(minutes=5),
+            evidence_event_ids=[str(event_id)],
+            evidence_count=1,
         )
         session.add(alert)
         session.commit()
@@ -680,6 +693,28 @@ def test_incident_routes_are_tenant_scoped_and_role_protected(operator_environme
                 alert_id=alert.id,
             )
         )
+        session.add_all(
+            [
+                AuditRecord(
+                    organization_id=values["org_one_id"],
+                    actor_type="operator",
+                    actor_id=values["admin_id"],
+                    action="alert.note.added",
+                    target_id=alert.id,
+                    details={"note": "Analyst started investigation."},
+                    created_at=timeline_time - timedelta(minutes=4),
+                ),
+                AuditRecord(
+                    organization_id=values["org_one_id"],
+                    actor_type="system",
+                    actor_id=values["agent_one_id"],
+                    action="incident.correlated",
+                    target_id=incident.id,
+                    details={"alert_count": 1},
+                    created_at=timeline_time - timedelta(minutes=3),
+                ),
+            ]
+        )
         session.commit()
         incident_id = incident.id
 
@@ -689,6 +724,10 @@ def test_incident_routes_are_tenant_scoped_and_role_protected(operator_environme
     )
     detail = client.get(
         f"/v1/incidents/{incident_id}",
+        headers=operator_headers(values["security_token"], values["org_one_id"]),
+    )
+    timeline = client.get(
+        f"/v1/incidents/{incident_id}/timeline",
         headers=operator_headers(values["security_token"], values["org_one_id"]),
     )
     denied = client.get(
@@ -704,5 +743,15 @@ def test_incident_routes_are_tenant_scoped_and_role_protected(operator_environme
     assert allowed.json()["total"] == 1
     assert detail.status_code == 200
     assert detail.json()["alert_ids"] == [str(alert.id)]
+    assert timeline.status_code == 200
+    timeline_body = timeline.json()
+    assert timeline_body["total"] == 3
+    assert [item["entry_type"] for item in timeline_body["items"]] == [
+        "telemetry_event",
+        "alert_activity",
+        "incident_activity",
+    ]
+    assert "must-not-appear-in-incident-timeline" not in timeline.text
+    assert "Analyst started investigation." in timeline.text
     assert denied.status_code == 403
     assert cross_tenant.status_code == 404
