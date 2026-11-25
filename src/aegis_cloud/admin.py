@@ -3,6 +3,7 @@
 import argparse
 import json
 from datetime import UTC, datetime
+import secrets
 from uuid import UUID
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from aegis_cloud.config import get_settings
 from aegis_cloud.db import build_engine
 from aegis_cloud.models import Agent, Organization
-from aegis_cloud.security import issue_agent_token
+from aegis_cloud.security import hash_token, issue_agent_token
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -26,6 +27,11 @@ def create_parser() -> argparse.ArgumentParser:
 
     revoke_agent = commands.add_parser("revoke-agent", help="Revoke an agent credential")
     revoke_agent.add_argument("--agent-id", required=True, type=UUID)
+
+    rotate_agent = commands.add_parser(
+        "rotate-agent", help="Replace an active agent token; old token stops working immediately"
+    )
+    rotate_agent.add_argument("--agent-id", required=True, type=UUID)
     return parser
 
 
@@ -42,6 +48,8 @@ def main() -> None:
                 issue_agent_credential(session, args.organization_id, args.name)
             elif args.command == "revoke-agent":
                 revoke_agent_credential(session, args.agent_id)
+            elif args.command == "rotate-agent":
+                rotate_agent_credential(session, args.agent_id)
     finally:
         engine.dispose()
 
@@ -97,3 +105,20 @@ def revoke_agent_credential(session: Session, agent_id: UUID) -> None:
         agent.revoked_at = datetime.now(UTC)
         session.commit()
     print(str(agent.id))
+
+
+def rotate_agent_credential(session: Session, agent_id: UUID) -> None:
+    """Atomically replace an active agent token and reveal the replacement once."""
+    agent = session.get(Agent, agent_id)
+    if agent is None:
+        raise SystemExit("Agent not found.")
+    if agent.revoked_at is not None:
+        raise SystemExit("Agent credential is revoked; issue a new agent instead.")
+    organization = session.get(Organization, agent.organization_id)
+    if organization is None or not organization.is_active:
+        raise SystemExit("Organization not found or inactive.")
+
+    token = secrets.token_urlsafe(32)
+    agent.token_hash = hash_token(token)
+    session.commit()
+    print(json.dumps({"agent_id": str(agent.id), "token": token}))
