@@ -59,8 +59,9 @@ Implemented:
 - Durable tenant-scoped SQL job identity and idempotency.
 - Revision-checked state transitions.
 - A fail-closed state graph that freezes indeterminate jobs.
-- PostgreSQL integration tests for concurrent reservations, competing CAS writers,
-  rollback, and savepoint behavior (CI verification pending).
+- PostgreSQL 16 integration tests for concurrent reservations, competing CAS writers,
+  rollback, savepoint recovery, and the frozen `indeterminate` state; passed in both
+  Python 3.11 and 3.12 CI jobs on the current PR head.
 
 Not implemented:
 - Dispatch-intent/launch-attempt event ledger.
