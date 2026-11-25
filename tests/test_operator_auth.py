@@ -3,11 +3,12 @@ from uuid import UUID
 
 import pytest
 from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
-from aegis_cloud.admin import create_operator_credential, create_organization, issue_agent_credential
+from aegis_cloud.admin import (\n    create_operator_credential,\n    create_organization,\n    issue_agent_credential,\n)
 from aegis_cloud.authorization import Permission
-from aegis_cloud.models import Operator, Organization, OrganizationMembership
+from aegis_cloud.models import Operator, Organization, OrganizationMembership, utc_now
 from aegis_cloud.security import (
     AuthenticatedOperator,
     require_operator_permission,
