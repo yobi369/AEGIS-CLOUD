@@ -13,6 +13,7 @@
 - [x] Operator authentication verifies active identity, active organization, and active membership; role is derived from persisted membership.
 - [x] Trusted local CLI for organization creation, agent issuance/rotation/revocation, operator provisioning, and operator token rotation/revocation.
 - [x] Deny-by-default role/permission policy, enforced at operator route and service boundaries.
+- [x] Tenant-scoped security dashboard overview with agent counts, telemetry volume, rolling 24-hour event count, audit count, and metadata-only recent activity.
 - [x] Tenant-scoped agent inventory with active/revoked credential status; token material and token hashes are excluded from responses.
 - [x] Tenant-scoped telemetry read API, permission-gated to roles with `telemetry.read`.
 - [x] Tenant-scoped audit history API.
