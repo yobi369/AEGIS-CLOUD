@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import update
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm.attributes import set_committed_value
 
 from aegis_cloud.broker_job_event_model import BrokerJobEvent
 from aegis_cloud.broker_job_state import (
@@ -534,7 +535,7 @@ def test_postgres_recovery_evidence_verifier_detects_record_tampering(db_session
 
     row = db_session.get(BrokerRecoveryEvidence, record.id)
     assert row is not None
-    row.evidence_data = {"kvm_present": False}
+    set_committed_value(row, "evidence_data", {"kvm_present": False})
     verification = store.verify(tenant_id=tenant_id, job_id=job.job_id)
     assert verification.valid is False
     assert verification.broken_sequence == 1
