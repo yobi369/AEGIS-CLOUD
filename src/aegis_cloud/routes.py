@@ -11,6 +11,9 @@ from aegis_cloud.db import get_db
 from aegis_cloud.models import AuditRecord, TelemetryEvent
 from aegis_cloud.schemas import (
     AgentPage,
+    DashboardAuditSummary,
+    DashboardEventSummary,
+    DashboardOverview,
     AgentRevoked,
     AgentSummary,
     AuditRecordPage,
@@ -29,6 +32,7 @@ from aegis_cloud.security import (
 from aegis_cloud.services import (
     AgentAlreadyRevoked,
     AgentNotFound,
+    get_dashboard_overview,
     list_agents,
     list_audit_records,
     list_telemetry_events,
@@ -201,4 +205,46 @@ def get_telemetry_events(
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+
+@router.get("/dashboard/overview", response_model=DashboardOverview, tags=["operator"])
+def get_operator_dashboard_overview(
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.DASHBOARD_READ)  # noqa: B008
+    ),
+) -> DashboardOverview:
+    """Return aggregate indicators and metadata-only recent tenant activity."""
+    data = get_dashboard_overview(session, operator)
+    return DashboardOverview(
+        generated_at=data["generated_at"],
+        window_start=data["window_start"],
+        total_agents=data["total_agents"],
+        active_agents=data["active_agents"],
+        revoked_agents=data["revoked_agents"],
+        total_events=data["total_events"],
+        events_last_24_hours=data["events_last_24_hours"],
+        total_audit_records=data["total_audit_records"],
+        recent_events=[
+            DashboardEventSummary(
+                event_id=event.event_id,
+                agent_id=event.agent_id,
+                event_type=event.event_type,
+                occurred_at=event.occurred_at,
+                received_at=event.received_at,
+            )
+            for event in data["recent_events"]
+        ],
+        recent_audit_activity=[
+            DashboardAuditSummary(
+                audit_id=record.id,
+                actor_type=record.actor_type,
+                action=record.action,
+                target_id=record.target_id,
+                created_at=record.created_at,
+            )
+            for record in data["recent_audit_activity"]
+        ],
     )
