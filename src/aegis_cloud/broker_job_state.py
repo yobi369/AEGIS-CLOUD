@@ -89,12 +89,9 @@ _ALLOWED_TRANSITIONS: dict[BrokerJobState, frozenset[BrokerJobState]] = {
     BrokerJobState.TERMINATING: frozenset({
         BrokerJobState.TERMINATED, BrokerJobState.INDETERMINATE,
     }),
-    # An indeterminate outcome may be reconciled from independent runtime evidence.
-    # It may never return to accepted/queued/starting.
-    BrokerJobState.INDETERMINATE: frozenset({
-        BrokerJobState.RUNNING, BrokerJobState.SUCCEEDED, BrokerJobState.FAILED,
-        BrokerJobState.TIMED_OUT, BrokerJobState.TERMINATING, BrokerJobState.TERMINATED,
-    }),
+    # Fail closed after uncertainty. A future dedicated reconciliation API must
+    # persist and validate independent host evidence before this state can advance.
+    BrokerJobState.INDETERMINATE: frozenset(),
     BrokerJobState.SUCCEEDED: frozenset(),
     BrokerJobState.FAILED: frozenset(),
     BrokerJobState.TIMED_OUT: frozenset(),
