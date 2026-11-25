@@ -1,6 +1,6 @@
 """Tests for provider-neutral sandbox runtime contracts."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -128,7 +128,7 @@ def _handle():
 
 def test_observation_accepts_consistent_terminal_lifecycle():
     handle = _handle()
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     finished = started + timedelta(seconds=3)
     observation = SandboxJobObservation(
         job_id=handle.job_id,
