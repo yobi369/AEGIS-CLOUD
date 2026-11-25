@@ -40,14 +40,14 @@
 - [x] Audited in-memory simulation for the typed `agent.revoke` action using a fresh immutable fixture; the live agent row is not mutated.
 - [x] Provider-neutral sandbox adapter protocol and typed lifecycle models; high-assurance capability admission rejects shared-kernel containers and missing declared controls; consumer-side validators reject handle substitution, inconsistent lifecycle timestamps/state transitions, unconfirmed termination, and invalid/oversized result envelopes; a reusable async provider-conformance harness is self-tested against a test-only in-memory fixture.
 - [x] Read-only host preflight evaluator for caller-supplied observations and a Linux filesystem probe that hashes pinned Firecracker, jailer, and guest artifacts; reads KVM/TAP access, cgroup v2, seccomp indicators, namespace presence, CPU/memory capacity, and disk availability. The probe does not execute commands or mutate the host.
-- [x] Composed Linux probe-to-admission evaluation with fail-closed integration tests; admission thresholds reject negative, non-integer, and out-of-bound values.
+- [x] Composed Linux probe-to-admission evaluation with fail-closed integration tests; admission thresholds reject negative, non-integer, and out-of-bound values.\n- [x] Host runtime broker security contract covering privilege separation, local IPC authentication, replay protection, independent policy checks, idempotency, resource ownership, cleanup, and crash recovery (design only).
 
 ## Not implemented or not yet verified
 
 - [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.
 - [ ] A production response executor, external sandbox runtime, rollback, and independent post-action verification. The in-memory simulator is not a security isolation boundary.
 - [ ] Host-level verification that KVM, cgroups, seccomp, network controls, and resource limits are actually enforced; current probe output is diagnostic evidence, not attestation.
-- [ ] A privileged host broker, Firecracker VMM lifecycle, per-job namespaces/TAP devices, network policy enforcement, artifact quarantine, and verified teardown.
+- [ ] A privileged host broker, Firecracker VMM lifecycle, per-job namespaces/TAP devices, network policy enforcement, artifact quarantine, and verified teardown. The broker contract is documentation only; no daemon, IPC, privileged helper, or host mutation exists.
 - [ ] Alert retention controls, concurrent duplicate-detection hardening, and a dedicated alert evidence-retention policy.
 - [ ] Broader multi-signal correlation rules and calibrated severity/confidence.
 - [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
@@ -78,3 +78,4 @@ The audit database trigger blocks ordinary UPDATE and DELETE operations, but dat
 The host probe trusts the configured expected SHA-256 digests and the local filesystem view. Its booleans are not signed attestation, do not prove that a binary is safe, and do not prove that kernel or network controls are enforced. Clock offset is an explicit input from a separate trusted time observer; it is not measured by the probe.
 
 Do not deploy this foundation as a production security service until deployment hardening, operational controls, privacy review, and independent security testing are complete.
+\nHost broker security contract (design only): [Host runtime broker security contract](HOST_BROKER_SECURITY_CONTRACT.md).\n
