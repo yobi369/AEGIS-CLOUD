@@ -6,6 +6,7 @@ from sqlalchemy import engine_from_config, pool
 from aegis_cloud.config import get_settings
 from aegis_cloud.models import Base
 from aegis_cloud.response_proposals import ResponseProposal  # noqa: F401
+from aegis_cloud.broker_job_persistence_model import BrokerJob  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:
