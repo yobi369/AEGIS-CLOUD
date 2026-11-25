@@ -14,9 +14,11 @@
 - [x] Authentication checks credential validity, revocation, and organization activation.
 - [x] Tenant identity is derived from the authenticated agent, never accepted from event input.
 - [x] Version-1 event envelope with timezone validation, strict fields, and a bounded payload.
+- [x] Trusted local CLI for organization creation and one-time agent credential issuance.
+- [x] Operator and API contract documentation.
 - [x] Event acceptance and its audit record are committed in one database transaction.
 - [x] Per-agent event idempotency constraint and duplicate rejection.
-- [x] Automated tests for authentication, tenant attribution, tenant override rejection, duplicate events, and revoked credentials.
+- [x] Automated tests for authentication, tenant attribution, tenant override rejection, duplicate events, revoked credentials, token hashing, and database-enforced tenant constraints.
 - [x] GitHub Actions quality workflow for Python 3.11 and 3.12.
 
 ## Not implemented or not yet verified
