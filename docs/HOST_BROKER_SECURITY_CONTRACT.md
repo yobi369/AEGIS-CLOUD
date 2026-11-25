@@ -94,7 +94,18 @@ The broker owns all job resources and creates them from fixed templates:
 
 Cleanup is a verified transaction, not a best-effort script. The broker must confirm VMM exit, empty job cgroup, removal of network namespace and TAP device, and deletion or secure disposal of writable job state. If any check is inconclusive, mark the job indeterminate and quarantine the host from new high-assurance jobs.
 
-Broker restart recovery must enumerate broker-owned resources, reconcile them against durable job state, and avoid deleting resources it cannot positively attribute to AEGIS.
+Broker restart recovery is a gated reconciliation protocol, not a retry loop:
+
+1. Start in recovery-only mode; reject new high-assurance jobs until reconciliation completes.
+2. Load durable job records and the last committed lifecycle revision. If the durable store is unavailable or inconsistent, keep admission closed.
+3. Treat any job with a persisted dispatch/allocation intent but no positively committed terminal outcome as `indeterminate`. A lost response, expired lease, missing PID, or timeout is not proof that a VMM stopped.
+4. Enumerate only resources beneath broker-owned, integrity-checked namespaces/directories/cgroups. Correlate each resource using broker-generated host identity, job ID, launch-attempt ID, and process start identity; never adopt or delete an unrecognized resource.
+5. Persist observations and reconciliation evidence before changing authoritative state. Evidence must include observer identity, observation time, host identity, job/attempt identity, resource inventory, and integrity-protected evidence digest.
+6. If ownership or lifecycle remains ambiguous, retain `indeterminate`, quarantine the host from new high-assurance work, and require operator investigation. Do not launch the same job on another host.
+7. Only a separately authorized reconciliation path may release quarantine after independent evidence establishes the actual runtime outcome and cleanup state. Generic state-transition APIs must not move an indeterminate job.
+8. Resume admission only after every owned resource is accounted for, stale dispatch intents are resolved, and an auditable recovery report is committed.
+
+The current code deliberately freezes `indeterminate` jobs. It does not yet implement a reconciliation-evidence ledger, restart scanner, host quarantine controller, or recovery daemon.
 
 ## 8. Audit and observability
 
@@ -120,7 +131,7 @@ Fail closed and reject new work when:
 - cleanup cannot be positively confirmed;
 - broker detects an orphan or unexpected privileged resource.
 
-On an indeterminate job, quarantine the host from new high-assurance work. Do not automatically retry the same job on another host. Require reconciliation and a fresh authorization decision.
+On an indeterminate job, quarantine the host from new high-assurance work. Do not automatically retry the same job on another host. Keep the job frozen in durable state; a future evidence-backed reconciliation operation must be separately authorized, audited, and tested before it can change that state. A fresh authorization decision is required before any new dispatch.
 
 ## 10. Verification gates before implementation
 
