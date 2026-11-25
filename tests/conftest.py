@@ -18,12 +18,12 @@ def db_session():
         with engine.begin() as connection:
             connection.execute(text("""
                 CREATE OR REPLACE FUNCTION reject_audit_record_mutation()
-                RETURNS trigger AS $
-                BEGIN
-                    RAISE EXCEPTION 'audit_records is append-only'
-                        USING ERRCODE = '55000';
-                END;
-                $ LANGUAGE plpgsql
+                RETURNS trigger
+                LANGUAGE plpgsql
+                AS 'BEGIN
+                    RAISE EXCEPTION ''audit_records is append-only''
+                        USING ERRCODE = ''55000'';
+                END;'
             """))
             connection.execute(text("""
                 CREATE TRIGGER trg_audit_records_append_only
