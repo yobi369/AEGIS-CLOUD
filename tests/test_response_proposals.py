@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 
+from aegis_cloud.authorization import AuthorizationDenied
 from aegis_cloud.models import Agent, AuditRecord, Incident, Operator, Organization, utc_now
 from aegis_cloud.response_proposals import (
     ProposalConflict,
@@ -143,4 +144,75 @@ def test_expired_proposal_cannot_be_approved(db_session):
             ProposalDecision(decision="approve"),
         )
     assert proposal.status == "expired"
+    assert agent.revoked_at is None
+
+
+
+def test_expiry_audit_identifies_operator_who_triggered_expiry(db_session):
+    incident, agent, _foreign, proposer, approver = setup_records(db_session)
+    proposal = create_proposal(
+        db_session, proposer, incident.id, proposal_request(agent.id)
+    )
+    proposal.expires_at = utc_now() - timedelta(minutes=1)
+    db_session.commit()
+
+    with pytest.raises(ProposalExpired):
+        decide_proposal(
+            db_session,
+            approver,
+            proposal.id,
+            ProposalDecision(decision="approve"),
+        )
+
+    audit = (
+        db_session.query(AuditRecord)
+        .filter_by(action="response.proposal.expired")
+        .one()
+    )
+    assert audit.actor_type == "operator"
+    assert audit.actor_id == approver.operator_id
+    assert audit.target_id == incident.id
+    assert audit.details["execution_performed"] is False
+
+
+def test_security_operator_cannot_approve_proposal(db_session):
+    incident, agent, _foreign, proposer, _approver = setup_records(db_session)
+    proposal = create_proposal(
+        db_session, proposer, incident.id, proposal_request(agent.id)
+    )
+    security_operator = AuthenticatedOperator(uuid4(), proposer.organization_id, "security_operator")
+
+    with pytest.raises(AuthorizationDenied):
+        decide_proposal(
+            db_session,
+            security_operator,
+            proposal.id,
+            ProposalDecision(decision="approve"),
+        )
+
+    assert proposal.status == "proposed"
+    assert agent.revoked_at is None
+
+
+def test_already_decided_proposal_cannot_be_decided_again(db_session):
+    incident, agent, _foreign, proposer, approver = setup_records(db_session)
+    proposal = create_proposal(
+        db_session, proposer, incident.id, proposal_request(agent.id)
+    )
+    decide_proposal(
+        db_session,
+        approver,
+        proposal.id,
+        ProposalDecision(decision="reject", note="Insufficient evidence."),
+    )
+
+    with pytest.raises(ProposalConflict):
+        decide_proposal(
+            db_session,
+            approver,
+            proposal.id,
+            ProposalDecision(decision="approve"),
+        )
+
+    assert proposal.status == "rejected"
     assert agent.revoked_at is None
