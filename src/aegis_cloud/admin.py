@@ -43,6 +43,16 @@ def create_parser() -> argparse.ArgumentParser:
         "rotate-agent", help="Replace an active agent token; old token stops working immediately"
     )
     rotate_agent.add_argument("--agent-id", required=True, type=UUID)
+
+    revoke_operator = commands.add_parser(
+        "revoke-operator", help="Revoke an operator credential"
+    )
+    revoke_operator.add_argument("--operator-id", required=True, type=UUID)
+
+    rotate_operator = commands.add_parser(
+        "rotate-operator", help="Replace an active operator token"
+    )
+    rotate_operator.add_argument("--operator-id", required=True, type=UUID)
     return parser
 
 
@@ -65,6 +75,10 @@ def main() -> None:
                 revoke_agent_credential(session, args.agent_id)
             elif args.command == "rotate-agent":
                 rotate_agent_credential(session, args.agent_id)
+            elif args.command == "revoke-operator":
+                revoke_operator_credential(session, args.operator_id)
+            elif args.command == "rotate-operator":
+                rotate_operator_credential(session, args.operator_id)
     finally:
         engine.dispose()
 
@@ -195,3 +209,29 @@ def rotate_agent_credential(session: Session, agent_id: UUID) -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def revoke_operator_credential(session: Session, operator_id: UUID) -> None:
+    """Revoke an operator token and disable the identity; safe to repeat."""
+    operator = session.get(Operator, operator_id)
+    if operator is None:
+        raise SystemExit("Operator not found.")
+    if operator.revoked_at is None:
+        operator.revoked_at = datetime.now(UTC)
+        operator.is_active = False
+        session.commit()
+    print(str(operator.id))
+
+
+def rotate_operator_credential(session: Session, operator_id: UUID) -> None:
+    """Replace an active operator token and reveal the replacement exactly once."""
+    operator = session.get(Operator, operator_id)
+    if operator is None:
+        raise SystemExit("Operator not found.")
+    if not operator.is_active or operator.revoked_at is not None:
+        raise SystemExit("Operator credential is inactive or revoked.")
+
+    token = secrets.token_urlsafe(32)
+    operator.token_hash = hash_token(token)
+    session.commit()
+    print(json.dumps({"operator_id": str(operator.id), "token": token}))
