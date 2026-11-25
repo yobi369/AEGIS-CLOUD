@@ -1,6 +1,6 @@
 """Tenant-scoped operator services with atomic audit attribution."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -149,3 +149,80 @@ def list_telemetry_events(
         )
     )
     return items, total
+
+
+
+def get_dashboard_overview(
+    session: Session,
+    operator: AuthenticatedOperator,
+    *,
+    recent_limit: int = 10,
+) -> dict:
+    """Aggregate tenant health indicators without exposing telemetry payloads."""
+    require_permission(operator.role, Permission.DASHBOARD_READ)
+    if not 1 <= recent_limit <= 20:
+        raise ValueError("recent_limit must be between 1 and 20")
+
+    now = datetime.now(UTC)
+    window_start = now - timedelta(hours=24)
+    organization_id = operator.organization_id
+
+    total_agents = session.scalar(
+        select(func.count()).select_from(Agent).where(
+            Agent.organization_id == organization_id
+        )
+    ) or 0
+    active_agents = session.scalar(
+        select(func.count()).select_from(Agent).where(
+            Agent.organization_id == organization_id,
+            Agent.revoked_at.is_(None),
+        )
+    ) or 0
+    revoked_agents = total_agents - active_agents
+
+    total_events = session.scalar(
+        select(func.count()).select_from(TelemetryEvent).where(
+            TelemetryEvent.organization_id == organization_id
+        )
+    ) or 0
+    events_last_24_hours = session.scalar(
+        select(func.count()).select_from(TelemetryEvent).where(
+            TelemetryEvent.organization_id == organization_id,
+            TelemetryEvent.received_at >= window_start,
+        )
+    ) or 0
+    total_audit_records = session.scalar(
+        select(func.count()).select_from(AuditRecord).where(
+            AuditRecord.organization_id == organization_id
+        )
+    ) or 0
+
+    recent_events = list(
+        session.scalars(
+            select(TelemetryEvent)
+            .where(TelemetryEvent.organization_id == organization_id)
+            .order_by(TelemetryEvent.received_at.desc(), TelemetryEvent.id.desc())
+            .limit(recent_limit)
+        )
+    )
+    recent_audit_activity = list(
+        session.scalars(
+            select(AuditRecord)
+            .where(AuditRecord.organization_id == organization_id)
+            .order_by(AuditRecord.created_at.desc(), AuditRecord.id.desc())
+            .limit(recent_limit)
+        )
+    )
+
+    return {
+        "generated_at": now,
+        "window_start": window_start,
+        "total_agents": total_agents,
+        "active_agents": active_agents,
+        "revoked_agents": revoked_agents,
+        "total_events": total_events,
+        "events_last_24_hours": events_last_24_hours,
+        "total_audit_records": total_audit_records,
+        "recent_events": recent_events,
+        "recent_audit_activity": recent_audit_activity,
+    }
