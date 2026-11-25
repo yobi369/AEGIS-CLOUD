@@ -609,3 +609,88 @@ def get_incident_timeline(
         limit=limit,
         offset=offset,
     )
+
+
+@router.post("/incidents/{incident_id}/acknowledge", response_model=IncidentRead, tags=["operator"])
+def acknowledge_incident_endpoint(
+    incident_id: UUID,
+    request: IncidentAcknowledgeRequest,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(
+        require_operator_permission(Permission.INCIDENT_MANAGE)
+    ),
+) -> IncidentRead:
+    try:
+        incident = acknowledge_incident(session, operator, incident_id, note=request.note)
+    except IncidentNotFound as exc:
+        raise HTTPException(status_code=404, detail="Incident not found") from exc
+    except IncidentStateConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _incident_read(session, operator, incident)
+
+
+@router.post("/incidents/{incident_id}/assign", response_model=IncidentRead, tags=["operator"])
+def assign_incident_endpoint(
+    incident_id: UUID,
+    request: IncidentAssignRequest,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(
+        require_operator_permission(Permission.INCIDENT_MANAGE)
+    ),
+) -> IncidentRead:
+    try:
+        incident = assign_incident(session, operator, incident_id, request.operator_id)
+    except IncidentNotFound as exc:
+        raise HTTPException(status_code=404, detail="Incident not found") from exc
+    except IncidentAssigneeNotFound as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except IncidentStateConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _incident_read(session, operator, incident)
+
+
+@router.post("/incidents/{incident_id}/resolve", response_model=IncidentRead, tags=["operator"])
+def resolve_incident_endpoint(
+    incident_id: UUID,
+    request: IncidentResolveRequest,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(
+        require_operator_permission(Permission.INCIDENT_MANAGE)
+    ),
+) -> IncidentRead:
+    try:
+        incident = resolve_incident(
+            session, operator, incident_id, request.resolution_summary
+        )
+    except IncidentNotFound as exc:
+        raise HTTPException(status_code=404, detail="Incident not found") from exc
+    except IncidentStateConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _incident_read(session, operator, incident)
+
+
+@router.post("/incidents/{incident_id}/notes", status_code=201, tags=["operator"])
+def add_incident_note_endpoint(
+    incident_id: UUID,
+    request: IncidentNoteRequest,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(
+        require_operator_permission(Permission.INCIDENT_MANAGE)
+    ),
+) -> dict:
+    try:
+        record = add_incident_investigation_note(
+            session, operator, incident_id, request.note
+        )
+    except IncidentNotFound as exc:
+        raise HTTPException(status_code=404, detail="Incident not found") from exc
+    except IncidentStateConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {
+        "activity_id": record.id,
+        "actor_type": record.actor_type,
+        "actor_id": record.actor_id,
+        "action": record.action,
+        "details": record.details,
+        "created_at": record.created_at,
+    }
