@@ -2,7 +2,14 @@ from uuid import uuid4
 
 import pytest
 
-from aegis_cloud.models import AuditRecord, Incident, Operator, Organization, OrganizationMembership, utc_now
+from aegis_cloud.models import (
+    AuditRecord,
+    Incident,
+    Operator,
+    Organization,
+    OrganizationMembership,
+    utc_now,
+)
 from aegis_cloud.security import AuthenticatedOperator
 from aegis_cloud.services import (
     IncidentAssigneeNotFound,
@@ -18,38 +25,80 @@ from aegis_cloud.services import (
 def setup_incident(session):
     org = Organization(name="Incident tenant")
     foreign_org = Organization(name="Foreign tenant")
-    analyst = Operator(email=f"{uuid4()}@example.test", display_name="Analyst", token_hash="a" * 64)
-    foreign = Operator(email=f"{uuid4()}@example.test", display_name="Foreign", token_hash="b" * 64)
+    analyst = Operator(
+        email=f"{uuid4()}@example.test",
+        display_name="Analyst",
+        token_hash="a" * 64,
+    )
+    foreign = Operator(
+        email=f"{uuid4()}@example.test",
+        display_name="Foreign",
+        token_hash="b" * 64,
+    )
     session.add_all([org, foreign_org, analyst, foreign])
     session.flush()
-    session.add_all([
-        OrganizationMembership(organization_id=org.id, operator_id=analyst.id, role="security_operator"),
-        OrganizationMembership(organization_id=foreign_org.id, operator_id=foreign.id, role="security_operator"),
-    ])
+    session.add_all(
+        [
+            OrganizationMembership(
+                organization_id=org.id,
+                operator_id=analyst.id,
+                role="security_operator",
+            ),
+            OrganizationMembership(
+                organization_id=foreign_org.id,
+                operator_id=foreign.id,
+                role="security_operator",
+            ),
+        ]
+    )
     now = utc_now()
     incident = Incident(
-        organization_id=org.id, fingerprint="f" * 64, title="Cross-agent cluster",
-        summary="Low-confidence candidate.", severity="medium", confidence="low",
-        status="open", correlation_window_start=now, correlation_window_end=now,
-        first_seen=now, last_seen=now,
+        organization_id=org.id,
+        fingerprint="f" * 64,
+        title="Cross-agent cluster",
+        summary="Low-confidence candidate.",
+        severity="medium",
+        confidence="low",
+        status="open",
+        correlation_window_start=now,
+        correlation_window_end=now,
+        first_seen=now,
+        last_seen=now,
     )
     session.add(incident)
     session.commit()
-    identity = AuthenticatedOperator(operator_id=analyst.id, organization_id=org.id, role="security_operator")
+    identity = AuthenticatedOperator(
+        operator_id=analyst.id,
+        organization_id=org.id,
+        role="security_operator",
+    )
     return incident, analyst, foreign, identity
 
 
 def test_incident_lifecycle_and_audit(db_session):
     incident, analyst, _foreign, identity = setup_incident(db_session)
-    assert acknowledge_incident(db_session, identity, incident.id, note="Started").status == "investigating"
-    assert add_incident_investigation_note(db_session, identity, incident.id, "Compare evidence").action == "incident.note.added"
-    assert assign_incident(db_session, identity, incident.id, analyst.id).assigned_operator_id == analyst.id
-    resolved = resolve_incident(db_session, identity, incident.id, "Investigation completed; no active threat.")
+    acknowledged = acknowledge_incident(
+        db_session, identity, incident.id, note="Started"
+    )
+    assert acknowledged.status == "investigating"
+    note = add_incident_investigation_note(
+        db_session, identity, incident.id, "Compare evidence"
+    )
+    assert note.action == "incident.note.added"
+    assigned = assign_incident(db_session, identity, incident.id, analyst.id)
+    assert assigned.assigned_operator_id == analyst.id
+    resolved = resolve_incident(
+        db_session, identity, incident.id,
+        "Investigation completed; no active threat.",
+    )
     assert resolved.status == "resolved"
     assert resolved.resolved_at is not None
     records = db_session.query(AuditRecord).filter_by(target_id=incident.id).all()
     assert {record.action for record in records} == {
-        "incident.acknowledged", "incident.note.added", "incident.assigned", "incident.resolved"
+        "incident.acknowledged",
+        "incident.note.added",
+        "incident.assigned",
+        "incident.resolved",
     }
     assert all(record.actor_id == identity.operator_id for record in records)
 
@@ -70,6 +119,10 @@ def test_incident_lifecycle_rejects_invalid_and_cross_tenant_actions(db_session)
 def test_resolved_incident_rejects_additional_notes(db_session):
     incident, _analyst, _foreign, identity = setup_incident(db_session)
     acknowledge_incident(db_session, identity, incident.id)
-    resolve_incident(db_session, identity, incident.id, "Investigation completed successfully.")
+    resolve_incident(
+        db_session, identity, incident.id, "Investigation completed successfully."
+    )
     with pytest.raises(IncidentStateConflict):
-        add_incident_investigation_note(db_session, identity, incident.id, "Late note")
+        add_incident_investigation_note(
+            db_session, identity, incident.id, "Late note"
+        )
