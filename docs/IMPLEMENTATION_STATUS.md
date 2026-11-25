@@ -35,18 +35,19 @@
 - [x] Automated tests for authentication, membership, permission policy, tenant isolation, credential lifecycle, API read/write behavior, pagination bounds, and audit rollback.
 - [x] GitHub Actions quality workflow for Python 3.11 and 3.12.
 - [x] PostgreSQL 16 migration verification and test execution in CI.
-
-
-- [x] Provider-neutral sandbox adapter protocol and typed lifecycle models; high-assurance capability admission rejects shared-kernel containers and missing declared controls; consumer-side validators reject handle substitution, inconsistent lifecycle timestamps/state transitions, unconfirmed termination, and invalid/oversized result envelopes; a reusable async provider-conformance harness is self-tested against a test-only in-memory fixture. A read-only host preflight evaluator now validates supplied host capability observations and resource thresholds; it does not probe or mutate the host and does not constitute host attestation. No concrete provider, VM, container, or external job runtime is implemented.
+- [x] Tenant-scoped, allowlisted response proposals with distinct human approval, bounded expiry, and atomic audit records; approval does not execute the action.
+- [x] Audited dry-run response safety gate rechecking approval, expiry, tenant scope, incident state, target-agent state, current operator membership, and role/action permissions.
+- [x] Audited in-memory simulation for the typed `agent.revoke` action using a fresh immutable fixture; the live agent row is not mutated.
+- [x] Provider-neutral sandbox adapter protocol and typed lifecycle models; high-assurance capability admission rejects shared-kernel containers and missing declared controls; consumer-side validators reject handle substitution, inconsistent lifecycle timestamps/state transitions, unconfirmed termination, and invalid/oversized result envelopes; a reusable async provider-conformance harness is self-tested against a test-only in-memory fixture.
+- [x] Read-only host preflight evaluator for caller-supplied observations and a Linux filesystem probe that hashes pinned Firecracker, jailer, and guest artifacts; reads KVM/TAP access, cgroup v2, seccomp indicators, namespace presence, CPU/memory capacity, and disk availability. The probe does not execute commands or mutate the host.
 
 ## Not implemented or not yet verified
 
 - [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.
 - [ ] A production response executor, external sandbox runtime, rollback, and independent post-action verification. The in-memory simulator is not a security isolation boundary.
+- [ ] Host-level verification that KVM, cgroups, seccomp, network controls, and resource limits are actually enforced; current probe output is diagnostic evidence, not attestation.
+- [ ] A privileged host broker, Firecracker VMM lifecycle, per-job namespaces/TAP devices, network policy enforcement, artifact quarantine, and verified teardown.
 - [ ] Alert retention controls, concurrent duplicate-detection hardening, and a dedicated alert evidence-retention policy.
-- [x] Tenant-scoped, allowlisted response proposals with distinct human approval, bounded expiry, and atomic audit records; approval does not execute the action.
-- [x] Audited dry-run response safety gate rechecking approval, expiry, tenant scope, incident state, target-agent state, current operator membership, and role/action permissions.
-- [x] Audited in-memory simulation for the typed `agent.revoke` action using a fresh immutable fixture; the live agent row is not mutated.
 - [ ] Broader multi-signal correlation rules and calibrated severity/confidence.
 - [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
 - [ ] Rate limits, quotas, transport-level request-body limits, and retention/deletion policies.
@@ -59,7 +60,11 @@ Response proposal and dry-run details: [Response execution safety](RESPONSE_EXEC
 
 In-memory simulation details: [Isolated response simulation](ISOLATED_RESPONSE_SIMULATION.md).
 
-Sandbox adapter contract: [Sandbox runtime adapter contract](SANDBOX_RUNTIME_CONTRACT.md).\n\nFirecracker provider design (architecture only; no runtime implementation): [Firecracker provider architecture](FIRECRACKER_PROVIDER_ARCHITECTURE.md).\n\nRead-only host admission evaluator: `aegis_cloud.host_preflight`; this evaluates supplied observations only and does not perform host probes or privileged operations.
+Sandbox adapter contract: [Sandbox runtime adapter contract](SANDBOX_RUNTIME_CONTRACT.md).
+
+Firecracker provider design (architecture only): [Firecracker provider architecture](FIRECRACKER_PROVIDER_ARCHITECTURE.md).
+
+Host preflight evaluator and Linux probe: `aegis_cloud.host_preflight` and `aegis_cloud.linux_host_probe`.
 
 ## Security and deployment boundary
 
@@ -68,5 +73,7 @@ Operator access is API-token based, not a browser login system. Operator credent
 Telemetry read responses include stored event payloads. Payloads are untrusted data and may contain customer-sensitive information; grant `telemetry.read` only to roles that need it and minimize data at the edge.
 
 The audit database trigger blocks ordinary UPDATE and DELETE operations, but database owners or superusers can bypass it. This is not cryptographic immutability or independently anchored tamper evidence.
+
+The host probe trusts the configured expected SHA-256 digests and the local filesystem view. Its booleans are not signed attestation, do not prove that a binary is safe, and do not prove that kernel or network controls are enforced. Clock offset is an explicit input from a separate trusted time observer; it is not measured by the probe.
 
 Do not deploy this foundation as a production security service until deployment hardening, operational controls, privacy review, and independent security testing are complete.
