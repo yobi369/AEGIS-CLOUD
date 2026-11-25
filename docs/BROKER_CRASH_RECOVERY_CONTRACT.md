@@ -58,13 +58,16 @@ ambiguity, and terminal success/destruction is recorded only after positive evid
 Implemented:
 - Durable tenant-scoped SQL job identity and idempotency.
 - Revision-checked state transitions.
+- Append-only, tenant/job-scoped dispatch-intent event ledger with unique event keys and monotonic per-job sequence numbers.
+- A transactionally coupled `queued -> starting` transition and dispatch-intent append; caller must commit before any external side effect.
+- Idempotent event retry bound to the same launch-attempt ID; conflicting attempt reuse is rejected.
 - A fail-closed state graph that freezes indeterminate jobs.
 - PostgreSQL 16 integration tests for concurrent reservations, competing CAS writers,
-  rollback, savepoint recovery, and the frozen `indeterminate` state; passed in both
-  Python 3.11 and 3.12 CI jobs on the current PR head.
+  rollback, savepoint recovery, frozen `indeterminate` state, atomic dispatch-intent
+  writes, rollback coupling, and launch-attempt-bound event retries; CI verification
+  is pending for the latest event-ledger changes.
 
 Not implemented:
-- Dispatch-intent/launch-attempt event ledger.
 - Broker restart scanner or recovery worker.
 - Host quarantine controller.
 - Resource inventory and ownership attestation.
