@@ -946,3 +946,188 @@ def list_incident_timeline(
     entries.sort(key=lambda item: (item["occurred_at"], str(item["entry_id"])))
     total = len(entries)
     return entries[offset : offset + limit], total
+
+
+class IncidentStateConflict(Exception):
+    """Raised when an incident lifecycle transition is not permitted."""
+
+
+class IncidentAssigneeNotFound(Exception):
+    """Raised when an assignee is not an active member of this organization."""
+
+
+def _get_incident_for_update(
+    session: Session, operator: AuthenticatedOperator, incident_id: UUID
+) -> Incident:
+    incident = session.scalar(
+        select(Incident)
+        .where(
+            Incident.id == incident_id,
+            Incident.organization_id == operator.organization_id,
+        )
+        .with_for_update()
+    )
+    if incident is None:
+        raise IncidentNotFound("Incident not found.")
+    return incident
+
+
+def _record_incident_activity(
+    session: Session,
+    operator: AuthenticatedOperator,
+    incident: Incident,
+    action: str,
+    details: dict,
+) -> AuditRecord:
+    record = AuditRecord(
+        organization_id=operator.organization_id,
+        actor_type="operator",
+        actor_id=operator.operator_id,
+        action=action,
+        target_id=incident.id,
+        details=details,
+    )
+    session.add(record)
+    return record
+
+
+def acknowledge_incident(
+    session: Session,
+    operator: AuthenticatedOperator,
+    incident_id: UUID,
+    *,
+    note: str | None = None,
+) -> Incident:
+    """Move an open incident to investigation and atomically audit the action."""
+    require_permission(operator.role, Permission.INCIDENT_MANAGE)
+    incident = _get_incident_for_update(session, operator, incident_id)
+    if incident.status != "open":
+        raise IncidentStateConflict("Only open incidents can be acknowledged.")
+    incident.status = "investigating"
+    incident.updated_at = datetime.now(UTC)
+    details = {"from_status": "open", "to_status": "investigating"}
+    if note:
+        details["note"] = note
+    _record_incident_activity(
+        session, operator, incident, "incident.acknowledged", details
+    )
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return incident
+
+
+def assign_incident(
+    session: Session,
+    operator: AuthenticatedOperator,
+    incident_id: UUID,
+    assignee_id: UUID,
+) -> Incident:
+    """Assign an incident to an active operator with membership in this tenant."""
+    require_permission(operator.role, Permission.INCIDENT_MANAGE)
+    incident = _get_incident_for_update(session, operator, incident_id)
+    if incident.status == "resolved":
+        raise IncidentStateConflict("Resolved incidents cannot be reassigned.")
+    membership = session.scalar(
+        select(OrganizationMembership).where(
+            OrganizationMembership.organization_id == operator.organization_id,
+            OrganizationMembership.operator_id == assignee_id,
+            OrganizationMembership.is_active.is_(True),
+        )
+    )
+    assignee = session.scalar(
+        select(Operator).where(
+            Operator.id == assignee_id,
+            Operator.is_active.is_(True),
+            Operator.revoked_at.is_(None),
+        )
+    )
+    if membership is None or assignee is None:
+        raise IncidentAssigneeNotFound(
+            "Assignee is not an active member of this organization."
+        )
+    previous_assignee = incident.assigned_operator_id
+    incident.assigned_operator_id = assignee_id
+    incident.updated_at = datetime.now(UTC)
+    _record_incident_activity(
+        session,
+        operator,
+        incident,
+        "incident.assigned",
+        {
+            "previous_assignee_id": (
+                str(previous_assignee) if previous_assignee else None
+            ),
+            "assigned_operator_id": str(assignee_id),
+        },
+    )
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return incident
+
+
+def resolve_incident(
+    session: Session,
+    operator: AuthenticatedOperator,
+    incident_id: UUID,
+    resolution_summary: str,
+) -> Incident:
+    """Resolve an investigated incident with a required analyst outcome."""
+    require_permission(operator.role, Permission.INCIDENT_MANAGE)
+    incident = _get_incident_for_update(session, operator, incident_id)
+    if incident.status != "investigating":
+        raise IncidentStateConflict(
+            "Only incidents under investigation can be resolved."
+        )
+    now = datetime.now(UTC)
+    incident.status = "resolved"
+    incident.resolved_at = now
+    incident.resolution_summary = resolution_summary
+    incident.updated_at = now
+    _record_incident_activity(
+        session,
+        operator,
+        incident,
+        "incident.resolved",
+        {
+            "from_status": "investigating",
+            "to_status": "resolved",
+            "resolution_summary": resolution_summary,
+        },
+    )
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return incident
+
+
+def add_incident_investigation_note(
+    session: Session,
+    operator: AuthenticatedOperator,
+    incident_id: UUID,
+    note: str,
+) -> AuditRecord:
+    """Append an analyst note to the incident's immutable audit trail."""
+    require_permission(operator.role, Permission.INCIDENT_MANAGE)
+    incident = _get_incident_for_update(session, operator, incident_id)
+    if incident.status == "resolved":
+        raise IncidentStateConflict(
+            "Resolved incidents cannot receive new investigation notes."
+        )
+    record = _record_incident_activity(
+        session, operator, incident, "incident.note.added", {"note": note}
+    )
+    incident.updated_at = datetime.now(UTC)
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return record
