@@ -18,6 +18,7 @@ from aegis_cloud.models import (
     Operator,
     Organization,
     OrganizationMembership,
+    SecurityAlert,
     TelemetryEvent,
     utc_now,
 )
@@ -421,3 +422,44 @@ def test_dashboard_overview_requires_operator_authentication(operator_environmen
     )
 
     assert response.status_code == 401
+
+
+
+def test_security_alert_api_is_tenant_scoped_and_permission_gated(operator_environment):
+    client, factory, values = operator_environment
+    with factory() as session:
+        session.add_all([
+            SecurityAlert(
+                organization_id=values["org_one_id"], fingerprint="a" * 64,
+                rule_id="AUTH-001", rule_name="Repeated failed authentication",
+                severity="medium", confidence="moderate",
+                summary="Five failed authentication attempts in ten minutes",
+                status="open", first_seen=utc_now(), last_seen=utc_now(),
+                evidence_event_ids=[str(uuid4())], evidence_count=1,
+            ),
+            SecurityAlert(
+                organization_id=values["org_two_id"], fingerprint="b" * 64,
+                rule_id="AUTH-001", rule_name="Repeated failed authentication",
+                severity="medium", confidence="moderate", summary="Foreign tenant alert",
+                status="open", first_seen=utc_now(), last_seen=utc_now(),
+                evidence_event_ids=[str(uuid4())], evidence_count=1,
+            ),
+        ])
+        session.commit()
+
+    allowed = client.get(
+        "/v1/alerts",
+        headers=operator_headers(values["security_token"], values["org_one_id"]),
+    )
+    denied = client.get(
+        "/v1/alerts",
+        headers=operator_headers(values["auditor_token"], values["org_one_id"]),
+    )
+
+    assert allowed.status_code == 200
+    assert allowed.json()["total"] == 1
+    assert len(allowed.json()["items"]) == 1
+    assert allowed.json()["items"][0]["rule_id"] == "AUTH-001"
+    assert allowed.json()["items"][0]["evidence_count"] == 1
+    assert "Foreign tenant alert" not in allowed.text
+    assert denied.status_code == 403
