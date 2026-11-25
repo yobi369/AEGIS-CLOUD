@@ -27,7 +27,21 @@ aegis-admin create-org --name "Example Organization"
 
 The command prints the new organization UUID.
 
-## 4. Issue an agent credential
+## 4. Provision an operator (trusted local bootstrap)
+
+Only run this command from a trusted host with direct database access. It creates the operator identity and organization membership in one transaction; there is no public enrollment endpoint.
+
+```bash
+aegis-admin create-operator \
+  --organization-id <ORGANIZATION_UUID> \
+  --email "security@example.com" \
+  --display-name "Security Operator" \
+  --role security_operator
+```
+
+Allowed roles are `owner`, `admin`, `security_operator`, and `auditor`. The command normalizes the email address, requires an active organization, rejects duplicate operator email addresses, stores only a SHA-256 digest of a high-entropy token, and prints the plaintext token once. Deliver it through an approved secret channel. This is credential provisioning only: operator API authentication and request-time RBAC enforcement are not yet implemented, so the token cannot yet be used to access operator endpoints.
+
+## 5. Issue an agent credential
 
 ```bash
 aegis-admin issue-agent --organization-id <ORGANIZATION_UUID> --name "edge-site-01"
@@ -37,7 +51,7 @@ The command prints a JSON object containing the agent ID, organization ID, and b
 
 If the output is lost, rotate the active credential or revoke and re-enroll the agent; do not attempt to recover the original token from the database.
 
-## 5. Rotate an agent credential
+## 6. Rotate an agent credential
 
 ```bash
 aegis-admin rotate-agent --agent-id <AGENT_UUID>
@@ -45,7 +59,7 @@ aegis-admin rotate-agent --agent-id <AGENT_UUID>
 
 Rotation atomically replaces the stored token digest. The old token stops authenticating after commit, and the new plaintext token is printed once. Deliver it through an approved secret channel. Rotation is not available for revoked agents or agents belonging to inactive organizations.
 
-## 6. Revoke an agent credential
+## 7. Revoke an agent credential
 
 ```bash
 aegis-admin revoke-agent --agent-id <AGENT_UUID>
@@ -53,7 +67,7 @@ aegis-admin revoke-agent --agent-id <AGENT_UUID>
 
 Revocation is idempotent. Once revoked, the agent token is rejected by the API. This command requires trusted local database access.
 
-## 7. Run the API
+## 8. Run the API
 
 ```bash
 uvicorn aegis_cloud.main:app --host 127.0.0.1 --port 8000
@@ -61,7 +75,7 @@ uvicorn aegis_cloud.main:app --host 127.0.0.1 --port 8000
 
 The local API documentation is available at `/docs` outside production mode. Liveness is `/health`; database connectivity is checked by `/ready`.
 
-## 8. Send a test event
+## 9. Send a test event
 
 ```bash
 curl --fail-with-body http://127.0.0.1:8000/v1/events \
