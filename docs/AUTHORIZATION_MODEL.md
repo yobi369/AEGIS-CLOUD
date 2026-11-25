@@ -52,7 +52,7 @@ The operation is exposed as `DELETE /v1/agents/{agent_id}`. The route requires a
 
 ## Current boundary and limitations
 
-Operator authentication, the protected agent-revocation HTTP route, and service-level agent revocation are implemented. There is still no public operator enrollment/login flow, operator token rotation/revocation command, or complete administrative service surface. The selected-organization header is a tenant selector, not proof of membership; the database lookup is the proof.
+Operator authentication, the protected agent-revocation HTTP route, service-level agent revocation, and trusted local operator token rotation/revocation commands are implemented. There is still no public operator enrollment/login flow or complete administrative service surface. The selected-organization header is a tenant selector, not proof of membership; the database lookup is the proof.
 
 The audit database trigger blocks ordinary UPDATE and DELETE operations, but a database owner or superuser can bypass it. This is not cryptographic immutability or externally anchored tamper evidence.
 
