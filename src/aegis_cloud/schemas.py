@@ -53,3 +53,10 @@ class TelemetryEventCreate(BaseModel):
 class TelemetryEventAccepted(BaseModel):
     accepted: Literal[True] = True
     event_id: UUID
+
+
+class AgentRevoked(BaseModel):
+    """Confirmation that an agent credential has been revoked."""
+
+    revoked: Literal[True] = True
+    agent_id: UUID
