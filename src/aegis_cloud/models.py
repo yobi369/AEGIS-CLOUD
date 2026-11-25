@@ -249,3 +249,50 @@ class IncidentAlertLink(Base):
     incident_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     alert_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ResponseProposal(Base):
+    """Human approval record for a bounded action; never executes the action."""
+
+    __tablename__ = "response_proposals"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "incident_id"],
+            ["incidents.organization_id", "incidents.id"],
+            ondelete="CASCADE",
+            name="fk_response_proposal_incident_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "target_agent_id"],
+            ["agents.organization_id", "agents.id"],
+            ondelete="CASCADE",
+            name="fk_response_proposal_agent_tenant",
+        ),
+        CheckConstraint("action_type = 'agent.revoke'", name="ck_response_proposal_action"),
+        CheckConstraint(
+            "status IN ('proposed', 'approved', 'rejected', 'expired')",
+            name="ck_response_proposal_status",
+        ),
+        Index(
+            "ix_response_proposals_org_incident_created",
+            "organization_id", "incident_id", "created_at",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    incident_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    action_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    target_agent_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    rationale: Mapped[str] = mapped_column(String(2000), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="proposed")
+    requested_by: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("operators.id", ondelete="RESTRICT"), nullable=False
+    )
+    decided_by: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("operators.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision_note: Mapped[str | None] = mapped_column(String(2000), nullable=True)
