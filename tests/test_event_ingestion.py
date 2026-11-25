@@ -1,3 +1,4 @@
+import os
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -15,7 +16,9 @@ from aegis_cloud.security import issue_agent_token
 
 @pytest.fixture
 def tenant_environment():
-    app = create_app(Settings(environment="test", database_url="sqlite://"))
+        database_url = os.environ.get("AEGIS_TEST_DATABASE_URL", "sqlite://")
+    app = create_app(Settings(environment="test", database_url=database_url))
+    Base.metadata.drop_all(app.state.engine)
     Base.metadata.create_all(app.state.engine)
     factory = sessionmaker(bind=app.state.engine, expire_on_commit=False)
     with factory() as session:
@@ -34,6 +37,7 @@ def tenant_environment():
     try:
         yield TestClient(app), factory, (token_one, token_two), ids
     finally:
+        Base.metadata.drop_all(app.state.engine)
         app.state.engine.dispose()
 
 
