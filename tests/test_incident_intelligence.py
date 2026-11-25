@@ -108,7 +108,7 @@ def test_correlates_alerts_across_agents_and_is_idempotent(db_session):
     second_call = correlate_tenant_incident(
         db_session,
         organization.id,
-        window_end=now + timedelta(minutes=5),
+        window_end=now + timedelta(minutes=4),
         actor_id=agent_one.id,
     )
     assert second_call.id == incident.id
