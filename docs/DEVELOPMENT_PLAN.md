@@ -98,12 +98,12 @@ Deliverables:
 - [x] Typed, tenant-scoped response proposal schema with a strict `agent.revoke` allowlist.
 - [x] Distinct human approval/rejection workflow, expiry handling, and operator-attributed audit records.
 - [x] Audited dry-run gate revalidating approval, expiry, tenant ownership, incident and agent state, current membership, and role/action permissions.
-- [ ] Separate typed executor interface, sandbox validation, rollback, and independent verification records.
+- [x] Deterministic in-memory simulation for the allowlisted `agent.revoke` action, with immutable fixture state and audit evidence.\n- [ ] External sandbox runtime with enforced isolation, egress denial, credential separation, rollback, and independent verification records.
 
 Acceptance:
-- [x] No production-impacting action occurs during proposal or dry-run evaluation.
+- [x] No production-impacting action occurs during proposal, dry-run evaluation, or in-memory simulation.
 - [x] Arbitrary shell execution is not exposed.
-- [ ] Production execution remains disabled until the executor has explicit authorization, sandbox validation, rollback, and independent verification.
+- [ ] Production execution remains disabled until the executor has explicit authorization, external sandbox validation, rollback, and independent verification.
 - [ ] Failed or uncertain verification is never reported as success.
 
 ## Milestone 7 — Privacy-preserving federation
