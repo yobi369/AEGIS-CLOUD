@@ -15,11 +15,7 @@ class TelemetryEventCreate(BaseModel):
 
     event_id: UUID
     schema_version: Literal[1]
-    event_type: str = Field(
-        min_length=1,
-        max_length=100,
-        pattern=r"^[a-zA-Z0-9._:-]+$",
-    )
+    event_type: str = Field(min_length=1, max_length=100, pattern=r"^[a-zA-Z0-9._:-]+$")
     occurred_at: datetime
     payload: dict[str, Any]
 
@@ -32,21 +28,13 @@ class TelemetryEventCreate(BaseModel):
 
     @field_validator("payload")
     @classmethod
-    def require_json_object_within_limit(
-        cls, value: dict[str, Any]
-    ) -> dict[str, Any]:
+    def require_json_object_within_limit(cls, value: dict[str, Any]) -> dict[str, Any]:
         try:
-            encoded = json.dumps(
-                value,
-                separators=(",", ":"),
-                ensure_ascii=False,
-            ).encode("utf-8")
+            encoded = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         except (TypeError, ValueError) as exc:
             raise ValueError("payload must contain JSON-compatible values") from exc
         if len(encoded) > MAX_EVENT_PAYLOAD_BYTES:
-            raise ValueError(
-                f"payload exceeds the {MAX_EVENT_PAYLOAD_BYTES}-byte limit"
-            )
+            raise ValueError(f"payload exceeds the {MAX_EVENT_PAYLOAD_BYTES}-byte limit")
         return value
 
 
@@ -56,16 +44,11 @@ class TelemetryEventAccepted(BaseModel):
 
 
 class AgentRevoked(BaseModel):
-    """Confirmation that an agent credential has been revoked."""
-
     revoked: Literal[True] = True
     agent_id: UUID
 
 
-
 class AgentSummary(BaseModel):
-    """Tenant-visible agent inventory without credential material."""
-
     agent_id: UUID
     name: str
     created_at: datetime
@@ -81,8 +64,6 @@ class AgentPage(BaseModel):
 
 
 class AuditRecordRead(BaseModel):
-    """Operator-visible audit metadata for one tenant."""
-
     audit_id: UUID
     actor_type: str
     actor_id: UUID
@@ -100,8 +81,6 @@ class AuditRecordPage(BaseModel):
 
 
 class TelemetryEventRead(BaseModel):
-    """Tenant-visible event record; payload access is permission-gated."""
-
     event_id: UUID
     agent_id: UUID
     schema_version: int
@@ -116,7 +95,6 @@ class TelemetryEventPage(BaseModel):
     total: int
     limit: int
     offset: int
-
 
 
 class DashboardEventSummary(BaseModel):
@@ -146,3 +124,27 @@ class DashboardOverview(BaseModel):
     total_audit_records: int
     recent_events: list[DashboardEventSummary]
     recent_audit_activity: list[DashboardAuditSummary]
+
+
+class SecurityAlertRead(BaseModel):
+    alert_id: UUID
+    fingerprint: str
+    rule_id: str
+    rule_name: str
+    severity: Literal["low", "medium", "high", "critical"]
+    confidence: str
+    summary: str
+    status: Literal["open", "acknowledged", "resolved"]
+    first_seen: datetime
+    last_seen: datetime
+    evidence_event_ids: list[UUID]
+    evidence_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class SecurityAlertPage(BaseModel):
+    items: list[SecurityAlertRead]
+    total: int
+    limit: int
+    offset: int
