@@ -1,6 +1,6 @@
 """PostgreSQL integration tests for broker transaction and concurrency guarantees."""
-from concurrent.futures import ThreadPoolExecutor
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from uuid import uuid4
@@ -20,7 +20,7 @@ from aegis_cloud.sandbox_runtime import SandboxJobSpec
 from aegis_cloud.sql_broker_job_store import SqlBrokerJobStore
 
 pytestmark = pytest.mark.skipif(
-    __import__("os").environ.get("AEGIS_TEST_DATABASE_URL", "").startswith("sqlite"),
+    os.environ.get("AEGIS_TEST_DATABASE_URL", "sqlite://").startswith("sqlite"),
     reason="PostgreSQL-specific concurrency and transaction tests",
 )
 
