@@ -116,3 +116,33 @@ class TelemetryEventPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+
+class DashboardEventSummary(BaseModel):
+    event_id: UUID
+    agent_id: UUID
+    event_type: str
+    occurred_at: datetime
+    received_at: datetime
+
+
+class DashboardAuditSummary(BaseModel):
+    audit_id: UUID
+    actor_type: str
+    action: str
+    target_id: UUID
+    created_at: datetime
+
+
+class DashboardOverview(BaseModel):
+    generated_at: datetime
+    window_start: datetime
+    total_agents: int
+    active_agents: int
+    revoked_agents: int
+    total_events: int
+    events_last_24_hours: int
+    total_audit_records: int
+    recent_events: list[DashboardEventSummary]
+    recent_audit_activity: list[DashboardAuditSummary]
