@@ -73,9 +73,9 @@ def ingest_event(
 def revoke_agent_endpoint(
     agent_id: UUID,
     session: Session = Depends(get_db),  # noqa: B008
-    operator: AuthenticatedOperator = Depends(
-        require_operator_permission(Permission.AGENT_REVOKE)
-    ),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.AGENT_REVOKE)  # noqa: B008
+    ),
 ) -> AgentRevoked:
     """Revoke an agent credential within the authenticated operator tenant."""
     try:
