@@ -6,14 +6,14 @@
 |---|---|
 | `owner` | Full organization control, including operator administration |
 | `admin` | Organization, operator, agent, policy and remediation administration |
-| `security_operator` | Read security telemetry and audit records; no credential or policy changes |
+| `security_operator` | Read agent inventory, security telemetry, and audit records; no credential or policy changes |
 | `auditor` | Read audit records only |
 
 ## Permission identifiers
 
 - `organization.manage`
 - `operator.manage`
-- `agent.issue`, `agent.revoke`, `agent.rotate`
+- `agent.read`, `agent.issue`, `agent.revoke`, `agent.rotate`
 - `telemetry.read`, `audit.read`
 - `policy.manage`, `remediation.approve`
 
@@ -39,6 +39,15 @@ Agent and operator credentials are resolved against separate tables and cannot b
 
 The `require_operator_permission` dependency applies the existing deny-by-default role policy and returns HTTP 403 for denied permissions.
 
+## Read-only operator APIs and tenant isolation
+
+The read APIs use the same verified operator identity and tenant boundary:
+- `GET /v1/agents` requires `agent.read`; agent inventory includes credential status but never token material or token hashes.
+- `GET /v1/events` requires `telemetry.read`; event payloads are returned only to roles explicitly granted that permission.
+- `GET /v1/audit` requires `audit.read`; audit history is tenant-scoped.
+- All three APIs use bounded `limit` (1–100) and non-negative `offset` pagination, deterministic newest-first ordering, and tenant-scoped counts.
+- `owner` and `admin` can read all three categories; `security_operator` can read all three; `auditor` can read audit history only.
+
 ## Service-boundary enforcement and audit attribution
 
 The first protected service operation is `revoke_agent`:
@@ -52,7 +61,7 @@ The operation is exposed as `DELETE /v1/agents/{agent_id}`. The route requires a
 
 ## Current boundary and limitations
 
-Operator authentication, the protected agent-revocation HTTP route, service-level agent revocation, and trusted local operator token rotation/revocation commands are implemented. There is still no public operator enrollment/login flow or complete administrative service surface. The selected-organization header is a tenant selector, not proof of membership; the database lookup is the proof.
+Operator authentication, protected agent inventory, telemetry and audit read APIs, bounded pagination, the agent-revocation HTTP route, service-level agent revocation, and trusted local operator token rotation/revocation commands are implemented. There is still no public operator enrollment/login flow or complete administrative service surface. The selected-organization header is a tenant selector, not proof of membership; the database lookup is the proof.
 
 The audit database trigger blocks ordinary UPDATE and DELETE operations, but a database owner or superuser can bypass it. This is not cryptographic immutability or externally anchored tamper evidence.
 
