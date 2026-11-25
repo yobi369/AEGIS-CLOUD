@@ -90,11 +90,10 @@ def test_state_transitions_are_monotonic_and_terminal_states_are_immutable():
         validate_state_transition(BrokerJobState.SUCCEEDED, BrokerJobState.RUNNING)
 
 
-def test_indeterminate_state_requires_reconciliation_not_restart():
-    validate_state_transition(BrokerJobState.INDETERMINATE, BrokerJobState.RUNNING)
-    validate_state_transition(BrokerJobState.INDETERMINATE, BrokerJobState.TERMINATED)
-    with pytest.raises(BrokerJobStateError):
-        validate_state_transition(BrokerJobState.INDETERMINATE, BrokerJobState.QUEUED)
+def test_indeterminate_state_is_frozen_until_evidence_backed_reconciliation_exists():
+    for next_state in BrokerJobState:
+        with pytest.raises(BrokerJobStateError):
+            validate_state_transition(BrokerJobState.INDETERMINATE, next_state)
 
 
 def test_compare_and_set_rejects_stale_revision_and_unknown_tenant():
@@ -140,16 +139,17 @@ def test_concurrent_compare_and_set_allows_only_one_transition():
     assert sum(result is not None for result in results) == 1
 
 
-def test_indeterminate_job_can_be_reconciled_to_terminal_state():
+def test_indeterminate_job_cannot_be_restarted_or_marked_terminated_by_generic_store():
     store = InMemoryBrokerJobStore()
     reservation = store.reserve(make_request())
     unknown = store.transition(
         tenant_id=reservation.tenant_id, job_id=reservation.job_id,
         expected_revision=0, new_state=BrokerJobState.INDETERMINATE,
     )
-    reconciled = store.transition(
-        tenant_id=reservation.tenant_id, job_id=reservation.job_id,
-        expected_revision=unknown.revision, new_state=BrokerJobState.TERMINATED,
-    )
-    assert reconciled.state == BrokerJobState.TERMINATED
-    assert reconciled.revision == 2
+    for next_state in (BrokerJobState.QUEUED, BrokerJobState.RUNNING, BrokerJobState.TERMINATED):
+        with pytest.raises(BrokerJobStateError, match="invalid broker job transition"):
+            store.transition(
+                tenant_id=reservation.tenant_id, job_id=reservation.job_id,
+                expected_revision=unknown.revision, new_state=next_state,
+            )
+    assert store.get(tenant_id=reservation.tenant_id, job_id=reservation.job_id).state == BrokerJobState.INDETERMINATE
