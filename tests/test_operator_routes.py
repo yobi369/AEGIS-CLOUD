@@ -331,3 +331,93 @@ def test_operator_read_routes_enforce_pagination_bounds(operator_environment):
 
     assert too_many.status_code == 422
     assert negative_offset.status_code == 422
+
+
+
+def test_dashboard_overview_aggregates_only_authenticated_tenant(
+    operator_environment,
+):
+    client, factory, values = operator_environment
+    with factory() as session:
+        tenant_one_event = TelemetryEvent(
+            organization_id=values["org_one_id"],
+            agent_id=values["agent_one_id"],
+            event_id=uuid4(),
+            schema_version=1,
+            event_type="network.flow.observed",
+            occurred_at=utc_now(),
+            payload={"sensitive": "must-not-appear-in-dashboard"},
+        )
+        tenant_two_event = TelemetryEvent(
+            organization_id=values["org_two_id"],
+            agent_id=values["agent_two_id"],
+            event_id=uuid4(),
+            schema_version=1,
+            event_type="malware.alert",
+            occurred_at=utc_now(),
+            payload={"tenant": "two"},
+        )
+        tenant_one_audit = AuditRecord(
+            organization_id=values["org_one_id"],
+            actor_type="operator",
+            actor_id=values["admin_id"],
+            action="dashboard.test.activity",
+            target_id=values["agent_one_id"],
+            details={"internal": "not part of overview"},
+        )
+        tenant_two_audit = AuditRecord(
+            organization_id=values["org_two_id"],
+            actor_type="system",
+            actor_id=uuid4(),
+            action="tenant.two.activity",
+            target_id=values["agent_two_id"],
+            details={},
+        )
+        session.add_all(
+            [tenant_one_event, tenant_two_event, tenant_one_audit, tenant_two_audit]
+        )
+        session.get(Agent, values["agent_one_extra_id"]).revoked_at = utc_now()
+        session.commit()
+
+    response = client.get(
+        "/v1/dashboard/overview",
+        headers=operator_headers(values["security_token"], values["org_one_id"]),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total_agents"] == 2
+    assert body["active_agents"] == 1
+    assert body["revoked_agents"] == 1
+    assert body["total_events"] == 1
+    assert body["events_last_24_hours"] == 1
+    assert body["total_audit_records"] == 1
+    assert len(body["recent_events"]) == 1
+    assert body["recent_events"][0]["event_type"] == "network.flow.observed"
+    assert len(body["recent_audit_activity"]) == 1
+    assert body["recent_audit_activity"][0]["action"] == "dashboard.test.activity"
+    assert "sensitive" not in response.text
+    assert "tenant.two" not in response.text
+    assert "details" not in body["recent_audit_activity"][0]
+
+
+def test_auditor_cannot_access_dashboard_overview(operator_environment):
+    client, _factory, values = operator_environment
+
+    response = client.get(
+        "/v1/dashboard/overview",
+        headers=operator_headers(values["auditor_token"], values["org_one_id"]),
+    )
+
+    assert response.status_code == 403
+
+
+def test_dashboard_overview_requires_operator_authentication(operator_environment):
+    client, _factory, values = operator_environment
+
+    response = client.get(
+        "/v1/dashboard/overview",
+        headers={"X-AEGIS-Organization": str(values["org_one_id"])},
+    )
+
+    assert response.status_code == 401
