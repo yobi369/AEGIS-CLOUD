@@ -26,6 +26,8 @@ from aegis_cloud.schemas import (
     DashboardOverview,
     IncidentPage,
     IncidentRead,
+    IncidentTimelineEntry,
+    IncidentTimelinePage,
     SecurityAlertPage,
     SecurityAlertRead,
     TelemetryEventAccepted,
@@ -45,6 +47,7 @@ from aegis_cloud.services import (
     AlertAssigneeNotFound,
     AlertNotFound,
     AlertStateConflict,
+    IncidentNotFound,
     acknowledge_security_alert,
     add_alert_investigation_note,
     assign_security_alert,
@@ -559,3 +562,36 @@ def get_incident_detail(
     if incident is None:
         raise HTTPException(status_code=404, detail="Incident not found")
     return _incident_read(session, operator, incident)
+
+
+
+@router.get(
+    "/incidents/{incident_id}/timeline",
+    response_model=IncidentTimelinePage,
+    tags=["operator"],
+)
+def get_incident_timeline(
+    incident_id: UUID,
+    limit: int = Query(100, ge=1, le=100),  # noqa: B008
+    offset: int = Query(0, ge=0),  # noqa: B008
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_READ)  # noqa: B008
+    ),
+) -> IncidentTimelinePage:
+    """Read metadata-only evidence and audit activity in chronological order."""
+    try:
+        entries, total = list_incident_timeline(
+            session, operator, incident_id, limit=limit, offset=offset
+        )
+    except IncidentNotFound as exc:
+        raise HTTPException(status_code=404, detail="Incident not found") from exc
+    return IncidentTimelinePage(
+        items=[
+            IncidentTimelineEntry(**entry)
+            for entry in entries
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
