@@ -1,5 +1,6 @@
 """Tests for provider-neutral sandbox runtime contracts."""
 
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -7,10 +8,17 @@ from pydantic import ValidationError
 
 from aegis_cloud.sandbox_runtime import (
     SandboxCapabilityError,
+    SandboxContractViolation,
+    SandboxJobHandle,
+    SandboxJobObservation,
+    SandboxJobResult,
+    SandboxJobStatus,
     SandboxIsolationClass,
     SandboxJobSpec,
     SandboxRuntimeCapabilities,
     require_high_assurance_capabilities,
+    validate_job_observation,
+    validate_job_result,
 )
 
 
@@ -112,18 +120,6 @@ def test_contract_models_are_immutable():
     with pytest.raises(ValidationError):
         spec.network_egress = "allow"
 
-
-from datetime import datetime, timedelta, timezone
-
-from aegis_cloud.sandbox_runtime import (
-    SandboxContractViolation,
-    SandboxJobHandle,
-    SandboxJobObservation,
-    SandboxJobResult,
-    SandboxJobStatus,
-    validate_job_observation,
-    validate_job_result,
-)
 
 
 def _handle():
