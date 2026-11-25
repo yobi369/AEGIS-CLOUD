@@ -60,3 +60,59 @@ class AgentRevoked(BaseModel):
 
     revoked: Literal[True] = True
     agent_id: UUID
+
+
+
+class AgentSummary(BaseModel):
+    """Tenant-visible agent inventory without credential material."""
+
+    agent_id: UUID
+    name: str
+    created_at: datetime
+    revoked_at: datetime | None
+    credential_status: Literal["active", "revoked"]
+
+
+class AgentPage(BaseModel):
+    items: list[AgentSummary]
+    total: int
+    limit: int
+    offset: int
+
+
+class AuditRecordRead(BaseModel):
+    """Operator-visible audit metadata for one tenant."""
+
+    audit_id: UUID
+    actor_type: str
+    actor_id: UUID
+    action: str
+    target_id: UUID
+    details: dict[str, Any]
+    created_at: datetime
+
+
+class AuditRecordPage(BaseModel):
+    items: list[AuditRecordRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class TelemetryEventRead(BaseModel):
+    """Tenant-visible event record; payload access is permission-gated."""
+
+    event_id: UUID
+    agent_id: UUID
+    schema_version: int
+    event_type: str
+    occurred_at: datetime
+    received_at: datetime
+    payload: dict[str, Any]
+
+
+class TelemetryEventPage(BaseModel):
+    items: list[TelemetryEventRead]
+    total: int
+    limit: int
+    offset: int
