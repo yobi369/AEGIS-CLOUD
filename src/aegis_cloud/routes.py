@@ -10,6 +10,12 @@ from aegis_cloud.authorization import Permission
 from aegis_cloud.db import get_db
 from aegis_cloud.models import AuditRecord, TelemetryEvent
 from aegis_cloud.schemas import (
+    AlertActivityPage,
+    AlertActivityRead,
+    AlertAcknowledgeRequest,
+    AlertAssignRequest,
+    AlertNoteRequest,
+    AlertResolveRequest,
     AgentPage,
     AgentRevoked,
     AgentSummary,
@@ -34,12 +40,20 @@ from aegis_cloud.security import (
 from aegis_cloud.services import (
     AgentAlreadyRevoked,
     AgentNotFound,
+    AlertAssigneeNotFound,
+    AlertNotFound,
+    AlertStateConflict,
+    acknowledge_security_alert,
+    add_alert_investigation_note,
+    assign_security_alert,
     get_dashboard_overview,
     list_agents,
+    list_alert_activity,
     list_audit_records,
     list_security_alerts,
     list_telemetry_events,
     persist_detection_alerts,
+    resolve_security_alert,
     revoke_agent,
 )
 
@@ -293,6 +307,9 @@ def get_security_alerts(
                 last_seen=alert.last_seen,
                 evidence_event_ids=alert.evidence_event_ids,
                 evidence_count=alert.evidence_count,
+                assigned_operator_id=alert.assigned_operator_id,
+                resolved_at=alert.resolved_at,
+                resolution_summary=alert.resolution_summary,
                 created_at=alert.created_at,
                 updated_at=alert.updated_at,
             )
@@ -301,4 +318,174 @@ def get_security_alerts(
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+
+def _alert_read(alert) -> SecurityAlertRead:
+    return SecurityAlertRead(
+        alert_id=alert.id,
+        fingerprint=alert.fingerprint,
+        rule_id=alert.rule_id,
+        rule_name=alert.rule_name,
+        severity=alert.severity,
+        confidence=alert.confidence,
+        summary=alert.summary,
+        status=alert.status,
+        first_seen=alert.first_seen,
+        last_seen=alert.last_seen,
+        evidence_event_ids=alert.evidence_event_ids,
+        evidence_count=alert.evidence_count,
+        assigned_operator_id=alert.assigned_operator_id,
+        resolved_at=alert.resolved_at,
+        resolution_summary=alert.resolution_summary,
+        created_at=alert.created_at,
+        updated_at=alert.updated_at,
+    )
+
+
+@router.post(
+    "/alerts/{alert_id}/acknowledge",
+    response_model=SecurityAlertRead,
+    tags=["operator"],
+)
+def acknowledge_alert_endpoint(
+    alert_id: UUID,
+    request: AlertAcknowledgeRequest,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.ALERT_MANAGE)  # noqa: B008
+    ),
+) -> SecurityAlertRead:
+    """Acknowledge an open alert and append the analyst action to the audit trail."""
+    try:
+        alert = acknowledge_security_alert(
+            session, operator, alert_id, note=request.note
+        )
+    except AlertNotFound as exc:
+        raise HTTPException(status_code=404, detail="Alert not found") from exc
+    except AlertStateConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _alert_read(alert)
+
+
+@router.post(
+    "/alerts/{alert_id}/assign",
+    response_model=SecurityAlertRead,
+    tags=["operator"],
+)
+def assign_alert_endpoint(
+    alert_id: UUID,
+    request: AlertAssignRequest,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.ALERT_MANAGE)  # noqa: B008
+    ),
+) -> SecurityAlertRead:
+    """Assign an alert to an active operator belonging to this organization."""
+    try:
+        alert = assign_security_alert(
+            session, operator, alert_id, request.operator_id
+        )
+    except AlertNotFound as exc:
+        raise HTTPException(status_code=404, detail="Alert not found") from exc
+    except AlertAssigneeNotFound as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except AlertStateConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _alert_read(alert)
+
+
+@router.post(
+    "/alerts/{alert_id}/resolve",
+    response_model=SecurityAlertRead,
+    tags=["operator"],
+)
+def resolve_alert_endpoint(
+    alert_id: UUID,
+    request: AlertResolveRequest,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.ALERT_MANAGE)  # noqa: B008
+    ),
+) -> SecurityAlertRead:
+    """Resolve an acknowledged alert with a documented investigation outcome."""
+    try:
+        alert = resolve_security_alert(
+            session, operator, alert_id, request.resolution_summary
+        )
+    except AlertNotFound as exc:
+        raise HTTPException(status_code=404, detail="Alert not found") from exc
+    except AlertStateConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _alert_read(alert)
+
+
+@router.post(
+    "/alerts/{alert_id}/notes",
+    response_model=AlertActivityRead,
+    status_code=status.HTTP_201_CREATED,
+    tags=["operator"],
+)
+def add_alert_note_endpoint(
+    alert_id: UUID,
+    request: AlertNoteRequest,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.ALERT_MANAGE)  # noqa: B008
+    ),
+) -> AlertActivityRead:
+    """Append an investigation note; existing notes are never overwritten."""
+    try:
+        record = add_alert_investigation_note(
+            session, operator, alert_id, request.note
+        )
+    except AlertNotFound as exc:
+        raise HTTPException(status_code=404, detail="Alert not found") from exc
+    except AlertStateConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return AlertActivityRead(
+        activity_id=record.id,
+        actor_type=record.actor_type,
+        actor_id=record.actor_id,
+        action=record.action,
+        details=record.details,
+        created_at=record.created_at,
+    )
+
+
+@router.get(
+    "/alerts/{alert_id}/activity",
+    response_model=AlertActivityPage,
+    tags=["operator"],
+)
+def get_alert_activity_endpoint(
+    alert_id: UUID,
+    limit: int = Query(50, ge=1, le=100),  # noqa: B008
+    offset: int = Query(0, ge=0),  # noqa: B008
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.ALERT_READ)  # noqa: B008
+    ),
+) -> AlertActivityPage:
+    """Read the alert's append-only investigation history in chronological order."""
+    try:
+        records, total = list_alert_activity(
+            session, operator, alert_id, limit=limit, offset=offset
+        )
+    except AlertNotFound as exc:
+        raise HTTPException(status_code=404, detail="Alert not found") from exc
+    return AlertActivityPage(
+        items=[
+            AlertActivityRead(
+                activity_id=record.id,
+                actor_type=record.actor_type,
+                actor_id=record.actor_id,
+                action=record.action,
+                details=record.details,
+                created_at=record.created_at,
+            )
+            for record in records
+        ],
+        total=total,
     )
