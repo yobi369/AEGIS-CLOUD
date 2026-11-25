@@ -630,8 +630,8 @@ def correlate_tenant_incident(
         session.scalars(
             select(SecurityAlert).where(
                 SecurityAlert.organization_id == organization_id,
-                SecurityAlert.first_seen >= bucket_start,
-                SecurityAlert.first_seen < bucket_end,
+                SecurityAlert.last_seen >= window_end - INCIDENT_CORRELATION_WINDOW,
+                SecurityAlert.first_seen <= window_end,
             )
         )
     )
