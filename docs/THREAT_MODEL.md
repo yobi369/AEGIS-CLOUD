@@ -43,7 +43,7 @@ Cloud providers and identity providers are dependencies, not substitutes for app
 | Cross-tenant intelligence leakage | Shared indicator includes customer identifiers | Explicit opt-in sharing, minimization, review, aggregation thresholds where applicable |
 | Supply-chain compromise | Malicious dependency or build artifact | Lockfiles, dependency scanning, provenance, signed releases, minimal build permissions |
 | Audit tampering | Privileged user edits or deletes security records | Append-oriented audit design, restricted write path, external immutable export where required |
-| Unsafe remediation | AI-generated patch disables a production service | Human approval, allowlisted action types, isolated testing, staged rollout, rollback, post-action verification |
+| Unsafe remediation | AI-generated patch disables a production service | Human approval, allowlisted action types, isolated testing, staged rollout, rollback, post-action verification |\n| Stale or revoked approval | An approved proposal is evaluated after expiry or after the approver loses membership | Recheck approval, expiry, approver status, tenant membership, target state, and current role permissions at the dry-run boundary |
 | Denial of service | Oversized event floods ingestion | Request limits, quotas, backpressure, bounded queues, abuse monitoring |
 | Secret exposure | Tokens appear in logs or exception traces | Secret redaction, managed secret storage, short-lived credentials, log review |
 
@@ -65,7 +65,7 @@ Cloud providers and identity providers are dependencies, not substitutes for app
 - Invalid and oversized event envelopes are rejected safely.
 - Untrusted event text cannot alter agent policy or invoke tools.
 - URL-fetching components reject loopback, private, link-local, reserved, and metadata destinations, including redirect and DNS-rebinding cases.
-- Remediation cannot execute without the required approval and policy decision.
+- An unapproved, self-approved, expired, cross-tenant, stale, or unauthorized response proposal is ineligible at the dry-run gate.\n- A dry-run audit write failure returns an error and never produces an eligible result.\n- Dry-run evaluation never changes agent state or invokes an executor.
 - Failed audit persistence prevents protected state changes.
 - Secrets are absent from application logs and error responses.
 
