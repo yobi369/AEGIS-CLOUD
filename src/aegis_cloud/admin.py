@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from aegis_cloud.config import get_settings
 from aegis_cloud.db import build_engine
-from aegis_cloud.models import Agent, Organization
+from sqlalchemy import select
+
+from aegis_cloud.models import Agent, Operator, Organization, OrganizationMembership
 from aegis_cloud.security import hash_token, issue_agent_token
 
 
@@ -20,6 +22,16 @@ def create_parser() -> argparse.ArgumentParser:
 
     create_org = commands.add_parser("create-org", help="Create an organization")
     create_org.add_argument("--name", required=True)
+
+    create_operator = commands.add_parser(
+        "create-operator", help="Create an operator and organization membership locally"
+    )
+    create_operator.add_argument("--organization-id", required=True, type=UUID)
+    create_operator.add_argument("--email", required=True)
+    create_operator.add_argument("--display-name", required=True)
+    create_operator.add_argument(
+        "--role", required=True, choices=("owner", "admin", "security_operator", "auditor")
+    )
 
     create_agent = commands.add_parser("issue-agent", help="Issue a one-time agent token")
     create_agent.add_argument("--organization-id", required=True, type=UUID)
@@ -44,6 +56,10 @@ def main() -> None:
         with factory() as session:
             if args.command == "create-org":
                 create_organization(session, args.name)
+            elif args.command == "create-operator":
+                create_operator_credential(
+                    session, args.organization_id, args.email, args.display_name, args.role
+                )
             elif args.command == "issue-agent":
                 issue_agent_credential(session, args.organization_id, args.name)
             elif args.command == "revoke-agent":
@@ -64,6 +80,66 @@ def create_organization(session: Session, name: str) -> Organization:
     session.commit()
     print(str(organization.id))
     return organization
+
+
+
+def create_operator_credential(
+    session: Session,
+    organization_id: UUID,
+    email: str,
+    display_name: str,
+    role: str,
+) -> None:
+    """Provision an operator locally; reveal its high-entropy token exactly once."""
+    normalized_email = email.strip().lower()
+    normalized_name = display_name.strip()
+    allowed_roles = {"owner", "admin", "security_operator", "auditor"}
+    if (
+        not normalized_email
+        or len(normalized_email) > 254
+        or "@" not in normalized_email
+        or normalized_email.startswith("@")
+        or normalized_email.endswith("@")
+    ):
+        raise SystemExit("A valid email address of at most 254 characters is required.")
+    if not normalized_name or len(normalized_name) > 160:
+        raise SystemExit("Display name must contain 1 to 160 characters.")
+    if role not in allowed_roles:
+        raise SystemExit("Unsupported operator role.")
+
+    organization = session.get(Organization, organization_id)
+    if organization is None or not organization.is_active:
+        raise SystemExit("Organization not found or inactive.")
+    if session.scalar(select(Operator).where(Operator.email == normalized_email)):
+        raise SystemExit("An operator with this email already exists.")
+
+    token = secrets.token_urlsafe(32)
+    operator = Operator(
+        email=normalized_email,
+        display_name=normalized_name,
+        token_hash=hash_token(token),
+    )
+    session.add(operator)
+    session.flush()
+    session.add(
+        OrganizationMembership(
+            organization_id=organization_id,
+            operator_id=operator.id,
+            role=role,
+        )
+    )
+    session.commit()
+    print(
+        json.dumps(
+            {
+                "operator_id": str(operator.id),
+                "organization_id": str(organization_id),
+                "email": normalized_email,
+                "role": role,
+                "token": token,
+            }
+        )
+    )
 
 
 def issue_agent_credential(session: Session, organization_id: UUID, name: str) -> None:
