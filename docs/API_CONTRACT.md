@@ -86,6 +86,20 @@ Requires `alert.read`. Returns persisted detection leads for the authenticated o
 
 The `AUTH-001` rule is evaluated during event ingestion. A qualifying alert and its system-attributed audit record are committed atomically with the event. Repeated detections for the same tenant/rule/source-IP fingerprint update the existing alert evidence rather than creating a new row. This is an investigation lead, not a confirmed incident.
 
+### Alert investigation and lifecycle
+
+These routes require `alert.manage`, granted to owners, admins, and security operators. Every successful mutation appends an operator-attributed record to the append-only audit history.
+
+- `POST /v1/alerts/{alert_id}/acknowledge` — transitions an open alert to acknowledged; accepts an optional note.
+- `POST /v1/alerts/{alert_id}/assign` — assigns an open or acknowledged alert to an active operator who has an active membership in the same organization.
+- `POST /v1/alerts/{alert_id}/notes` — appends an investigation note to an unresolved alert.
+- `POST /v1/alerts/{alert_id}/resolve` — resolves an acknowledged alert and requires a 10–2,000 character resolution summary.
+- `GET /v1/alerts/{alert_id}/activity` — returns the alert's audit-backed investigation timeline in chronological order; requires `alert.read`.
+
+Alert IDs are always looked up together with the authenticated organization ID. Cross-tenant alerts are indistinguishable from missing alerts (404). Invalid lifecycle transitions return 409. Assignees outside the active tenant membership return 422. Audit history is append-only; notes are never updated in place.
+
+Lifecycle transitions are deliberately constrained: open → acknowledged → resolved. Resolved alerts cannot be reassigned or receive additional notes. A new detection may reopen a resolved alert if subsequent qualifying evidence is observed; this reopening is recorded in the alert's audit trail.
+
 ## Operator audit history
 
 ### `GET /v1/audit?limit=50&offset=0`
