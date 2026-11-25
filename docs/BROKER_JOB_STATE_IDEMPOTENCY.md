@@ -20,9 +20,11 @@ typed sandbox job specification, and idempotency key.
 
 Allowed transitions are explicit in `aegis_cloud.broker_job_state`. Terminal states
 (`succeeded`, `failed`, `timed_out`, `terminated`) are immutable. An
-`indeterminate` state represents uncertainty after a crash or lost response; it
-cannot return to accepted/queued/starting. It may only move forward when independent
-runtime evidence reconciles it to running, terminating, or a terminal outcome.
+`indeterminate` state represents uncertainty after a crash or lost response. In
+the current implementation it is frozen: the generic transition API cannot move it
+to any other state. This intentionally blocks restart, success, or destruction claims
+until a dedicated reconciliation operation exists and persists independently verified
+runtime evidence and its provenance.
 
 Each successful transition increments a revision. Production stores must implement
 atomic compare-and-set on tenant, job ID, and expected revision. Stale writers must
@@ -34,13 +36,18 @@ The in-memory fixture uses a process-local lock to exercise concurrency semantic
 This is not cross-process coordination and does not survive restart. A production
 adapter must provide transactional uniqueness, row-level locking or equivalent
 serializable compare-and-set behavior, durable state, and crash-recovery reconciliation.
-It must never infer success or destruction from a timeout or missing response.
+Until evidence-backed reconciliation is implemented, an indeterminate job remains
+frozen and the affected host remains quarantined from new high-assurance work. It must
+never infer success or destruction from a timeout or missing response.
 
 ## Explicit limitations
 
-- No persistent database adapter or migration exists in this milestone.
+- The SQLAlchemy/PostgreSQL adapter and migration are implemented separately; PostgreSQL
+  concurrency and rollback integration tests are included in CI, with execution results
+  determined by the workflow run.
 - No broker daemon, IPC, cryptographic key custody, signature implementation, or
   durable replay store is implemented.
+- No evidence-backed reconciliation API or durable reconciliation-evidence ledger exists.
 - No privileged helper, Firecracker process, VM, namespace, cgroup, or network policy
   is created or modified.
 - The in-memory store is a test fixture, not a security boundary or production store.
