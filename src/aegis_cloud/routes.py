@@ -616,8 +616,8 @@ def acknowledge_incident_endpoint(
     incident_id: UUID,
     request: IncidentAcknowledgeRequest,
     session: Session = Depends(get_db),  # noqa: B008
-    operator: AuthenticatedOperator = Depends(
-        require_operator_permission(Permission.INCIDENT_MANAGE)
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_MANAGE)  # noqa: B008
     ),
 ) -> IncidentRead:
     try:
@@ -634,8 +634,8 @@ def assign_incident_endpoint(
     incident_id: UUID,
     request: IncidentAssignRequest,
     session: Session = Depends(get_db),  # noqa: B008
-    operator: AuthenticatedOperator = Depends(
-        require_operator_permission(Permission.INCIDENT_MANAGE)
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_MANAGE)  # noqa: B008
     ),
 ) -> IncidentRead:
     try:
@@ -654,8 +654,8 @@ def resolve_incident_endpoint(
     incident_id: UUID,
     request: IncidentResolveRequest,
     session: Session = Depends(get_db),  # noqa: B008
-    operator: AuthenticatedOperator = Depends(
-        require_operator_permission(Permission.INCIDENT_MANAGE)
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_MANAGE)  # noqa: B008
     ),
 ) -> IncidentRead:
     try:
@@ -674,8 +674,8 @@ def add_incident_note_endpoint(
     incident_id: UUID,
     request: IncidentNoteRequest,
     session: Session = Depends(get_db),  # noqa: B008
-    operator: AuthenticatedOperator = Depends(
-        require_operator_permission(Permission.INCIDENT_MANAGE)
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_MANAGE)  # noqa: B008
     ),
 ) -> dict:
     try:
