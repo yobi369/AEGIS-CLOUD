@@ -1,5 +1,6 @@
 """Database engine and request-scoped session management."""
 from collections.abc import Generator
+
 from fastapi import Request
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
@@ -17,6 +18,10 @@ def build_engine(database_url: str) -> Engine:
 
 def get_db(request: Request) -> Generator[Session, None, None]:
     """Yield a request-scoped session from the application engine."""
-    factory = sessionmaker(bind=request.app.state.engine, autoflush=False, expire_on_commit=False)
+    factory = sessionmaker(
+        bind=request.app.state.engine,
+        autoflush=False,
+        expire_on_commit=False,
+    )
     with factory() as session:
         yield session
