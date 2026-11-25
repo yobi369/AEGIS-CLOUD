@@ -18,12 +18,12 @@ from aegis_cloud.schemas import (
     DashboardAuditSummary,
     DashboardEventSummary,
     DashboardOverview,
+    SecurityAlertPage,
+    SecurityAlertRead,
     TelemetryEventAccepted,
     TelemetryEventCreate,
     TelemetryEventPage,
     TelemetryEventRead,
-    SecurityAlertPage,
-    SecurityAlertRead,
 )
 from aegis_cloud.security import (
     AuthenticatedAgent,
@@ -37,8 +37,8 @@ from aegis_cloud.services import (
     get_dashboard_overview,
     list_agents,
     list_audit_records,
-    list_telemetry_events,
     list_security_alerts,
+    list_telemetry_events,
     persist_detection_alerts,
     revoke_agent,
 )
@@ -266,7 +266,9 @@ def get_operator_dashboard_overview(
 def get_security_alerts(
     limit: int = Query(50, ge=1, le=100),  # noqa: B008
     offset: int = Query(0, ge=0),  # noqa: B008
-    alert_status: str | None = Query(None, alias="status", pattern="^(open|acknowledged|resolved)$"),  # noqa: B008
+    alert_status: str | None = Query(
+        None, alias="status", pattern="^(open|acknowledged|resolved)$"
+    ),  # noqa: B008
     session: Session = Depends(get_db),  # noqa: B008
     operator: AuthenticatedOperator = Depends(  # noqa: B008
         require_operator_permission(Permission.ALERT_READ)  # noqa: B008
