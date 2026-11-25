@@ -11,12 +11,22 @@ import hashlib
 import ipaddress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 from uuid import UUID
 
 FAILED_LOGIN_EVENT = "auth.login.failed"
 BRUTE_FORCE_RULE_ID = "AUTH-001"
 BRUTE_FORCE_THRESHOLD = 5
 BRUTE_FORCE_WINDOW = timedelta(minutes=10)
+
+
+class TelemetryLike(Protocol):
+    organization_id: UUID
+    event_id: UUID
+    agent_id: UUID
+    event_type: str
+    occurred_at: datetime
+    payload: dict
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,14 +64,12 @@ def _utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
-def normalize_event(event: object) -> SecurityObservation | None:
+def normalize_event(event: TelemetryLike) -> SecurityObservation | None:
     """Extract only the fields needed by v0.1 rules; ignore malformed indicators."""
-    event_type = getattr(event, "event_type", None)
-    if event_type != FAILED_LOGIN_EVENT:
+    if event.event_type != FAILED_LOGIN_EVENT:
         return None
 
-    payload = getattr(event, "payload", None)
-    raw_ip = payload.get("source_ip") if isinstance(payload, dict) else None
+    raw_ip = event.payload.get("source_ip")
     source_ip = None
     if isinstance(raw_ip, str):
         try:
@@ -70,18 +78,18 @@ def normalize_event(event: object) -> SecurityObservation | None:
             source_ip = None
 
     return SecurityObservation(
-        organization_id=getattr(event, "organization_id"),
-        event_id=getattr(event, "event_id"),
-        agent_id=getattr(event, "agent_id"),
-        event_type=event_type,
-        occurred_at=_utc(getattr(event, "occurred_at")),
+        organization_id=event.organization_id,
+        event_id=event.event_id,
+        agent_id=event.agent_id,
+        event_type=event.event_type,
+        occurred_at=_utc(event.occurred_at),
         source_ip=source_ip,
     )
 
 
 def detect_suspicious_activity(
     organization_id: UUID,
-    events: list[object],
+    events: list[TelemetryLike],
 ) -> list[DetectionAlert]:
     """Detect repeated failed logins from one IP within a tenant-local time window.
 
@@ -102,7 +110,9 @@ def detect_suspicious_activity(
 
     alerts: list[DetectionAlert] = []
     for source_ip, observations in groups.items():
-        ordered = sorted(observations, key=lambda item: (item.occurred_at, str(item.event_id)))
+        ordered = sorted(
+            observations, key=lambda item: (item.occurred_at, str(item.event_id))
+        )
         left = 0
         emitted: set[tuple[UUID, ...]] = set()
         for right, current in enumerate(ordered):
