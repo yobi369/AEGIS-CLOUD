@@ -95,6 +95,6 @@ Do not use real customer telemetry during this foundation stage.
 ## Operational caveats
 
 - The current agent issuance command is a local operator utility, not a remotely exposed enrollment API.
-- Credential revocation is currently a database-level operation; a managed administrative command is still to be built.
+- Agent credential lifecycle operations and operator token rotation/revocation are available only through trusted local CLI commands; there is no public operator token-management endpoint.
 - Audit records are transactionally coupled to event acceptance but are not tamper-proof.
 - Production PostgreSQL, TLS termination, secrets management, backups, monitoring, quotas, and retention must be configured and independently tested before any real deployment.
