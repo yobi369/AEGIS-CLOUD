@@ -38,9 +38,12 @@
 
 ## Not implemented or not yet verified
 
-- [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.\n- [ ] A production response executor, sandbox validation, rollback, and independent post-action verification; the current dry-run gate never executes actions.
+- [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.
+- [ ] A production response executor, sandbox validation, rollback, and independent post-action verification; the current dry-run gate never executes actions.
 - [ ] Alert retention controls, concurrent duplicate-detection hardening, and a dedicated alert evidence-retention policy.
-- [x] Tenant-scoped, allowlisted response proposals with distinct human approval, bounded expiry, and atomic audit records; approval does not execute the action.\n- [x] Audited dry-run response safety gate rechecking approval, expiry, tenant scope, incident state, target-agent state, current operator membership, and role/action permissions.\n- [ ] Broader multi-signal correlation rules and calibrated severity/confidence.
+- [x] Tenant-scoped, allowlisted response proposals with distinct human approval, bounded expiry, and atomic audit records; approval does not execute the action.
+- [x] Audited dry-run response safety gate rechecking approval, expiry, tenant scope, incident state, target-agent state, current operator membership, and role/action permissions.
+- [ ] Broader multi-signal correlation rules and calibrated severity/confidence.
 - [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
 - [ ] Rate limits, quotas, transport-level request-body limits, and retention/deletion policies.
 - [ ] Tamper-evident hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export.
