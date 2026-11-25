@@ -69,7 +69,7 @@ class SqlBrokerJobStore:
             if row.request_fingerprint != fingerprint:
                 raise BrokerIdempotencyConflict(
                     "idempotency key is already bound to a different request"
-                )
+                ) from None
         record = self._record(row)
         return BrokerJobReservation(
             **record.model_dump(),
