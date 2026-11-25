@@ -1,6 +1,7 @@
 """Tenant-scoped operator services with atomic audit attribution."""
 
 from datetime import UTC, datetime, timedelta
+import hashlib
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -11,6 +12,8 @@ from aegis_cloud.detection import detect_suspicious_activity
 from aegis_cloud.models import (
     Agent,
     AuditRecord,
+    Incident,
+    IncidentAlertLink,
     Operator,
     OrganizationMembership,
     SecurityAlert,
@@ -595,3 +598,201 @@ def list_alert_activity(
         )
     )
     return records, total
+
+
+
+INCIDENT_CORRELATION_WINDOW = timedelta(minutes=30)
+_SEVERITY_ORDER = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+
+
+def correlate_tenant_incident(
+    session: Session,
+    organization_id: UUID,
+    *,
+    window_end: datetime,
+    actor_id: UUID,
+) -> Incident | None:
+    """Create/update a cautious incident candidate from multi-alert, multi-agent evidence.
+
+    Correlation is tenant-local and time-bucketed. It deliberately labels the
+    result low-confidence: temporal proximity and agent diversity are not proof
+    of a shared actor, campaign, or causal relationship.
+    """
+    if window_end.tzinfo is None or window_end.utcoffset() is None:
+        raise ValueError("window_end must be timezone-aware")
+
+    bucket_seconds = int(INCIDENT_CORRELATION_WINDOW.total_seconds())
+    bucket_epoch = int(window_end.timestamp()) // bucket_seconds * bucket_seconds
+    bucket_start = datetime.fromtimestamp(bucket_epoch, UTC)
+    bucket_end = bucket_start + INCIDENT_CORRELATION_WINDOW
+
+    alerts = list(
+        session.scalars(
+            select(SecurityAlert).where(
+                SecurityAlert.organization_id == organization_id,
+                SecurityAlert.first_seen >= bucket_start,
+                SecurityAlert.first_seen < bucket_end,
+            )
+        )
+    )
+    if len(alerts) < 2:
+        return None
+
+    evidence_ids = {
+        UUID(event_id)
+        for alert in alerts
+        for event_id in alert.evidence_event_ids
+    }
+    if not evidence_ids:
+        return None
+    evidence_events = list(
+        session.scalars(
+            select(TelemetryEvent).where(
+                TelemetryEvent.organization_id == organization_id,
+                TelemetryEvent.event_id.in_(evidence_ids),
+            )
+        )
+    )
+    agent_ids = {event.agent_id for event in evidence_events}
+    if len(agent_ids) < 2:
+        return None
+
+    alert_ids = sorted((alert.id for alert in alerts), key=str)
+    material = (
+        f"{organization_id}:cross-agent-alert-cluster:{bucket_start.isoformat()}"
+    )
+    fingerprint = hashlib.sha256(material.encode("utf-8")).hexdigest()
+    incident = session.scalar(
+        select(Incident).where(
+            Incident.organization_id == organization_id,
+            Incident.fingerprint == fingerprint,
+        )
+    )
+    now = datetime.now(UTC)
+    severity = max(
+        (alert.severity for alert in alerts),
+        key=lambda value: _SEVERITY_ORDER.get(value, 0),
+    )
+    first_seen = min(alert.first_seen for alert in alerts)
+    last_seen = max(alert.last_seen for alert in alerts)
+    if incident is None:
+        incident = Incident(
+            organization_id=organization_id,
+            fingerprint=fingerprint,
+            title="Cross-agent security activity cluster",
+            summary=(
+                f"{len(alerts)} detection alerts across {len(agent_ids)} agents "
+                "occurred in the same 30-minute UTC window. Temporal and agent "
+                "overlap justify investigation but do not establish common causation."
+            ),
+            severity=severity,
+            confidence="low",
+            status="open",
+            correlation_window_start=bucket_start,
+            correlation_window_end=bucket_end,
+            first_seen=first_seen,
+            last_seen=last_seen,
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(incident)
+        session.flush()
+        session.add(
+            AuditRecord(
+                organization_id=organization_id,
+                actor_type="system",
+                actor_id=actor_id,
+                action="incident.correlated",
+                target_id=incident.id,
+                details={
+                    "alert_count": len(alert_ids),
+                    "agent_count": len(agent_ids),
+                    "confidence": "low",
+                    "correlation_window_minutes": 30,
+                },
+            )
+        )
+    else:
+        incident.severity = severity
+        incident.first_seen = min(incident.first_seen, first_seen)
+        incident.last_seen = max(incident.last_seen, last_seen)
+        incident.updated_at = now
+
+    existing_links = set(
+        session.scalars(
+            select(IncidentAlertLink.alert_id).where(
+                IncidentAlertLink.organization_id == organization_id,
+                IncidentAlertLink.incident_id == incident.id,
+            )
+        )
+    )
+    for alert_id in alert_ids:
+        if alert_id not in existing_links:
+            session.add(
+                IncidentAlertLink(
+                    organization_id=organization_id,
+                    incident_id=incident.id,
+                    alert_id=alert_id,
+                )
+            )
+    session.flush()
+    return incident
+
+
+def list_incidents(
+    session: Session,
+    operator: AuthenticatedOperator,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+    status: str | None = None,
+) -> tuple[list[Incident], int]:
+    """List tenant-owned incident candidates without exposing cross-tenant data."""
+    require_permission(operator.role, Permission.INCIDENT_READ)
+    _validate_page(limit, offset)
+    if status is not None and status not in {"open", "investigating", "resolved"}:
+        raise ValueError("status must be open, investigating, or resolved")
+    scope = Incident.organization_id == operator.organization_id
+    if status is not None:
+        scope = scope & (Incident.status == status)
+    total = (
+        session.scalar(select(func.count()).select_from(Incident).where(scope)) or 0
+    )
+    items = list(
+        session.scalars(
+            select(Incident)
+            .where(scope)
+            .order_by(Incident.last_seen.desc(), Incident.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+    return items, total
+
+
+def get_incident(
+    session: Session,
+    operator: AuthenticatedOperator,
+    incident_id: UUID,
+) -> tuple[Incident | None, list[UUID]]:
+    """Return one tenant-owned incident and its linked alert IDs."""
+    require_permission(operator.role, Permission.INCIDENT_READ)
+    incident = session.scalar(
+        select(Incident).where(
+            Incident.id == incident_id,
+            Incident.organization_id == operator.organization_id,
+        )
+    )
+    if incident is None:
+        return None, []
+    alert_ids = list(
+        session.scalars(
+            select(IncidentAlertLink.alert_id)
+            .where(
+                IncidentAlertLink.organization_id == operator.organization_id,
+                IncidentAlertLink.incident_id == incident.id,
+            )
+            .order_by(IncidentAlertLink.linked_at.asc(), IncidentAlertLink.alert_id.asc())
+        )
+    )
+    return incident, alert_ids
