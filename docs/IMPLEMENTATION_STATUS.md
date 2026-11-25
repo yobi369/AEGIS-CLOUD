@@ -3,25 +3,34 @@
 **Release line:** v0.1 foundation  
 **Status:** In progress — not production-ready
 
-## Completed in the secure service skeleton branch
+## Implemented on the secure service foundation branch
 
-- [x] Python package and FastAPI application factory.
-- [x] Typed environment configuration.
-- [x] Production configuration rejects SQLite.
-- [x] Minimal liveness and readiness endpoints.
+- [x] Python package, FastAPI application factory, and typed environment configuration.
+- [x] Liveness endpoint and database-connectivity readiness check.
 - [x] Baseline HTTP security headers.
-- [x] Pytest coverage for the initial application behavior.
+- [x] SQLAlchemy persistence models for organizations, agents, telemetry events, and audit records.
+- [x] Alembic migration for the initial tenant and event schema.
+- [x] High-entropy agent bearer credentials; only SHA-256 token hashes are persisted.
+- [x] Authentication checks credential validity, revocation, and organization activation.
+- [x] Tenant identity is derived from the authenticated agent, never accepted from event input.
+- [x] Version-1 event envelope with timezone validation, strict fields, and a bounded payload.
+- [x] Event acceptance and its audit record are committed in one database transaction.
+- [x] Per-agent event idempotency constraint and duplicate rejection.
+- [x] Automated tests for authentication, tenant attribution, tenant override rejection, duplicate events, and revoked credentials.
 - [x] GitHub Actions quality workflow for Python 3.11 and 3.12.
-- [x] Initial architecture decision record.
 
-## Not implemented yet
+## Not implemented or not yet verified
 
-- [ ] PostgreSQL persistence and migrations.
-- [ ] Organization, membership, and workload identity models.
-- [ ] Authentication, authorization, and credential revocation.
-- [ ] Tenant-scoped repositories and cross-tenant isolation tests.
-- [ ] Versioned telemetry ingestion and replay protection.
-- [ ] Durable audit records and fail-closed audit enforcement.
+- [ ] Organization/user administration and secure operator onboarding.
+- [ ] Production credential issuance/revocation API and key rotation workflow.
+- [ ] User identity federation, memberships, and role-based authorization.
+- [ ] PostgreSQL migration execution and integration tests against a live PostgreSQL service.
+- [ ] Database-enforced append-only audit protection, tamper evidence, and external audit export.
+- [ ] Rate limits, quotas, request-body transport limits, and retention/deletion policies.
+- [ ] Event read APIs and tenant-scoped repository authorization tests.
+- [ ] Edge-agent signing/mTLS, replay windows, and clock-skew policy.
 - [ ] PacketWhisperer adapter.
 
-The health/readiness endpoints currently validate application startup only. Readiness does not yet verify a database connection. No endpoint currently accepts tenant telemetry. Do not deploy this skeleton as a production security service.
+The credential issuance helper is an internal building block, not a public enrollment endpoint. Do not expose it directly or issue customer credentials until an authenticated administrative provisioning workflow exists. Audit records are transactionally written but are not yet tamper-proof or append-only at the database permission layer.
+
+The current test suite uses SQLite for fast isolated tests. PostgreSQL production behavior still requires dedicated integration testing. Do not deploy this foundation as a production security service.
