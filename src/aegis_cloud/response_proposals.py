@@ -165,13 +165,12 @@ def _audit(
     action: str,
     *,
     note: str | None = None,
-    system: bool = False,
 ) -> None:
     session.add(
         AuditRecord(
             organization_id=operator.organization_id,
-            actor_type="system" if system else "operator",
-            actor_id=proposal.requested_by if system else operator.operator_id,
+            actor_type="operator",
+            actor_id=operator.operator_id,
             action=action,
             target_id=proposal.incident_id,
             details={
@@ -306,7 +305,6 @@ def decide_proposal(
             operator,
             proposal,
             "response.proposal.expired",
-            system=True,
         )
         try:
             session.commit()
