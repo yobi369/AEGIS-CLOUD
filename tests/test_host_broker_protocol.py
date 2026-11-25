@@ -124,8 +124,20 @@ def test_invalid_signature_is_rejected_before_nonce_consumption():
         ({"action": "shell.execute"}, "action binding"),
         ({"target_ref": uuid4()}, "target binding"),
         ({"policy_version": "other-policy"}, "policy version"),
-        ({"issued_at": datetime(2026, 11, 25, 18, 0, tzinfo=UTC)}, "not yet valid"),
-        ({"expires_at": datetime(2026, 11, 25, 16, 0, tzinfo=UTC)}, "expired"),
+        (
+            {
+                "issued_at": datetime(2026, 11, 25, 18, 0, tzinfo=UTC),
+                "expires_at": datetime(2026, 11, 25, 18, 2, tzinfo=UTC),
+            },
+            "not yet valid",
+        ),
+        (
+            {
+                "issued_at": datetime(2026, 11, 25, 15, 58, tzinfo=UTC),
+                "expires_at": datetime(2026, 11, 25, 16, 0, tzinfo=UTC),
+            },
+            "expired",
+        ),
     ],
 )
 def test_claim_mismatch_or_invalid_time_is_rejected(override, message):
