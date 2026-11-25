@@ -1,13 +1,12 @@
 """PostgreSQL append-only hash-chained broker recovery evidence ledger."""
 import hashlib
 import json
-import re
 from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from aegis_cloud.broker_job_persistence_model import BrokerJob
