@@ -37,7 +37,7 @@
 - [x] PostgreSQL 16 migration verification and test execution in CI.
 
 
-- [x] Provider-neutral sandbox adapter protocol and typed lifecycle models; high-assurance capability admission rejects shared-kernel containers and missing declared controls; consumer-side validators reject handle substitution, inconsistent lifecycle timestamps/state transitions, unconfirmed termination, and invalid/oversized result envelopes; a reusable async provider-conformance harness is self-tested against a test-only in-memory fixture. No concrete provider, VM, container, or external job runtime is implemented.
+- [x] Provider-neutral sandbox adapter protocol and typed lifecycle models; high-assurance capability admission rejects shared-kernel containers and missing declared controls; consumer-side validators reject handle substitution, inconsistent lifecycle timestamps/state transitions, unconfirmed termination, and invalid/oversized result envelopes; a reusable async provider-conformance harness is self-tested against a test-only in-memory fixture. A read-only host preflight evaluator now validates supplied host capability observations and resource thresholds; it does not probe or mutate the host and does not constitute host attestation. No concrete provider, VM, container, or external job runtime is implemented.
 
 ## Not implemented or not yet verified
 
@@ -59,7 +59,7 @@ Response proposal and dry-run details: [Response execution safety](RESPONSE_EXEC
 
 In-memory simulation details: [Isolated response simulation](ISOLATED_RESPONSE_SIMULATION.md).
 
-Sandbox adapter contract: [Sandbox runtime adapter contract](SANDBOX_RUNTIME_CONTRACT.md).\n\nFirecracker provider design (architecture only; no runtime implementation): [Firecracker provider architecture](FIRECRACKER_PROVIDER_ARCHITECTURE.md).
+Sandbox adapter contract: [Sandbox runtime adapter contract](SANDBOX_RUNTIME_CONTRACT.md).\n\nFirecracker provider design (architecture only; no runtime implementation): [Firecracker provider architecture](FIRECRACKER_PROVIDER_ARCHITECTURE.md).\n\nRead-only host admission evaluator: `aegis_cloud.host_preflight`; this evaluates supplied observations only and does not perform host probes or privileged operations.
 
 ## Security and deployment boundary
 
