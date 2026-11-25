@@ -152,4 +152,5 @@ def test_indeterminate_job_cannot_be_restarted_or_marked_terminated_by_generic_s
                 tenant_id=reservation.tenant_id, job_id=reservation.job_id,
                 expected_revision=unknown.revision, new_state=next_state,
             )
-    assert store.get(tenant_id=reservation.tenant_id, job_id=reservation.job_id).state == BrokerJobState.INDETERMINATE
+    current = store.get(tenant_id=reservation.tenant_id, job_id=reservation.job_id)
+    assert current.state == BrokerJobState.INDETERMINATE
