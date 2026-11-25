@@ -67,7 +67,8 @@ Cloud providers and identity providers are dependencies, not substitutes for app
 - Untrusted event text cannot alter agent policy or invoke tools.
 - URL-fetching components reject loopback, private, link-local, reserved, and metadata destinations, including redirect and DNS-rebinding cases.
 - An unapproved, self-approved, expired, cross-tenant, stale, or unauthorized response proposal is ineligible at the dry-run gate.
-- A dry-run audit write failure returns an error and never produces an eligible result.\n- Dry-run evaluation never changes agent state or invokes an executor.
+- A dry-run audit write failure returns an error and never produces an eligible result.
+- Dry-run evaluation never changes agent state or invokes an executor.
 - Failed audit persistence prevents protected state changes.
 - Secrets are absent from application logs and error responses.
 
