@@ -8,7 +8,14 @@ from sqlalchemy.orm import Session
 
 from aegis_cloud.authorization import Permission, require_permission
 from aegis_cloud.detection import detect_suspicious_activity
-from aegis_cloud.models import Agent, AuditRecord, SecurityAlert, TelemetryEvent
+from aegis_cloud.models import (
+    Agent,
+    AuditRecord,
+    Operator,
+    OrganizationMembership,
+    SecurityAlert,
+    TelemetryEvent,
+)
 from aegis_cloud.security import AuthenticatedOperator
 
 
@@ -349,3 +356,227 @@ def list_security_alerts(
         )
     )
     return items, total
+
+
+
+class AlertNotFound(Exception):
+    """Raised when an alert is outside the authenticated tenant or absent."""
+
+
+class AlertStateConflict(Exception):
+    """Raised when an alert lifecycle transition is not permitted."""
+
+
+class AlertAssigneeNotFound(Exception):
+    """Raised when the requested assignee is not an active tenant member."""
+
+
+def _get_alert_for_update(
+    session: Session, operator: AuthenticatedOperator, alert_id: UUID
+) -> SecurityAlert:
+    alert = session.scalar(
+        select(SecurityAlert)
+        .where(
+            SecurityAlert.id == alert_id,
+            SecurityAlert.organization_id == operator.organization_id,
+        )
+        .with_for_update()
+    )
+    if alert is None:
+        raise AlertNotFound("Alert not found.")
+    return alert
+
+
+def _record_alert_activity(
+    session: Session,
+    operator: AuthenticatedOperator,
+    alert: SecurityAlert,
+    action: str,
+    details: dict,
+) -> None:
+    session.add(
+        AuditRecord(
+            organization_id=operator.organization_id,
+            actor_type="operator",
+            actor_id=operator.operator_id,
+            action=action,
+            target_id=alert.id,
+            details=details,
+        )
+    )
+
+
+def acknowledge_security_alert(
+    session: Session,
+    operator: AuthenticatedOperator,
+    alert_id: UUID,
+    *,
+    note: str | None = None,
+) -> SecurityAlert:
+    """Move an open alert to acknowledged and append immutable audit activity."""
+    require_permission(operator.role, Permission.ALERT_MANAGE)
+    alert = _get_alert_for_update(session, operator, alert_id)
+    if alert.status != "open":
+        raise AlertStateConflict("Only open alerts can be acknowledged.")
+    now = datetime.now(UTC)
+    alert.status = "acknowledged"
+    alert.updated_at = now
+    details = {"from_status": "open", "to_status": "acknowledged"}
+    if note:
+        details["note"] = note
+    _record_alert_activity(
+        session, operator, alert, "alert.acknowledged", details
+    )
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return alert
+
+
+def assign_security_alert(
+    session: Session,
+    operator: AuthenticatedOperator,
+    alert_id: UUID,
+    assignee_id: UUID,
+) -> SecurityAlert:
+    """Assign an alert only to an active operator membership in this tenant."""
+    require_permission(operator.role, Permission.ALERT_MANAGE)
+    alert = _get_alert_for_update(session, operator, alert_id)
+    if alert.status == "resolved":
+        raise AlertStateConflict("Resolved alerts cannot be reassigned.")
+    membership = session.scalar(
+        select(OrganizationMembership).where(
+            OrganizationMembership.organization_id == operator.organization_id,
+            OrganizationMembership.operator_id == assignee_id,
+            OrganizationMembership.is_active.is_(True),
+        )
+    )
+    assignee = session.scalar(
+        select(Operator).where(
+            Operator.id == assignee_id,
+            Operator.is_active.is_(True),
+            Operator.revoked_at.is_(None),
+        )
+    )
+    if membership is None or assignee is None:
+        raise AlertAssigneeNotFound("Assignee is not an active member of this organization.")
+    previous_assignee = alert.assigned_operator_id
+    alert.assigned_operator_id = assignee_id
+    alert.updated_at = datetime.now(UTC)
+    _record_alert_activity(
+        session,
+        operator,
+        alert,
+        "alert.assigned",
+        {
+            "previous_assignee_id": (
+                str(previous_assignee) if previous_assignee else None
+            ),
+            "assigned_operator_id": str(assignee_id),
+        },
+    )
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return alert
+
+
+def resolve_security_alert(
+    session: Session,
+    operator: AuthenticatedOperator,
+    alert_id: UUID,
+    resolution_summary: str,
+) -> SecurityAlert:
+    """Resolve an acknowledged alert with a required analyst outcome summary."""
+    require_permission(operator.role, Permission.ALERT_MANAGE)
+    alert = _get_alert_for_update(session, operator, alert_id)
+    if alert.status != "acknowledged":
+        raise AlertStateConflict("Only acknowledged alerts can be resolved.")
+    now = datetime.now(UTC)
+    alert.status = "resolved"
+    alert.resolved_at = now
+    alert.resolution_summary = resolution_summary
+    alert.updated_at = now
+    _record_alert_activity(
+        session,
+        operator,
+        alert,
+        "alert.resolved",
+        {
+            "from_status": "acknowledged",
+            "to_status": "resolved",
+            "resolution_summary": resolution_summary,
+        },
+    )
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return alert
+
+
+def add_alert_investigation_note(
+    session: Session,
+    operator: AuthenticatedOperator,
+    alert_id: UUID,
+    note: str,
+) -> AuditRecord:
+    """Append an analyst note to the alert's immutable audit trail."""
+    require_permission(operator.role, Permission.ALERT_MANAGE)
+    alert = _get_alert_for_update(session, operator, alert_id)
+    if alert.status == "resolved":
+        raise AlertStateConflict("Resolved alerts cannot receive new investigation notes.")
+    record = AuditRecord(
+        organization_id=operator.organization_id,
+        actor_type="operator",
+        actor_id=operator.operator_id,
+        action="alert.note.added",
+        target_id=alert.id,
+        details={"note": note},
+    )
+    alert.updated_at = datetime.now(UTC)
+    session.add(record)
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return record
+
+
+def list_alert_activity(
+    session: Session,
+    operator: AuthenticatedOperator,
+    alert_id: UUID,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[AuditRecord], int]:
+    """Return the append-only investigation history for one tenant-owned alert."""
+    require_permission(operator.role, Permission.ALERT_READ)
+    _validate_page(limit, offset)
+    _get_alert_for_update(session, operator, alert_id)
+    scope = (
+        (AuditRecord.organization_id == operator.organization_id)
+        & (AuditRecord.target_id == alert_id)
+        & AuditRecord.action.like("alert.%")
+    )
+    total = (
+        session.scalar(select(func.count()).select_from(AuditRecord).where(scope))
+        or 0
+    )
+    records = list(
+        session.scalars(
+            select(AuditRecord)
+            .where(scope)
+            .order_by(AuditRecord.created_at.asc(), AuditRecord.id.asc())
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+    return records, total
