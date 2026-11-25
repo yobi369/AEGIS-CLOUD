@@ -1,4 +1,4 @@
-# Operator authorization model
+# Operator identity and authorization model
 
 ## Roles
 
@@ -17,6 +17,15 @@
 - `telemetry.read`, `audit.read`
 - `policy.manage`, `remediation.approve`
 
+## Persistence foundation
+
+The schema now includes:
+- `operators`: unique email, display name, active state, token digest, creation and revocation timestamps.
+- `organization_memberships`: explicit organization/operator association, active state and role.
+- Database constraints reject duplicate membership within one organization and role values outside the supported role set.
+
+The schema does not itself authenticate an operator. No public operator enrollment or login endpoint is enabled. Operator credentials must be issued only through a trusted provisioning workflow and stored as one-way digests.
+
 ## Enforcement contract
 
 The policy module is deny-by-default: unknown roles and permission identifiers
@@ -25,11 +34,10 @@ privileged boundary. It must obtain the role from an authenticated operator
 identity and an active organization membership, never from request data,
 telemetry, model output, or a caller-supplied header.
 
-A role is not an identity. This policy module does not authenticate operators,
-create memberships, establish tenant scope, or protect an API endpoint by itself.
-Those capabilities remain unimplemented until the operator identity and
-membership persistence layer is added. The current local provisioning CLI
-continues to be a trusted-host workflow and is not remotely exposed.
+A role is not an identity. The current foundation includes persistence models
+and policy definitions, but does not yet authenticate operators, resolve active
+memberships per request, enforce tenant scope on privileged routes, or attribute
+privileged audit events to verified operators.
 
 ## Security invariants
 
@@ -42,8 +50,7 @@ continues to be a trusted-host workflow and is not remotely exposed.
 
 ## Deliberate boundary
 
-This is the first policy layer, not a claim of end-to-end RBAC enforcement.
-Before remote operator endpoints are enabled, AEGIS CLOUD must add durable
-operator identities, organization memberships, secure bootstrap, credential
-revocation/rotation, authenticated dependencies, tenant-scoped queries, and
-audit attribution tests.
+Before remote operator endpoints are enabled, AEGIS CLOUD must add secure
+credential provisioning, authentication dependencies, membership resolution,
+credential revocation/rotation, tenant-scoped queries, and audit attribution
+tests. Initial provisioning remains a trusted local workflow.
