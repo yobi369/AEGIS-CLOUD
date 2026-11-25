@@ -227,3 +227,36 @@ def test_approval_without_durable_audit_evidence_is_blocked(db_session):
         check for check in result.checks if check.name == "proposal_approved"
     ).passed
     assert agent.revoked_at is None
+
+
+def test_dry_run_rechecks_evaluating_operators_current_membership(db_session):
+    _incident, agent, proposal, _approver = _approved_proposal(db_session)
+    evaluator_record = Operator(
+        email=f"{uuid4()}@example.test",
+        display_name="Evaluator",
+        token_hash="e" * 64,
+    )
+    db_session.add(evaluator_record)
+    db_session.flush()
+    membership = OrganizationMembership(
+        organization_id=proposal.organization_id,
+        operator_id=evaluator_record.id,
+        role="admin",
+        is_active=True,
+    )
+    db_session.add(membership)
+    db_session.commit()
+    evaluator = AuthenticatedOperator(
+        evaluator_record.id, proposal.organization_id, "admin"
+    )
+
+    membership.is_active = False
+    db_session.commit()
+
+    result = evaluate_response_dry_run(db_session, evaluator, proposal.id)
+
+    assert result.eligible is False
+    assert not next(
+        check for check in result.checks if check.name == "current_operator_policy"
+    ).passed
+    assert agent.revoked_at is None
