@@ -37,7 +37,7 @@
 - [x] PostgreSQL 16 migration verification and test execution in CI.
 
 
-- [x] Provider-neutral sandbox adapter protocol and typed lifecycle models; high-assurance capability admission rejects shared-kernel containers and missing declared controls. No concrete provider, VM, container, or external job runtime is implemented.
+- [x] Provider-neutral sandbox adapter protocol and typed lifecycle models; high-assurance capability admission rejects shared-kernel containers and missing declared controls; consumer-side validators reject handle substitution, inconsistent lifecycle timestamps, unconfirmed termination, and invalid/oversized result envelopes. No concrete provider, VM, container, or external job runtime is implemented.
 
 ## Not implemented or not yet verified
 
