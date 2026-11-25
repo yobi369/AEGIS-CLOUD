@@ -146,7 +146,7 @@ def collect_linux_host_snapshot(
         kvm_device_accessible=kvm_accessible,
         firecracker_binary_verified=firecracker_verified,
         jailer_binary_verified=jailer_verified,
-        runtime_identity_unprivileged=os.geteuid() != 0,
+        runtime_identity_unprivileged=getattr(os, "geteuid", lambda: 0)() != 0,
         cgroup_v2_available=cgroup_v2,
         seccomp_available=paths.seccomp_actions.is_file(),
         network_namespace_available=paths.network_namespace.exists(),
