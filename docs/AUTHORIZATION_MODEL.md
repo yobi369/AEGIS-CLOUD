@@ -6,11 +6,12 @@
 |---|---|
 | `owner` | Full organization control, including operator administration |
 | `admin` | Organization, operator, agent, policy and remediation administration |
-| `security_operator` | Read agent inventory, security telemetry, and audit records; no credential or policy changes |
+| `security_operator` | Read dashboard indicators, agent inventory, security telemetry, and audit records; no credential or policy changes |
 | `auditor` | Read audit records only |
 
 ## Permission identifiers
 
+- `dashboard.read`
 - `organization.manage`
 - `operator.manage`
 - `agent.read`, `agent.issue`, `agent.revoke`, `agent.rotate`
@@ -40,6 +41,8 @@ Agent and operator credentials are resolved against separate tables and cannot b
 The `require_operator_permission` dependency applies the existing deny-by-default role policy and returns HTTP 403 for denied permissions.
 
 ## Read-only operator APIs and tenant isolation
+
+`GET /v1/dashboard/overview` requires `dashboard.read`, granted to owners, admins, and security operators but not auditors. It aggregates tenant-only agent and event counts, a rolling 24-hour event count, audit count, and metadata-only recent activity. It deliberately excludes telemetry payloads and arbitrary audit details.
 
 The read APIs use the same verified operator identity and tenant boundary:
 - `GET /v1/agents` requires `agent.read`; agent inventory includes credential status but never token material or token hashes.
