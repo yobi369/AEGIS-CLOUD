@@ -9,14 +9,31 @@ from sqlalchemy.orm import Session
 from aegis_cloud.authorization import Permission
 from aegis_cloud.db import get_db
 from aegis_cloud.models import AuditRecord, TelemetryEvent
-from aegis_cloud.schemas import (\n    AgentPage,\n    AgentRevoked,\n    AgentSummary,\n    AuditRecordPage,\n    AuditRecordRead,\n    TelemetryEventAccepted,\n    TelemetryEventCreate,\n    TelemetryEventPage,\n    TelemetryEventRead,\n)
+from aegis_cloud.schemas import (
+    AgentPage,
+    AgentRevoked,
+    AgentSummary,
+    AuditRecordPage,
+    AuditRecordRead,
+    TelemetryEventAccepted,
+    TelemetryEventCreate,
+    TelemetryEventPage,
+    TelemetryEventRead,
+)
 from aegis_cloud.security import (
     AuthenticatedAgent,
     AuthenticatedOperator,
     authenticate_agent,
     require_operator_permission,
 )
-from aegis_cloud.services import (\n    AgentAlreadyRevoked,\n    AgentNotFound,\n    list_agents,\n    list_audit_records,\n    list_telemetry_events,\n    revoke_agent,\n)
+from aegis_cloud.services import (
+    AgentAlreadyRevoked,
+    AgentNotFound,
+    list_agents,
+    list_audit_records,
+    list_telemetry_events,
+    revoke_agent,
+)
 
 router = APIRouter(prefix="/v1", tags=["telemetry"])
 
