@@ -98,7 +98,8 @@ Deliverables:
 - [x] Typed, tenant-scoped response proposal schema with a strict `agent.revoke` allowlist.
 - [x] Distinct human approval/rejection workflow, expiry handling, and operator-attributed audit records.
 - [x] Audited dry-run gate revalidating approval, expiry, tenant ownership, incident and agent state, current membership, and role/action permissions.
-- [x] Deterministic in-memory simulation for the allowlisted `agent.revoke` action, with immutable fixture state and audit evidence.\n- [ ] External sandbox runtime with enforced isolation, egress denial, credential separation, rollback, and independent verification records.
+- [x] Deterministic in-memory simulation for the allowlisted `agent.revoke` action, with immutable fixture state and audit evidence.
+- [ ] External sandbox runtime with enforced isolation, egress denial, credential separation, rollback, and independent verification records.
 
 Acceptance:
 - [x] No production-impacting action occurs during proposal, dry-run evaluation, or in-memory simulation.
