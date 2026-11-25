@@ -14,8 +14,11 @@ from aegis_cloud.authorization import (
     [
         (Role.OWNER, Permission.OPERATOR_MANAGE, True),
         (Role.ADMIN, Permission.AGENT_ROTATE, True),
+        (Role.SECURITY_OPERATOR, Permission.AGENT_READ, True),
         (Role.SECURITY_OPERATOR, Permission.TELEMETRY_READ, True),
         (Role.SECURITY_OPERATOR, Permission.AGENT_REVOKE, False),
+        (Role.ADMIN, Permission.AGENT_READ, True),
+        (Role.AUDITOR, Permission.AGENT_READ, False),
         (Role.AUDITOR, Permission.AUDIT_READ, True),
         (Role.AUDITOR, Permission.TELEMETRY_READ, False),
         (Role.ADMIN, Permission.OPERATOR_MANAGE, True),
