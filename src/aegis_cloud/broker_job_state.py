@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from threading import RLock
+from typing import Protocol
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
