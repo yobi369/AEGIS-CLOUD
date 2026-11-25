@@ -137,7 +137,10 @@ def decide_proposal(session: Session, operator: AuthenticatedOperator, proposal_
     if proposal.requested_by == operator.operator_id:
         raise ProposalConflict("A different operator must decide this proposal.")
     now = datetime.now(UTC)
-    if proposal.expires_at <= now:
+    expiry = proposal.expires_at
+    if expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=UTC)
+    if expiry <= now:
         proposal.status = "expired"
         proposal.decided_at = now
         _audit(session, operator, proposal, "response.proposal.expired", system=True)
@@ -151,7 +154,8 @@ def decide_proposal(session: Session, operator: AuthenticatedOperator, proposal_
     proposal.decided_by = operator.operator_id
     proposal.decided_at = now
     proposal.decision_note = request.note
-    _audit(session, operator, proposal, f"response.proposal.{request.decision}d", request.note)
+    audit_action = "response.proposal.approved" if request.decision == "approve" else "response.proposal.rejected"
+    _audit(session, operator, proposal, audit_action, request.note)
     try:
         session.commit()
     except Exception:
