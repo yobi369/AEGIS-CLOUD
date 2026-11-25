@@ -1,46 +1,46 @@
 # Implementation status
 
 **Release line:** v0.1 foundation  
-**Status:** In progress — not production-ready
+**Status:** In progress — not production-ready.
 
 ## Implemented on the secure service foundation branch
 
-- [x] Python package, FastAPI application factory, and typed environment configuration.
-- [x] Liveness endpoint and database-connectivity readiness check.
+- [x] Python package, FastAPI application factory, typed configuration, liveness, and database readiness endpoints.
 - [x] Baseline HTTP security headers.
-- [x] SQLAlchemy persistence models for organizations, operators, organization memberships, agents, telemetry events, and audit records.
-- [x] Alembic migrations for tenant/telemetry and operator/membership schemas.
-- [x] High-entropy agent bearer credentials; only SHA-256 token hashes are persisted.
+- [x] SQLAlchemy models and Alembic migrations for organizations, operators, memberships, agents, telemetry events, and audit records.
+- [x] High-entropy agent and operator bearer credentials; only SHA-256 token digests are persisted.
 - [x] Agent authentication checks credential validity, revocation, and organization activation.
-- [x] Tenant identity is derived from the authenticated agent, never accepted from event input.
-- [x] Version-1 event envelope with timezone validation, strict fields, and a bounded payload.
-- [x] Trusted local CLI for organization creation, one-time agent credential issuance, credential rotation, and credential revocation.
-- [x] Trusted local operator provisioning with one-time token display, hashed credential storage, and atomic organization membership creation.
-- [x] Deny-by-default operator role/permission policy module and permission-matrix tests.
-- [x] Durable operator identity and organization-membership schema, with database constraints for unique email, tenant membership, and allowed roles.
-- [x] Operator authorization model documentation.
-- [x] Event acceptance and its audit record are committed in one database transaction.
-- [x] Per-agent event idempotency constraint and duplicate rejection.
-- [x] Automated tests for authentication, tenant attribution, tenant override rejection, duplicate events, revoked credentials, token hashing, authorization policy, and operator membership constraints.
+- [x] Operator authentication verifies active identity, active organization, and active membership; role is derived from persisted membership.
+- [x] Trusted local CLI for organization creation, agent issuance/rotation/revocation, operator provisioning, and operator token rotation/revocation.
+- [x] Deny-by-default role/permission policy, enforced at operator route and service boundaries.
+- [x] Tenant-scoped agent inventory with active/revoked credential status; token material and token hashes are excluded from responses.
+- [x] Tenant-scoped telemetry read API, permission-gated to roles with `telemetry.read`.
+- [x] Tenant-scoped audit history API.
+- [x] Bounded offset pagination (limit 1–100), deterministic newest-first ordering, and tenant-scoped result counts for agent, telemetry, and audit read APIs.
+- [x] Protected tenant-scoped agent revocation with atomic operator-attributed audit record.
+- [x] Version-1 event envelope with timezone validation, strict fields, and a 262,144-byte JSON payload bound.
+- [x] Event acceptance and audit record committed in one transaction; per-agent event idempotency.
+- [x] PostgreSQL trigger rejects UPDATE and DELETE against audit records for ordinary database roles.
+- [x] Automated tests for authentication, membership, permission policy, tenant isolation, credential lifecycle, API read/write behavior, pagination bounds, and audit rollback.
 - [x] GitHub Actions quality workflow for Python 3.11 and 3.12.
-- [x] PostgreSQL 16 migration verification and automated test execution in CI on Python 3.11 and 3.12 (latest operator schema and provisioning changes are awaiting CI).
+- [x] PostgreSQL 16 migration verification and test execution in CI.
 
 ## Not implemented or not yet verified
 
-- [ ] Operator API authentication dependency, revocation/rotation workflow, and secure onboarding. Local operator credential issuance is implemented; request-time authentication is not.
-- [ ] Organization-scoped membership lookup and RBAC enforcement at API/service boundaries.
-- [ ] Audit attribution for privileged actions using verified operator identities.
-- [ ] Remote administrative credential API and managed remote key rotation workflow.
-- [ ] Production PostgreSQL deployment, backup, restore, and operational failover verification.
-- [x] PostgreSQL trigger rejects UPDATE and DELETE against audit records for ordinary database roles.
-- [ ] Tamper-evident hash chaining, external audit export, and independently controlled audit storage.
-- [ ] Rate limits, quotas, request-body transport limits, and retention/deletion policies.
-- [ ] Event read APIs and tenant-scoped repository authorization tests.
+- [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.
+- [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
+- [ ] Rate limits, quotas, transport-level request-body limits, and retention/deletion policies.
+- [ ] Tamper-evident hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export.
+- [ ] Production PostgreSQL deployment, backup/restore drills, monitoring, and operational failover verification.
 - [ ] Edge-agent signing/mTLS, replay windows, and clock-skew policy.
-- [ ] PacketWhisperer adapter.
+- [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.
 
-Operator records and organization memberships are persisted, and operator credentials can be provisioned only through the trusted local CLI. No public operator login or enrollment route exists. The role policy module denies unknown roles and permissions; it does not authenticate operators or enforce membership on API routes by itself. Do not describe AEGIS CLOUD as having end-to-end RBAC until verified identity, active membership, tenant scope, and enforcement are implemented and tested.
+## Security and deployment boundary
 
-Agent credential issuance and rotation remain trusted local operator commands, not public enrollment endpoints. Do not expose credential issuance directly or issue customer credentials until an authenticated administrative provisioning workflow exists.
+Operator access is API-token based, not a browser login system. Operator credentials are provisioned and managed through trusted local CLI commands. The organization header selects a tenant; database membership verification proves access.
 
-Audit records are transactionally written and PostgreSQL UPDATE/DELETE operations are blocked by a trigger for ordinary roles; privileged database owners can still bypass this safeguard. Hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export remain future work. Do not deploy this foundation as a production security service.
+Telemetry read responses include stored event payloads. Payloads are untrusted data and may contain customer-sensitive information; grant `telemetry.read` only to roles that need it and minimize data at the edge.
+
+The audit database trigger blocks ordinary UPDATE and DELETE operations, but database owners or superusers can bypass it. This is not cryptographic immutability or independently anchored tamper evidence.
+
+Do not deploy this foundation as a production security service until deployment hardening, operational controls, privacy review, and independent security testing are complete.
