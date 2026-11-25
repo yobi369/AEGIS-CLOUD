@@ -109,6 +109,25 @@ def evaluate_response_dry_run(
         .with_for_update()
     )
 
+    evaluating_operator = session.get(Operator, operator.operator_id)
+    evaluating_membership = session.scalar(
+        select(OrganizationMembership).where(
+            OrganizationMembership.operator_id == operator.operator_id,
+            OrganizationMembership.organization_id == operator.organization_id,
+            OrganizationMembership.is_active.is_(True),
+        )
+    )
+    evaluating_operator_authorized = (
+        evaluating_operator is not None
+        and evaluating_operator.is_active
+        and evaluating_operator.revoked_at is None
+        and evaluating_membership is not None
+        and evaluating_membership.role == operator.role
+        and has_permission(
+            evaluating_membership.role, Permission.REMEDIATION_APPROVE
+        )
+        and has_permission(evaluating_membership.role, Permission.AGENT_REVOKE)
+    )
     approver = (
         session.get(Operator, proposal.decided_by)
         if proposal.decided_by is not None
@@ -177,9 +196,8 @@ def evaluate_response_dry_run(
         ),
         _check(
             "current_operator_policy",
-            has_permission(operator.role, Permission.REMEDIATION_APPROVE)
-            and has_permission(operator.role, Permission.AGENT_REVOKE),
-            "The evaluating operator must currently hold both approval and action permissions.",
+            evaluating_operator_authorized,
+            "The evaluating operator must remain active with current membership and both required permissions.",
         ),
     ]
     eligible = all(item.passed for item in checks)
