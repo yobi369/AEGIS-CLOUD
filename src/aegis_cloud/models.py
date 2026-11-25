@@ -216,6 +216,11 @@ class Incident(Base):
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    assigned_operator_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("operators.id", ondelete="SET NULL"), nullable=True
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolution_summary: Mapped[str | None] = mapped_column(String(2000), nullable=True)
 
 
 class IncidentAlertLink(Base):
