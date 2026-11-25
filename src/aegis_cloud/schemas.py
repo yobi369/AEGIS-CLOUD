@@ -181,3 +181,26 @@ class AlertActivityRead(BaseModel):
 class AlertActivityPage(BaseModel):
     items: list[AlertActivityRead]
     total: int
+
+
+class IncidentRead(BaseModel):
+    incident_id: UUID
+    title: str
+    summary: str
+    severity: Literal["low", "medium", "high", "critical"]
+    confidence: str
+    status: Literal["open", "investigating", "resolved"]
+    correlation_window_start: datetime
+    correlation_window_end: datetime
+    first_seen: datetime
+    last_seen: datetime
+    alert_ids: list[UUID]
+    created_at: datetime
+    updated_at: datetime
+
+
+class IncidentPage(BaseModel):
+    items: list[IncidentRead]
+    total: int
+    limit: int
+    offset: int
