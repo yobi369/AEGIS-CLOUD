@@ -54,6 +54,20 @@ Constraints:
 
 The event row and corresponding audit row are written in the same transaction. A failed audit write prevents event acceptance.
 
+## Operator security dashboard
+
+### `GET /v1/dashboard/overview`
+
+Requires `dashboard.read` and returns tenant-scoped aggregate indicators:
+- Total, active, and revoked agents.
+- Total accepted telemetry events and events received in the last 24 hours.
+- Total audit records.
+- Up to 10 recent event metadata records and 10 recent audit activity metadata records.
+
+The response includes generation time and the start of the 24-hour measurement window. Recent event entries intentionally omit event payloads. Recent audit entries omit arbitrary audit details. This summary endpoint is not a threat-severity classifier and does not infer that an event is malicious.
+
+The `owner`, `admin`, and `security_operator` roles can access the overview. The `auditor` role cannot access it because the overview includes operational inventory and telemetry-volume indicators beyond audit-only scope.
+
 ## Operator agent inventory and revocation
 
 ### `GET /v1/agents?limit=50&offset=0`
