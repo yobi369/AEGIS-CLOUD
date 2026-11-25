@@ -18,6 +18,7 @@ class Role(StrEnum):
 class Permission(StrEnum):
     ORGANIZATION_MANAGE = "organization.manage"
     OPERATOR_MANAGE = "operator.manage"
+    AGENT_READ = "agent.read"
     AGENT_ISSUE = "agent.issue"
     AGENT_REVOKE = "agent.revoke"
     AGENT_ROTATE = "agent.rotate"
@@ -37,9 +38,11 @@ _ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         {
             Permission.ORGANIZATION_MANAGE,
             Permission.OPERATOR_MANAGE,
+            Permission.AGENT_READ,
             Permission.AGENT_ISSUE,
             Permission.AGENT_REVOKE,
             Permission.AGENT_ROTATE,
+            Permission.AGENT_READ,
             Permission.TELEMETRY_READ,
             Permission.AUDIT_READ,
             Permission.POLICY_MANAGE,
