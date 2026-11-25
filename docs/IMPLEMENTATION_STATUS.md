@@ -20,13 +20,14 @@
 - [x] Per-agent event idempotency constraint and duplicate rejection.
 - [x] Automated tests for authentication, tenant attribution, tenant override rejection, duplicate events, revoked credentials, token hashing, and database-enforced tenant constraints.
 - [x] GitHub Actions quality workflow for Python 3.11 and 3.12.
+- [x] PostgreSQL 16 migration and full automated test execution in CI on both Python versions (12 tests passed per version).
 
 ## Not implemented or not yet verified
 
 - [ ] Organization/user administration and secure operator onboarding.
 - [ ] Production credential issuance/revocation API and key rotation workflow.
 - [ ] User identity federation, memberships, and role-based authorization.
-- [ ] PostgreSQL migration execution and integration tests against a live PostgreSQL service.
+- [ ] Production PostgreSQL deployment, backup, restore, and operational failover verification.
 - [ ] Database-enforced append-only audit protection, tamper evidence, and external audit export.
 - [ ] Rate limits, quotas, request-body transport limits, and retention/deletion policies.
 - [ ] Event read APIs and tenant-scoped repository authorization tests.
