@@ -28,3 +28,7 @@ jobs:
         run: ruff check .
       - name: Test
         run: pytest
+      - name: Verify database migration
+        run: alembic upgrade head
+        env:
+          AEGIS_DATABASE_URL: sqlite:///./aegis-ci.db
