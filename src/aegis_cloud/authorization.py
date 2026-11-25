@@ -42,7 +42,6 @@ _ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             Permission.AGENT_ISSUE,
             Permission.AGENT_REVOKE,
             Permission.AGENT_ROTATE,
-            Permission.AGENT_READ,
             Permission.TELEMETRY_READ,
             Permission.AUDIT_READ,
             Permission.POLICY_MANAGE,
@@ -51,6 +50,7 @@ _ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     ),
     Role.SECURITY_OPERATOR: frozenset(
         {
+            Permission.AGENT_READ,
             Permission.TELEMETRY_READ,
             Permission.AUDIT_READ,
         }
