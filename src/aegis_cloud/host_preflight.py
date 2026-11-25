@@ -75,6 +75,20 @@ def evaluate_host_preflight(
     them from the host and provide independent evidence; caller-supplied booleans
     alone are not proof of enforcement.
     """
+    bounded_thresholds = (
+        ("minimum_cpu_millis", minimum_cpu_millis, 0, 1_000_000),
+        ("minimum_memory_mb", minimum_memory_mb, 0, 1_048_576),
+        ("minimum_disk_mb", minimum_disk_mb, 0, 10_485_760),
+        ("maximum_clock_offset_ms", maximum_clock_offset_ms, 0, 60_000),
+    )
+    for name, value, lower, upper in bounded_thresholds:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not lower <= value <= upper
+        ):
+            raise ValueError(f"{name} must be an integer between {lower} and {upper}")
+
     checks = (
         HostPreflightCheck(
             name="linux_host",
