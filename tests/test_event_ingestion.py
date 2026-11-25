@@ -182,3 +182,35 @@ def test_five_failed_logins_create_one_persisted_alert_with_evidence(tenant_envi
         assert detection_audit.organization_id == organization_id
         assert detection_audit.actor_id == agent_id
         assert detection_audit.target_id == alerts[0].id
+
+        alerts[0].status = "resolved"
+        alerts[0].resolved_at = datetime.now(UTC)
+        alerts[0].resolution_summary = "Previously investigated."
+        session.commit()
+
+    reopened = client.post(
+        "/v1/events",
+        json={
+            "event_id": str(uuid4()),
+            "schema_version": 1,
+            "event_type": "auth.login.failed",
+            "occurred_at": (base_time + timedelta(minutes=5)).isoformat(),
+            "payload": {"source_ip": "203.0.113.25"},
+        },
+        headers=headers,
+    )
+    assert reopened.status_code == 202
+    with factory() as session:
+        alert = session.scalar(
+            select(SecurityAlert).where(
+                SecurityAlert.organization_id == organization_id
+            )
+        )
+        reopen_audit = session.scalar(
+            select(AuditRecord).where(AuditRecord.action == "alert.reopened")
+        )
+        assert alert.status == "open"
+        assert alert.resolved_at is None
+        assert alert.resolution_summary is None
+        assert alert.evidence_count == 6
+        assert reopen_audit.target_id == alert.id
