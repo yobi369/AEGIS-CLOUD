@@ -17,6 +17,8 @@
 - [x] Deterministic `AUTH-001` failed-authentication detection during telemetry ingestion.
 - [x] Persisted, tenant-scoped security alerts with stable fingerprints, evidence event references, severity/confidence metadata, and system-attributed audit records.
 - [x] Permission-gated `GET /v1/alerts` API with tenant isolation, pagination, and optional lifecycle-status filtering.
+- [x] Alert acknowledgement, same-tenant assignment, resolution summaries, and append-only investigation notes.
+- [x] Audit-backed chronological alert activity endpoint with role and tenant enforcement.
 - [x] Tenant-scoped agent inventory with active/revoked credential status; token material and token hashes are excluded from responses.
 - [x] Tenant-scoped telemetry read API, permission-gated to roles with `telemetry.read`.
 - [x] Tenant-scoped audit history API.
@@ -32,7 +34,7 @@
 ## Not implemented or not yet verified
 
 - [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.
-- [ ] Alert acknowledgement/resolution workflows, alert retention controls, and concurrent duplicate-detection hardening.
+- [ ] Alert retention controls, concurrent duplicate-detection hardening, and a dedicated alert evidence-retention policy.
 - [ ] Broader multi-signal and cross-agent correlation rules with calibrated severity/confidence.
 - [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
 - [ ] Rate limits, quotas, transport-level request-body limits, and retention/deletion policies.
