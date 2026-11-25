@@ -3,6 +3,7 @@
 from uuid import uuid4
 
 import pytest
+from test_execution_gate import _approved_proposal, _records, _request
 
 from aegis_cloud.models import AuditRecord, OrganizationMembership
 from aegis_cloud.response_proposals import create_proposal
@@ -11,7 +12,6 @@ from aegis_cloud.simulation import (
     run_isolated_simulation,
     simulate_allowlisted_action,
 )
-from test_execution_gate import _approved_proposal, _records, _request
 
 
 def test_simulator_returns_new_state_without_mutating_input():
