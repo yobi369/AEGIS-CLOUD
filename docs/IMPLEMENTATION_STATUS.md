@@ -14,6 +14,9 @@
 - [x] Trusted local CLI for organization creation, agent issuance/rotation/revocation, operator provisioning, and operator token rotation/revocation.
 - [x] Deny-by-default role/permission policy, enforced at operator route and service boundaries.
 - [x] Tenant-scoped security dashboard overview with agent counts, telemetry volume, rolling 24-hour event count, audit count, and metadata-only recent activity.
+- [x] Deterministic `AUTH-001` failed-authentication detection during telemetry ingestion.
+- [x] Persisted, tenant-scoped security alerts with stable fingerprints, evidence event references, severity/confidence metadata, and system-attributed audit records.
+- [x] Permission-gated `GET /v1/alerts` API with tenant isolation, pagination, and optional lifecycle-status filtering.
 - [x] Tenant-scoped agent inventory with active/revoked credential status; token material and token hashes are excluded from responses.
 - [x] Tenant-scoped telemetry read API, permission-gated to roles with `telemetry.read`.
 - [x] Tenant-scoped audit history API.
@@ -29,6 +32,8 @@
 ## Not implemented or not yet verified
 
 - [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.
+- [ ] Alert acknowledgement/resolution workflows, alert retention controls, and concurrent duplicate-detection hardening.
+- [ ] Broader multi-signal and cross-agent correlation rules with calibrated severity/confidence.
 - [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
 - [ ] Rate limits, quotas, transport-level request-body limits, and retention/deletion policies.
 - [ ] Tamper-evident hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export.
