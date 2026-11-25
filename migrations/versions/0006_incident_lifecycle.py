@@ -13,7 +13,14 @@ def upgrade() -> None:
     op.add_column("incidents", sa.Column("assigned_operator_id", sa.Uuid(), nullable=True))
     op.add_column("incidents", sa.Column("resolved_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column("incidents", sa.Column("resolution_summary", sa.String(2000), nullable=True))
-    op.create_foreign_key("fk_incidents_assigned_operator", "incidents", "operators", ["assigned_operator_id"], ["id"], ondelete="SET NULL")
+    op.create_foreign_key(
+        "fk_incidents_assigned_operator",
+        "incidents",
+        "operators",
+        ["assigned_operator_id"],
+        ["id"],
+        ondelete="SET NULL",
+    )
 
 
 def downgrade() -> None:
