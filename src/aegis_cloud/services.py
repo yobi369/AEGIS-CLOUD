@@ -7,8 +7,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from aegis_cloud.authorization import Permission, require_permission
-from aegis_cloud.models import Agent, AuditRecord, SecurityAlert, TelemetryEvent
 from aegis_cloud.detection import detect_suspicious_activity
+from aegis_cloud.models import Agent, AuditRecord, SecurityAlert, TelemetryEvent
 from aegis_cloud.security import AuthenticatedOperator
 
 
