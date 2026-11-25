@@ -48,11 +48,11 @@ The first protected service operation is `revoke_agent`:
 - The agent revocation and audit row are committed in one database transaction. A persistence failure rolls back the mutation and audit record together.
 - Repeated revocation is rejected rather than silently reported as a new successful action.
 
-This is a service-layer operation, not yet an exposed HTTP endpoint. Future privileged routes must authenticate the operator and call the service; route-level dependencies alone are not the security boundary.
+The operation is exposed as `DELETE /v1/agents/{agent_id}`. The route requires an operator bearer token and `X-AEGIS-Organization` header, enforces `agent.revoke` through a route dependency, and calls the same permission-checking service. Missing or cross-tenant agents return HTTP 404; already-revoked credentials return HTTP 409. Success returns the agent ID and `revoked: true`. The response never includes credential material.
 
 ## Current boundary and limitations
 
-Operator authentication and service-level agent revocation are implemented. There are still no privileged operator HTTP routes, public operator enrollment/login flow, operator token rotation/revocation commands, or complete administrative service surface. The selected-organization header is a tenant selector, not proof of membership; the database lookup is the proof.
+Operator authentication, the protected agent-revocation HTTP route, and service-level agent revocation are implemented. There is still no public operator enrollment/login flow, operator token rotation/revocation command, or complete administrative service surface. The selected-organization header is a tenant selector, not proof of membership; the database lookup is the proof.
 
 The audit database trigger blocks ordinary UPDATE and DELETE operations, but a database owner or superuser can bypass it. This is not cryptographic immutability or externally anchored tamper evidence.
 
