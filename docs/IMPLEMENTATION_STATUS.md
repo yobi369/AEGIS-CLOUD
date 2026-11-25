@@ -84,6 +84,11 @@ Host broker security contract (design only): [Host runtime broker security contr
 
 Non-privileged broker protocol contracts: `aegis_cloud.host_broker_protocol` (schemas and validation only; cryptographic verifier and durable replay store are injected).
 
-Broker job-state and idempotency contract: [Broker job-state and idempotency](BROKER_JOB_STATE_IDEMPOTENCY.md); includes an in-memory concurrency fixture.
+Broker job-state and idempotency contract: [Broker job-state and idempotency](BROKER_JOB_STATE_IDEMPOTENCY.md).
 
-- [x] SQLAlchemy-backed broker job persistence with tenant-scoped database uniqueness, stable idempotent retries, tenant-filtered reads, and revision-checked atomic state transitions; migration `0008_broker_jobs` and SQLite contract tests. PostgreSQL concurrency/failure integration verification remains required.
+Broker crash-recovery contract: [Broker crash recovery](BROKER_CRASH_RECOVERY_CONTRACT.md); design and fail-closed state guard only.
+
+- [x] SQLAlchemy-backed broker job persistence with tenant-scoped database uniqueness, stable idempotent retries, tenant-filtered reads, and revision-checked atomic state transitions; migration `0008_broker_jobs`.
+- [x] PostgreSQL-specific integration tests for concurrent idempotent reservations, competing compare-and-set writers, transaction rollback, and savepoint recovery; CI execution must pass before treating these guarantees as verified.
+- [x] Fail-closed crash-recovery state guard: generic transitions cannot move a job out of `indeterminate`.
+- [x] Broker crash-recovery contract defining recovery-only startup, durable dispatch intent, resource ownership checks, evidence-first reconciliation, host quarantine, and failure-injection gates (design only).
