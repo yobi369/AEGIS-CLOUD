@@ -41,6 +41,18 @@ class SqlBrokerReplayStore:
         if expires_at <= datetime.now(UTC):
             raise BrokerReplayStoreError("nonce expiry must be in the future")
 
+        if scope_id != "legacy-global":
+            legacy_replay = self._session.scalar(
+                select(BrokerAuthorizationNonce.nonce).where(
+                    BrokerAuthorizationNonce.scope_id == "legacy-global",
+                    BrokerAuthorizationNonce.key_id == key_id,
+                    BrokerAuthorizationNonce.nonce == nonce,
+                    BrokerAuthorizationNonce.expires_at > datetime.now(UTC),
+                )
+            )
+            if legacy_replay is not None:
+                return False
+
         statement = (
             insert(BrokerAuthorizationNonce)
             .values(
