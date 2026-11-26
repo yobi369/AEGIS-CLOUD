@@ -14,7 +14,7 @@ def main() -> int:
     engine = create_engine(database_url)
     checks = {
         "migration_head": """
-            SELECT version_num = '0014_broker_auth_keys'
+            SELECT version_num = '0015_scoped_broker_nonces'
             FROM alembic_version
         """,
         "broker_authorization_key_table": """
@@ -78,6 +78,7 @@ def main() -> int:
                 WHERE conname = 'broker_authorization_nonces_pkey'
                   AND conrelid = 'public.broker_authorization_nonces'::regclass
                   AND contype = 'p'
+                  AND pg_get_constraintdef(oid) = 'PRIMARY KEY (scope_id, key_id, nonce)'
             )
         """,
         "authorization_nonce_expiry_index": """
