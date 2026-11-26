@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+from sqlalchemy.engine import Engine
 
 from aegis_cloud.config import Settings
 from aegis_cloud.main import create_app
@@ -88,3 +89,21 @@ def test_production_disables_openapi_docs_and_sets_strict_browser_headers():
         "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
     )
     assert response.headers["x-permitted-cross-domain-policies"] == "none"
+
+
+def test_application_shutdown_disposes_database_engine(monkeypatch):
+    disposed = []
+    original_dispose = Engine.dispose
+
+    def track_dispose(engine, *args, **kwargs):
+        disposed.append(engine)
+        return original_dispose(engine, *args, **kwargs)
+
+    monkeypatch.setattr(Engine, "dispose", track_dispose)
+    app = create_app(Settings(environment="test"))
+    engine = app.state.engine
+
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+
+    assert engine in disposed
