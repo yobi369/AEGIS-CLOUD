@@ -164,7 +164,7 @@ def test_broker_key_routes_enforce_operator_permissions_and_tenant_scope(
     broker_key_api_environment,
 ):
     client, factory, values = broker_key_api_environment
-    payload = key_payload()
+    payload = key_payload(values["org_one_id"])
 
     auditor_headers = headers(values["auditor_token"], values["org_one_id"])
     denied = client.post(
@@ -217,7 +217,7 @@ def test_broker_key_routes_reject_invalid_key_material_and_lifetime(
 def test_broker_key_routes_reject_duplicate_key_ids(broker_key_api_environment):
     client, _factory, values = broker_key_api_environment
     auth = headers(values["admin_token"], values["org_one_id"])
-    payload = key_payload()
+    payload = key_payload(values["org_one_id"])
 
     first = client.post("/v1/broker/authorization-keys", json=payload, headers=auth)
     second = client.post("/v1/broker/authorization-keys", json=payload, headers=auth)
