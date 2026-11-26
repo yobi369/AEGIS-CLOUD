@@ -146,6 +146,8 @@ class ApprovedProposalVerifier(Protocol):
         action: str,
         target_ref: UUID,
         policy_version: str,
+        issued_at: datetime,
+        expires_at: datetime,
     ) -> bool:
         """Confirm exact proposal binding, active approval, and separation of duties."""
 
