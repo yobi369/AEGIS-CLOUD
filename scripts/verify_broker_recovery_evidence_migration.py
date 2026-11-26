@@ -1,0 +1,78 @@
+"""Verify the broker recovery evidence Alembic migration on PostgreSQL."""
+
+import os
+import sys
+
+from sqlalchemy import create_engine, text
+
+
+def main() -> int:
+    database_url = os.environ.get("AEGIS_DATABASE_URL")
+    if not database_url:
+        raise SystemExit("AEGIS_DATABASE_URL is required")
+
+    engine = create_engine(database_url)
+    checks = {
+        "migration_head": """
+            SELECT version_num = '0011_broker_recovery_evidence'
+            FROM alembic_version
+        """,
+        "evidence_table": """
+            SELECT to_regclass('public.broker_recovery_evidence') IS NOT NULL
+        """,
+        "immutable_trigger": """
+            SELECT EXISTS (
+                SELECT 1
+                FROM pg_trigger AS trigger
+                JOIN pg_class AS relation ON relation.oid = trigger.tgrelid
+                WHERE trigger.tgname = 'trg_broker_recovery_evidence_immutable'
+                  AND relation.relname = 'broker_recovery_evidence'
+                  AND NOT trigger.tgisinternal
+                  AND trigger.tgenabled = 'O'
+            )
+        """,
+        "trigger_function": """
+            SELECT EXISTS (
+                SELECT 1
+                FROM pg_proc AS procedure
+                JOIN pg_namespace AS namespace
+                  ON namespace.oid = procedure.pronamespace
+                WHERE procedure.proname = 'reject_broker_recovery_evidence_mutation'
+                  AND namespace.nspname = 'public'
+            )
+        """,
+        "sequence_unique_constraint": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'uq_broker_recovery_evidence_sequence'
+                  AND conrelid = 'public.broker_recovery_evidence'::regclass
+            )
+        """,
+        "evidence_key_unique_constraint": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'uq_broker_recovery_evidence_key'
+                  AND conrelid = 'public.broker_recovery_evidence'::regclass
+            )
+        """,
+    }
+
+    failures = []
+    with engine.connect() as connection:
+        for name, statement in checks.items():
+            result = connection.execute(text(statement)).scalar_one_or_none()
+            passed = bool(result)
+            print(f"{'PASS' if passed else 'FAIL'} {name}")
+            if not passed:
+                failures.append(name)
+
+    engine.dispose()
+    if failures:
+        print("Migration verification failed: " + ", ".join(failures), file=sys.stderr)
+        return 1
+    print("Broker recovery evidence migration verified.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
