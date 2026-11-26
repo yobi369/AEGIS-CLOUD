@@ -13,7 +13,11 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
-from aegis_cloud.broker_admission import BrokerAdmissionError, admit_broker_request
+from aegis_cloud.broker_admission import (
+    BrokerAdmissionError,
+    SqlApprovedProposalVerifier,
+    admit_broker_request,
+)
 from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
 from aegis_cloud.broker_authorization_nonce_model import BrokerAuthorizationNonce
 from aegis_cloud.broker_job_event_model import BrokerJobEvent
@@ -28,11 +32,21 @@ from aegis_cloud.broker_recovery_lease_model import BrokerRecoveryLease
 from aegis_cloud.host_broker_protocol import (
     BrokerAuthorizationEnvelope,
     BrokerJobRequest,
+    sign_broker_request,
 )
-from aegis_cloud.models import Operator, Organization, OrganizationMembership
+from aegis_cloud.models import Agent, Incident, Operator, Organization, OrganizationMembership, utc_now
 from aegis_cloud.sandbox_runtime import SandboxJobSpec
+from aegis_cloud.response_proposals import (
+    ProposalCreate,
+    ProposalDecision,
+    create_proposal,
+    decide_proposal,
+)
 from aegis_cloud.security import AuthenticatedOperator
-from aegis_cloud.sql_broker_authorization import SqlBrokerAuthorizationKeyStore
+from aegis_cloud.sql_broker_authorization import (
+    SqlBrokerAuthorizationKeyStore,
+    SqlEd25519AuthorizationVerifier,
+)
 from aegis_cloud.sql_broker_job_store import SqlBrokerJobStore
 from aegis_cloud.sql_broker_recovery_evidence_store import (
     GENESIS_HASH,
@@ -952,3 +966,166 @@ def test_postgres_replay_cleanup_rejects_invalid_bounds(db_session):
         store.purge_expired(batch_size=True)
     with pytest.raises(BrokerReplayStoreError, match="timezone-aware"):
         store.purge_expired(now=datetime.now())
+
+
+
+def test_postgres_full_broker_admission_uses_real_key_proposal_and_replay_stores(
+    db_session,
+):
+    tenant_id = create_tenant(db_session)
+    proposer = Operator(
+        email=f"{uuid4()}@example.test",
+        display_name="Execution proposer",
+        token_hash="p" * 64,
+    )
+    approver = Operator(
+        email=f"{uuid4()}@example.test",
+        display_name="Execution approver",
+        token_hash="q" * 64,
+    )
+    agent = Agent(
+        organization_id=tenant_id,
+        name="Approved target agent",
+        token_hash="r" * 64,
+    )
+    db_session.add_all([proposer, approver, agent])
+    db_session.flush()
+    incident = Incident(
+        organization_id=tenant_id,
+        fingerprint="e" * 64,
+        title="Broker admission integration incident",
+        summary="Test-only incident for broker authorization.",
+        severity="medium",
+        confidence="high",
+        status="investigating",
+        correlation_window_start=utc_now(),
+        correlation_window_end=utc_now(),
+        first_seen=utc_now(),
+        last_seen=utc_now(),
+    )
+    db_session.add(incident)
+    db_session.add_all(
+        [
+            OrganizationMembership(
+                organization_id=tenant_id,
+                operator_id=proposer.id,
+                role="admin",
+                is_active=True,
+            ),
+            OrganizationMembership(
+                organization_id=tenant_id,
+                operator_id=approver.id,
+                role="admin",
+                is_active=True,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    proposer_identity = AuthenticatedOperator(proposer.id, tenant_id, "admin")
+    approver_identity = AuthenticatedOperator(approver.id, tenant_id, "admin")
+    proposal = create_proposal(
+        db_session,
+        proposer_identity,
+        incident.id,
+        ProposalCreate(
+            action="agent.revoke",
+            agent_id=agent.id,
+            rationale="Contain the test incident.",
+        ),
+    )
+    approved = decide_proposal(
+        db_session,
+        approver_identity,
+        proposal.proposal_id,
+        ProposalDecision(decision="approve", note="Approved for test admission."),
+    )
+    assert approved.status == "approved"
+
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    issued_at = datetime.now(UTC)
+    key_store = SqlBrokerAuthorizationKeyStore(db_session)
+    key_store.register(
+        tenant_id=tenant_id,
+        key_id="integration-key-01",
+        audience="aegis-host-broker",
+        public_key=public_key,
+        valid_from=issued_at - timedelta(seconds=5),
+        valid_until=issued_at + timedelta(days=30),
+        actor=approver_identity,
+    )
+    db_session.commit()
+
+    expires_at = min(issued_at + timedelta(minutes=2), approved.expires_at)
+    envelope = BrokerAuthorizationEnvelope(
+        protocol_version="v1",
+        audience="aegis-host-broker",
+        key_id="integration-key-01",
+        tenant_id=tenant_id,
+        request_id=approved.request_id,
+        proposal_id=approved.proposal_id,
+        action=approved.action,
+        target_ref=agent.id,
+        policy_version=approved.policy_version,
+        nonce=uuid4(),
+        issued_at=issued_at,
+        expires_at=expires_at,
+        signature="A" * 43,
+    )
+    job = SandboxJobSpec(
+        tenant_id=tenant_id,
+        request_id=approved.request_id,
+        action=approved.action,
+        target_ref=agent.id,
+        policy_version=approved.policy_version,
+        image_digest="sha256:" + "d" * 64,
+        timeout_seconds=60,
+        cpu_millis=500,
+        memory_mb=256,
+        disk_mb=128,
+        network_egress="deny",
+    )
+    request = BrokerJobRequest(
+        envelope=envelope,
+        job=job,
+        idempotency_key=uuid4(),
+    )
+
+    class LocalIntegrationSigner:
+        def sign(self, key_id: str, message: bytes) -> bytes:
+            assert key_id == "integration-key-01"
+            return private_key.sign(message)
+
+    signed_request = sign_broker_request(
+        request, signer=LocalIntegrationSigner()
+    )
+    dependencies = {
+        "session": db_session,
+        "signature_verifier": SqlEd25519AuthorizationVerifier(db_session),
+        "replay_store": SqlBrokerReplayStore(db_session),
+        "proposal_verifier": SqlApprovedProposalVerifier(
+            db_session, current_policy_version="policy-v1"
+        ),
+        "expected_audience": "aegis-host-broker",
+        "now": issued_at,
+    }
+
+    reservation = admit_broker_request(signed_request, **dependencies)
+    db_session.commit()
+    assert reservation.disposition == ReservationDisposition.CREATED
+
+    with pytest.raises(ValueError, match="nonce has already been used"):
+        admit_broker_request(signed_request, **dependencies)
+    db_session.rollback()
+
+    tampered = signed_request.model_copy(
+        update={
+            "job": signed_request.job.model_copy(
+                update={"cpu_millis": signed_request.job.cpu_millis + 100}
+            )
+        }
+    )
+    with pytest.raises(ValueError, match="signature is invalid"):
+        admit_broker_request(tampered, **dependencies)
+    db_session.rollback()
