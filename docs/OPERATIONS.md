@@ -98,3 +98,11 @@ Do not use real customer telemetry during this foundation stage.
 - Agent credential lifecycle operations and operator token rotation/revocation are available only through trusted local CLI commands; there is no public operator token-management endpoint.
 - Audit records are transactionally coupled to event acceptance but are not tamper-proof.
 - Production PostgreSQL, TLS termination, secrets management, backups, monitoring, quotas, and retention must be configured and independently tested before any real deployment.
+
+## Request-size boundary
+
+The API applies a streaming 1 MiB HTTP request-body limit before route parsing.
+Requests with a declared or streamed body larger than this limit are rejected
+with HTTP 413. The telemetry event schema applies its own smaller 256 KiB
+payload limit. These limits reduce oversized-body exposure; they are not rate
+limits, tenant quotas, or a substitute for upstream connection/time limits.
