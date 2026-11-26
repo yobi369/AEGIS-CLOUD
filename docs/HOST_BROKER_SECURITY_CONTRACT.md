@@ -229,7 +229,9 @@ key-custody design, IPC peer authentication, and independent security review.
 Migration `0014_broker_auth_keys` adds a tenant-scoped Ed25519 public-key
 registry. The SQL verifier requires the exact tenant, key ID, audience, issue
 time, and request expiry to fit the registered key's validity window, and
-rejects revoked or unknown keys. The key-management store permits only
+rejects revoked or unknown keys. The protocol also exposes a signer interface
+and helper that asks an external signer to sign the complete canonical request;
+it rejects malformed Ed25519 signature lengths and never handles private keys. The key-management store permits only
 `operator.manage` actors in the same tenant to register or revoke keys.
 Registration is audited, key material and metadata are immutable in PostgreSQL,
 and revocation is one-way. The creator is also protected by a composite foreign key requiring an operator
