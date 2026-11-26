@@ -246,7 +246,8 @@ def archive_signed_checkpoint(
         f"broker-recovery/{checkpoint.tenant_id}/{checkpoint.job_id}/"
         f"{checkpoint.sequence:020d}-{checkpoint.terminal_hash}.json"
     )
-    required_until = checkpoint.checkpointed_at + minimum_retention
+    retention_anchor = max(checkpoint.checkpointed_at, datetime.now(UTC))
+    required_until = retention_anchor + minimum_retention
     receipt = archive.put_if_absent(
         object_key=object_key,
         body=body,
