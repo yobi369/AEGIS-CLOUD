@@ -142,8 +142,6 @@ def canonical_checkpoint_payload(
 
 def create_signed_checkpoint(
     *,
-    tenant_id: UUID,
-    job_id: UUID,
     sequence: int,
     verification: RecoveryEvidenceVerification,
     key_id: str,
@@ -165,8 +163,8 @@ def create_signed_checkpoint(
         raise RecoveryCheckpointError("checkpointed_at must be timezone-aware")
     observed_at = observed_at.astimezone(UTC)
     payload = canonical_checkpoint_payload(
-        tenant_id=tenant_id,
-        job_id=job_id,
+        tenant_id=verification.tenant_id,
+        job_id=verification.job_id,
         sequence=sequence,
         terminal_hash=verification.terminal_hash,
         checkpointed_at=observed_at,
@@ -175,8 +173,8 @@ def create_signed_checkpoint(
     signature = signer.sign(key_id=key_id, payload=payload)
     encoded_signature = base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
     return RecoveryEvidenceCheckpoint(
-        tenant_id=tenant_id,
-        job_id=job_id,
+        tenant_id=verification.tenant_id,
+        job_id=verification.job_id,
         sequence=sequence,
         terminal_hash=verification.terminal_hash,
         checkpointed_at=observed_at,
