@@ -92,3 +92,12 @@ No S3 Object Lock, Azure immutable blob, GCS retention-lock, or other provider
 adapter is configured. The receipt is only as trustworthy as the external
 provider adapter and its credentials; independent verification and retention
 monitoring remain required.
+
+### Checkpoint identity binding
+
+A chain-verification result carries the exact tenant and job identifiers that
+were queried. Checkpoint creation derives those identifiers from the verification
+result rather than accepting caller-supplied identity labels. This prevents a
+valid terminal hash from being signed under a different tenant/job context.
+The checkpoint still represents a signed statement by the key holder; it is
+not proof that the evidence source or host itself is trustworthy.
