@@ -703,7 +703,7 @@ def test_postgres_replay_store_consumes_nonce_once_and_scopes_by_key(db_session)
 
     assert store.consume(scope_id="tenant:one", key_id="broker-key-a", nonce=nonce, expires_at=expiry) is True
     db_session.commit()
-    assert store.consume(key_id="broker-key-a", nonce=nonce, expires_at=expiry) is False
+    assert store.consume(scope_id="tenant:one", key_id="broker-key-a", nonce=nonce, expires_at=expiry) is False
     assert store.consume(scope_id="tenant:one", key_id="broker-key-b", nonce=nonce, expires_at=expiry) is True
     db_session.rollback()
 
@@ -753,6 +753,7 @@ def test_postgres_replay_store_rejects_non_postgres(db_session):
         pytest.skip("PostgreSQL is required for this replay-store test")
     with pytest.raises(BrokerReplayStoreError, match="requires PostgreSQL"):
         SqlBrokerReplayStore(db_session).consume(
+            scope_id="tenant:test",
             key_id="broker-key",
             nonce=uuid4(),
             expires_at=datetime.now(UTC) + timedelta(minutes=1),
