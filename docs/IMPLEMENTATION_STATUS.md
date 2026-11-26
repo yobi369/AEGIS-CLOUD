@@ -87,7 +87,7 @@ Do not deploy this foundation as a production security service until deployment 
 
 Host broker security contract (design only): [Host runtime broker security contract](HOST_BROKER_SECURITY_CONTRACT.md).
 
-Non-privileged broker protocol and SQL authorization components: `aegis_cloud.host_broker_protocol`, `aegis_cloud.sql_broker_authorization`, and `aegis_cloud.sql_broker_replay_store`; no broker daemon or host operations exist.
+Non-privileged broker protocol and SQL authorization components: `aegis_cloud.host_broker_protocol`, `aegis_cloud.sql_broker_authorization`, `aegis_cloud.sql_broker_replay_store`, and `aegis_cloud.broker_ipc_protocol`; no broker daemon or host operations exist.
 
 Broker job-state and idempotency contract: [Broker job-state and idempotency](BROKER_JOB_STATE_IDEMPOTENCY.md).
 
