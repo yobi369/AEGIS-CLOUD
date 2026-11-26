@@ -1121,6 +1121,7 @@ def test_postgres_full_broker_admission_uses_real_key_proposal_and_replay_stores
     reservation = admit_broker_request(signed_request, **dependencies)
     db_session.commit()
     assert reservation.disposition == ReservationDisposition.CREATED
+    assert agent.revoked_at is None  # Admission reserves; it never executes the action.
 
     with pytest.raises(ValueError, match="nonce has already been used"):
         admit_broker_request(signed_request, **dependencies)
