@@ -1,6 +1,21 @@
 """Streaming ASGI request-body limits for the public API boundary."""
 
-import starlette.responses
+_INVALID_LENGTH_BODY = b'{"detail":"Invalid Content-Length header"}'
+_TOO_LARGE_BODY = b'{"detail":"Request body exceeds the configured limit"}'
+
+
+async def _send_json(send, *, status_code: int, body: bytes) -> None:
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status_code,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode("ascii")),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
 
 
 DEFAULT_MAX_REQUEST_BODY_BYTES = 1_048_576
@@ -37,10 +52,7 @@ class RequestBodyLimitMiddleware:
             try:
                 declared_length = int(content_lengths[0])
             except (TypeError, ValueError):
-                response = starlette.responses.JSONResponse(
-                    {"detail": "Invalid Content-Length header"}, status_code=400
-                )
-                await response(scope, receive, send)
+                await _send_json(send, status_code=400, body=_INVALID_LENGTH_BODY)
                 return
             if declared_length < 0:
                 response = starlette.responses.JSONResponse(
@@ -49,11 +61,7 @@ class RequestBodyLimitMiddleware:
                 await response(scope, receive, send)
                 return
             if declared_length > self.max_body_bytes:
-                response = starlette.responses.JSONResponse(
-                    {"detail": "Request body exceeds the configured limit"},
-                    status_code=413,
-                )
-                await response(scope, receive, send)
+                await _send_json(send, status_code=413, body=_TOO_LARGE_BODY)
                 return
 
         received_bytes = 0
@@ -81,11 +89,9 @@ class RequestBodyLimitMiddleware:
                 raise RuntimeError(
                     "request body exceeded limit after response headers were sent"
                 ) from None
-            response = starlette.responses.JSONResponse(
-                {"detail": "Request body exceeds the configured limit"},
-                status_code=413,
+            await _send_json(
+                tracked_send, status_code=413, body=_TOO_LARGE_BODY
             )
-            await response(scope, receive, tracked_send)
 
 
 class _RequestBodyTooLarge(Exception):
