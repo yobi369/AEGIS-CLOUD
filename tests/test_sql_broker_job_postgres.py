@@ -696,7 +696,7 @@ def test_postgres_concurrent_recovery_evidence_appends_are_sequenced(db_session)
 
 
 
-def test_postgres_replay_store_consumes_nonce_once_and_scopes_by_key(db_session):
+def test_postgres_replay_store_scopes_nonce_by_tenant_and_key(db_session):
     nonce = uuid4()
     expiry = datetime.now(UTC) + timedelta(minutes=3)
     store = SqlBrokerReplayStore(db_session)
@@ -704,6 +704,7 @@ def test_postgres_replay_store_consumes_nonce_once_and_scopes_by_key(db_session)
     assert store.consume(scope_id="tenant:one", key_id="broker-key-a", nonce=nonce, expires_at=expiry) is True
     db_session.commit()
     assert store.consume(scope_id="tenant:one", key_id="broker-key-a", nonce=nonce, expires_at=expiry) is False
+    assert store.consume(scope_id="tenant:two", key_id="broker-key-a", nonce=nonce, expires_at=expiry) is True
     assert store.consume(scope_id="tenant:one", key_id="broker-key-b", nonce=nonce, expires_at=expiry) is True
     db_session.rollback()
 
@@ -719,6 +720,7 @@ def test_postgres_replay_store_rejects_expired_or_naive_expiry(db_session):
         )
     with pytest.raises(BrokerReplayStoreError, match="future"):
         store.consume(
+            scope_id="tenant:test",
             key_id="broker-key",
             nonce=uuid4(),
             expires_at=datetime.now(UTC) - timedelta(seconds=1),
