@@ -18,7 +18,7 @@ TLS reverse proxy rather than forking a pre-created SQLAlchemy engine.
 
 ## Required deployment configuration
 
-Set `AEGIS_DATABASE_URL` through the deployment platform's secret manager.
+Set `AEGIS_DATABASE_URL` through the deployment platform's secret manager. Set `AEGIS_ALLOWED_HOSTS` to a JSON array of exact public API hostnames (and only the internal health-check hostname if required); production startup rejects an empty or wildcard allowlist.
 Use a managed PostgreSQL service with TLS certificate verification, for example
 `sslmode=verify-full` and an explicitly provisioned CA certificate path.
 Never commit database URLs, passwords, private keys, or tokens to the repository
