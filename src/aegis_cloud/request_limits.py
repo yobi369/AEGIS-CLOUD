@@ -1,7 +1,5 @@
 """Streaming ASGI request-body limits for the public API boundary."""
 
-from __future__ import annotations
-
 from starlette.responses import JSONResponse
 
 
@@ -82,7 +80,7 @@ class RequestBodyLimitMiddleware:
             if response_started:
                 raise RuntimeError(
                     "request body exceeded limit after response headers were sent"
-                )
+                ) from None
             response = JSONResponse(
                 {"detail": "Request body exceeds the configured limit"},
                 status_code=413,
