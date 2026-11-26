@@ -23,7 +23,7 @@ class BrokerAuthorizationKey(Base):
     __tablename__ = "broker_authorization_keys"
     __table_args__ = (
         CheckConstraint(
-            "octet_length(public_key) = 32",
+            "length(public_key) = 32",
             name="ck_broker_authorization_key_ed25519_length",
         ),
         CheckConstraint(
