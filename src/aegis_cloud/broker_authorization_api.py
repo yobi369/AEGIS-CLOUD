@@ -98,7 +98,8 @@ def _verify_key_registration_proof(
 ) -> None:
     try:
         signature = base64.b64decode(
-            request.proof_signature_base64url + "=",
+            request.proof_signature_base64url
+            + "=" * (-len(request.proof_signature_base64url) % 4),
             altchars=b"-_",
             validate=True,
         )
