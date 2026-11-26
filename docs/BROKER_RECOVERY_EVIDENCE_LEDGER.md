@@ -76,3 +76,19 @@ verification primitives only: it does not upload, schedule, timestamp through
 a trusted authority, or independently retain checkpoints. A valid signature
 proves that the holder of the corresponding private key signed these claims; it
 does not prove that the underlying host evidence is truthful.
+
+## External immutable checkpoint archive contract
+
+The checkpoint module now defines an `ImmutableCheckpointArchive` protocol and
+`archive_signed_checkpoint` helper. The adapter must write the deterministic
+tenant/job/sequence/hash object key with write-once semantics and return an
+object-lock receipt containing the version ID, retention deadline, lock status,
+and SHA-256 digest. The helper requires at least one year of retention, a
+confirmed lock, the exact object key, a version ID, and a digest matching the
+signed checkpoint bytes.
+
+This is an adapter contract and validation layer, not a deployed WORM backend.
+No S3 Object Lock, Azure immutable blob, GCS retention-lock, or other provider
+adapter is configured. The receipt is only as trustworthy as the external
+provider adapter and its credentials; independent verification and retention
+monitoring remain required.
