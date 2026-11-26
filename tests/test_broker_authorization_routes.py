@@ -184,6 +184,10 @@ def test_broker_key_routes_enforce_operator_permissions_and_tenant_scope(
         "/v1/broker/authorization-keys", json=payload, headers=auditor_headers
     )
     assert denied.status_code == 403
+    denied_inventory = client.get(
+        "/v1/broker/authorization-keys", headers=auditor_headers
+    )
+    assert denied_inventory.status_code == 403
 
     cross_tenant = client.post(
         "/v1/broker/authorization-keys",
