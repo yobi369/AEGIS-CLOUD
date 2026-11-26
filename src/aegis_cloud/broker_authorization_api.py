@@ -9,13 +9,15 @@ from uuid import UUID
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from fastapi import APIRouter, Depends, HTTPException, Path, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from aegis_cloud.authorization import AuthorizationDenied, Permission
 from aegis_cloud.db import get_db
+from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
 from aegis_cloud.security import AuthenticatedOperator, require_operator_permission
 from aegis_cloud.sql_broker_authorization import (
     BrokerAuthorizationKeyError,
@@ -56,6 +58,13 @@ class BrokerAuthorizationKeyRead(BaseModel):
     valid_until: datetime
     created_at: datetime
     created_by: UUID
+
+
+class BrokerAuthorizationKeyPage(BaseModel):
+    items: list[BrokerAuthorizationKeyRead]
+    total: int
+    limit: int
+    offset: int
 
 
 class BrokerAuthorizationKeyRevocation(BaseModel):
@@ -135,6 +144,51 @@ def _decode_public_key(encoded: str) -> bytes:
             detail="Ed25519 public key must decode to exactly 32 bytes.",
         )
     return decoded
+
+
+@router.get("", response_model=BrokerAuthorizationKeyPage)
+def list_broker_authorization_keys(
+    include_revoked: bool = Query(default=False),  # noqa: B008
+    limit: int = Query(default=50, ge=1, le=100),  # noqa: B008
+    offset: int = Query(default=0, ge=0),  # noqa: B008
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.OPERATOR_MANAGE)  # noqa: B008
+    ),
+) -> BrokerAuthorizationKeyPage:
+    """List only public key metadata for the authenticated tenant."""
+    filters = [BrokerAuthorizationKey.tenant_id == operator.organization_id]
+    if not include_revoked:
+        filters.append(BrokerAuthorizationKey.revoked_at.is_(None))
+    total = session.scalar(
+        select(func.count()).select_from(BrokerAuthorizationKey).where(*filters)
+    ) or 0
+    rows = session.scalars(
+        select(BrokerAuthorizationKey)
+        .where(*filters)
+        .order_by(
+            BrokerAuthorizationKey.created_at.desc(),
+            BrokerAuthorizationKey.key_id,
+        )
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return BrokerAuthorizationKeyPage(
+        items=[
+            BrokerAuthorizationKeyRead(
+                key_id=row.key_id,
+                audience=row.audience,
+                valid_from=row.valid_from,
+                valid_until=row.valid_until,
+                created_at=row.created_at,
+                created_by=row.created_by,
+            )
+            for row in rows
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post(
