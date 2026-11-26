@@ -26,9 +26,9 @@ class BrokerPeerCredentials(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    uid: int = Field(ge=0)
-    gid: int = Field(ge=0)
-    pid: int = Field(gt=0)
+    uid: int = Field(strict=True, ge=0)
+    gid: int = Field(strict=True, ge=0)
+    pid: int = Field(strict=True, gt=0)
 
 
 def validate_broker_peer(
@@ -38,12 +38,16 @@ def validate_broker_peer(
     allowed_gids: Iterable[int] | None = None,
 ) -> None:
     """Require the exact API service UID and, optionally, an allowlisted group."""
-    if expected_uid < 0:
+    if type(expected_uid) is not int or expected_uid < 0:
         raise BrokerIPCProtocolError("expected broker peer UID is invalid")
     if credentials.uid != expected_uid:
         raise BrokerIPCProtocolError("broker IPC peer UID is not authorized")
-    if allowed_gids is not None and credentials.gid not in frozenset(allowed_gids):
-        raise BrokerIPCProtocolError("broker IPC peer GID is not authorized")
+    if allowed_gids is not None:
+        permitted_gids = frozenset(allowed_gids)
+        if any(type(gid) is not int or gid < 0 for gid in permitted_gids):
+            raise BrokerIPCProtocolError("allowed broker peer GIDs are invalid")
+        if credentials.gid not in permitted_gids:
+            raise BrokerIPCProtocolError("broker IPC peer GID is not authorized")
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -88,10 +92,12 @@ def decode_broker_request_frame(frame: bytes) -> BrokerJobRequest:
         raise BrokerIPCProtocolError("broker IPC payload is not valid UTF-8") from exc
     except json.JSONDecodeError as exc:
         raise BrokerIPCProtocolError("broker IPC payload is not valid JSON") from exc
+    except RecursionError as exc:
+        raise BrokerIPCProtocolError("broker IPC payload nesting exceeds parser limits") from exc
 
     if not isinstance(parsed, dict):
         raise BrokerIPCProtocolError("broker IPC payload must be a JSON object")
     try:
         return BrokerJobRequest.model_validate(parsed)
-    except ValidationError as exc:
+    except (ValidationError, RecursionError) as exc:
         raise BrokerIPCProtocolError("broker IPC request schema is invalid") from exc
