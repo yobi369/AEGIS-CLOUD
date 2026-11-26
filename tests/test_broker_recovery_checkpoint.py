@@ -32,17 +32,37 @@ def make_verification(**overrides):
     return RecoveryEvidenceVerification(**values)
 
 
+class _StaticEvidenceStore:
+    def __init__(self, verification):
+        self.verification = verification
+
+    def verify(self, *, tenant_id, job_id):
+        return self.verification
+
+
+def make_signed_checkpoint(*, signer, key_id, sequence=3, verification=None, checkpointed_at=None):
+    result = verification or make_verification()
+    return create_signed_checkpoint(
+        tenant_id=result.tenant_id,
+        job_id=result.job_id,
+        sequence=sequence,
+        evidence_store=_StaticEvidenceStore(result),
+        key_id=key_id,
+        signer=signer,
+        checkpointed_at=checkpointed_at,
+    )
+
+
 def test_signed_checkpoint_round_trips_and_exports_deterministically():
     private_key = Ed25519PrivateKey.generate()
     signer = Ed25519CheckpointSigner({"test-key-1": private_key})
     tenant_id, job_id = uuid4(), uuid4()
     timestamp = datetime(2026, 11, 26, 9, 0, tzinfo=UTC)
 
-    checkpoint = create_signed_checkpoint(
-        sequence=3,
-        verification=make_verification(tenant_id=tenant_id, job_id=job_id),
-        key_id="test-key-1",
+    checkpoint = make_signed_checkpoint(
         signer=signer,
+        key_id="test-key-1",
+        verification=make_verification(tenant_id=tenant_id, job_id=job_id),
         checkpointed_at=timestamp,
     )
 
@@ -61,11 +81,9 @@ def test_signed_checkpoint_round_trips_and_exports_deterministically():
 def test_signed_checkpoint_rejects_tampered_claims_and_unknown_keys():
     private_key = Ed25519PrivateKey.generate()
     signer = Ed25519CheckpointSigner({"test-key-1": private_key})
-    checkpoint = create_signed_checkpoint(
-        sequence=3,
-        verification=make_verification(),
-        key_id="test-key-1",
+    checkpoint = make_signed_checkpoint(
         signer=signer,
+        key_id="test-key-1",
     )
 
     tampered = checkpoint.model_copy(update={"terminal_hash": "b" * 64})
@@ -81,35 +99,45 @@ def test_signed_checkpoint_rejects_tampered_claims_and_unknown_keys():
     assert unknown.reason == "untrusted_key_id"
 
 
+def test_signed_checkpoint_rejects_verifier_identity_mismatch():
+    private_key = Ed25519PrivateKey.generate()
+    verification = make_verification()
+    with pytest.raises(RecoveryCheckpointError, match="identity does not match"):
+        create_signed_checkpoint(
+            tenant_id=uuid4(),
+            job_id=verification.job_id,
+            sequence=3,
+            evidence_store=_StaticEvidenceStore(verification),
+            key_id="test-key-1",
+            signer=Ed25519CheckpointSigner({"test-key-1": private_key}),
+        )
+
+
 def test_signed_checkpoint_requires_a_valid_complete_chain():
     private_key = Ed25519PrivateKey.generate()
     signer = Ed25519CheckpointSigner({"test-key-1": private_key})
 
     with pytest.raises(RecoveryCheckpointError, match="invalid evidence chain"):
-        create_signed_checkpoint(
-            sequence=3,
-            verification=make_verification(valid=False),
-            key_id="test-key-1",
+        make_signed_checkpoint(
             signer=signer,
+            key_id="test-key-1",
+            verification=make_verification(valid=False),
         )
 
     with pytest.raises(RecoveryCheckpointError, match="does not match"):
-        create_signed_checkpoint(
-            sequence=4,
-            verification=make_verification(),
-            key_id="test-key-1",
+        make_signed_checkpoint(
             signer=signer,
+            key_id="test-key-1",
+            sequence=4,
         )
 
 
 def test_signed_checkpoint_requires_available_signing_key():
     signer = Ed25519CheckpointSigner({})
     with pytest.raises(RecoveryCheckpointError, match="unavailable"):
-        create_signed_checkpoint(
-            sequence=3,
-            verification=make_verification(),
-            key_id="missing-key",
+        make_signed_checkpoint(
             signer=signer,
+            key_id="missing-key",
         )
 
 
@@ -133,11 +161,9 @@ class _FakeImmutableArchive:
 
 def make_checkpoint(checkpointed_at=None):
     private_key = Ed25519PrivateKey.generate()
-    return create_signed_checkpoint(
-        sequence=3,
-        verification=make_verification(),
-        key_id="archive-test-key",
+    return make_signed_checkpoint(
         signer=Ed25519CheckpointSigner({"archive-test-key": private_key}),
+        key_id="archive-test-key",
         checkpointed_at=checkpointed_at or datetime.now(UTC),
     )
 
