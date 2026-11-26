@@ -13,6 +13,7 @@ from aegis_cloud.host_broker_protocol import (
     BrokerJobRequest,
     BrokerProtocolError,
     Ed25519AuthorizationVerifier,
+    TrustedAuthorizationKey,
     canonical_authorization_payload,
     canonical_broker_request_payload,
     validate_broker_request,
@@ -21,12 +22,12 @@ from aegis_cloud.sandbox_runtime import SandboxJobSpec
 
 
 class AcceptVerifier:
-    def verify(self, key_id: str, message: bytes, signature: str) -> bool:
+    def verify(self, key_id: str, message: bytes, signature: str, **_context) -> bool:
         return key_id == "test-key" and signature == "A" * 43 and bool(message)
 
 
 class RejectVerifier:
-    def verify(self, key_id: str, message: bytes, signature: str) -> bool:
+    def verify(self, key_id: str, message: bytes, signature: str, **_context) -> bool:
         return False
 
 
@@ -221,7 +222,17 @@ def test_ed25519_signature_binds_complete_job_spec_and_idempotency_key():
             )
         }
     )
-    verifier = Ed25519AuthorizationVerifier({"test-key": public_key})
+    verifier = Ed25519AuthorizationVerifier(
+        {
+            (request.envelope.tenant_id, "test-key"): TrustedAuthorizationKey(
+                tenant_id=request.envelope.tenant_id,
+                audience="aegis-host-broker",
+                public_key=public_key,
+                valid_from=request.envelope.issued_at - timedelta(minutes=1),
+                valid_until=request.envelope.expires_at + timedelta(minutes=1),
+            )
+        }
+    )
 
     fingerprint = validate_broker_request(
         signed_request,
