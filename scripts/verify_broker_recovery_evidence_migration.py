@@ -31,6 +31,14 @@ def main() -> int:
                   AND trigger.tgenabled = 'O'
             )
         """,
+        "broker_authorization_key_creator_tenant_fk": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'fk_broker_authorization_key_creator_membership'
+                  AND conrelid = 'public.broker_authorization_keys'::regclass
+                  AND contype = 'f'
+            )
+        """,
         "broker_authorization_key_public_key_constraint": """
             SELECT EXISTS (
                 SELECT 1 FROM pg_constraint
