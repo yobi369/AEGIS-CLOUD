@@ -729,6 +729,30 @@ def test_postgres_replay_store_scopes_nonce_by_tenant_and_key(db_session):
     db_session.rollback()
 
 
+
+def test_postgres_replay_store_preserves_legacy_nonce_replay_protection(db_session):
+    nonce = uuid4()
+    expiry = datetime.now(UTC) + timedelta(minutes=3)
+    db_session.add(
+        BrokerAuthorizationNonce(
+            scope_id="legacy-global",
+            key_id="legacy-key",
+            nonce=nonce,
+            expires_at=expiry,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db_session.commit()
+
+    assert SqlBrokerReplayStore(db_session).consume(
+        scope_id="tenant:migrated",
+        key_id="legacy-key",
+        nonce=nonce,
+        expires_at=expiry,
+    ) is False
+
+
+
 def test_postgres_replay_store_rejects_expired_or_naive_expiry(db_session):
     store = SqlBrokerReplayStore(db_session)
     with pytest.raises(BrokerReplayStoreError, match="timezone-aware"):
