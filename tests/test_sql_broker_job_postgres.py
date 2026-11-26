@@ -11,7 +11,6 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
 from aegis_cloud.broker_admission import BrokerAdmissionError, admit_broker_request
-from aegis_cloud.broker_authorization_nonce_model import BrokerAuthorizationNonce
 from aegis_cloud.broker_job_event_model import BrokerJobEvent
 from aegis_cloud.broker_job_state import (
     BrokerIdempotencyConflict,
