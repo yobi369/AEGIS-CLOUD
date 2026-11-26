@@ -14,8 +14,19 @@ def main() -> int:
     engine = create_engine(database_url)
     checks = {
         "migration_head": """
-            SELECT version_num = '0011_broker_recovery_evidence'
+            SELECT version_num = '0012_broker_authorization_nonces'
             FROM alembic_version
+        """,
+        "authorization_nonce_table": """
+            SELECT to_regclass('public.broker_authorization_nonces') IS NOT NULL
+        """,
+        "authorization_nonce_expiry_index": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_indexes
+                WHERE schemaname = 'public'
+                  AND tablename = 'broker_authorization_nonces'
+                  AND indexname = 'ix_broker_authorization_nonces_expires_at'
+            )
         """,
         "evidence_table": """
             SELECT to_regclass('public.broker_recovery_evidence') IS NOT NULL
