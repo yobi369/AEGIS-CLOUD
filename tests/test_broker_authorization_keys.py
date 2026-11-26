@@ -13,7 +13,7 @@ from aegis_cloud.host_broker_protocol import (
     Ed25519AuthorizationVerifier,
     TrustedAuthorizationKey,
 )
-from aegis_cloud.models import AuditRecord, Operator, Organization
+from aegis_cloud.models import AuditRecord, Operator, Organization, OrganizationMembership
 from aegis_cloud.security import AuthenticatedOperator
 from aegis_cloud.sql_broker_authorization import (
     BrokerAuthorizationKeyError,
@@ -30,6 +30,15 @@ def create_actor(session, role="admin"):
         token_hash="f" * 64,
     )
     session.add_all([organization, operator])
+    session.flush()
+    session.add(
+        OrganizationMembership(
+            organization_id=organization.id,
+            operator_id=operator.id,
+            role=role,
+            is_active=True,
+        )
+    )
     session.commit()
     return organization.id, AuthenticatedOperator(operator.id, organization.id, role)
 
