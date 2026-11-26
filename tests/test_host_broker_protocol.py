@@ -1,5 +1,4 @@
 """Tests for non-privileged host-broker protocol contracts."""
-import base64
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -14,6 +13,7 @@ from aegis_cloud.host_broker_protocol import (
     BrokerProtocolError,
     Ed25519AuthorizationVerifier,
     TrustedAuthorizationKey,
+    sign_broker_request,
     canonical_authorization_payload,
     canonical_broker_request_payload,
     validate_broker_request,
@@ -213,15 +213,13 @@ def test_ed25519_signature_binds_complete_job_spec_and_idempotency_key():
         Encoding.Raw, PublicFormat.Raw
     )
     request, now = make_request()
-    payload = canonical_broker_request_payload(request)
-    signature = base64.urlsafe_b64encode(private_key.sign(payload)).decode().rstrip("=")
-    signed_request = request.model_copy(
-        update={
-            "envelope": request.envelope.model_copy(
-                update={"signature": signature}
-            )
-        }
-    )
+
+    class LocalTestSigner:
+        def sign(self, key_id: str, message: bytes) -> bytes:
+            assert key_id == "test-key"
+            return private_key.sign(message)
+
+    signed_request = sign_broker_request(request, signer=LocalTestSigner())
     verifier = Ed25519AuthorizationVerifier(
         {
             (request.envelope.tenant_id, "test-key"): TrustedAuthorizationKey(
@@ -271,6 +269,16 @@ def test_ed25519_signature_binds_complete_job_spec_and_idempotency_key():
             now=now,
         )
 
+
+def test_external_broker_signer_rejects_malformed_signature():
+    request, _ = make_request()
+
+    class MalformedSigner:
+        def sign(self, key_id: str, message: bytes) -> bytes:
+            return b"short"
+
+    with pytest.raises(BrokerProtocolError, match="malformed signature"):
+        sign_broker_request(request, signer=MalformedSigner())
 
 def test_ed25519_authorization_verifier_rejects_unknown_key_and_bad_signature():
     tenant_id = uuid4()
