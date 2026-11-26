@@ -1,0 +1,212 @@
+"""HTTP authorization tests for broker public-key administration routes."""
+
+import base64
+import os
+import secrets
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
+
+from aegis_cloud.config import Settings
+from aegis_cloud.main import create_app
+from aegis_cloud.models import (
+    AuditRecord,
+    Base,
+    Operator,
+    Organization,
+    OrganizationMembership,
+)
+from aegis_cloud.security import hash_token
+from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
+
+
+@pytest.fixture
+def broker_key_api_environment():
+    database_url = os.environ.get("AEGIS_TEST_DATABASE_URL", "sqlite://")
+    app = create_app(Settings(environment="test", database_url=database_url))
+    Base.metadata.drop_all(app.state.engine)
+    Base.metadata.create_all(app.state.engine)
+    factory = sessionmaker(bind=app.state.engine, expire_on_commit=False)
+
+    with factory() as session:
+        org_one = Organization(name="Broker Key API Tenant One")
+        org_two = Organization(name="Broker Key API Tenant Two")
+        admin_token = secrets.token_urlsafe(32)
+        auditor_token = secrets.token_urlsafe(32)
+        admin = Operator(
+            email="broker-key-admin@example.test",
+            display_name="Broker Key Admin",
+            token_hash=hash_token(admin_token),
+        )
+        auditor = Operator(
+            email="broker-key-auditor@example.test",
+            display_name="Broker Key Auditor",
+            token_hash=hash_token(auditor_token),
+        )
+        session.add_all([org_one, org_two, admin, auditor])
+        session.flush()
+        session.add_all(
+            [
+                OrganizationMembership(
+                    organization_id=org_one.id,
+                    operator_id=admin.id,
+                    role="admin",
+                    is_active=True,
+                ),
+                OrganizationMembership(
+                    organization_id=org_one.id,
+                    operator_id=auditor.id,
+                    role="auditor",
+                    is_active=True,
+                ),
+            ]
+        )
+        session.commit()
+        values = {
+            "org_one_id": org_one.id,
+            "org_two_id": org_two.id,
+            "admin_id": admin.id,
+            "admin_token": admin_token,
+            "auditor_token": auditor_token,
+        }
+
+    try:
+        yield TestClient(app), factory, values
+    finally:
+        Base.metadata.drop_all(app.state.engine)
+        app.state.engine.dispose()
+
+
+def headers(token, organization_id):
+    return {
+        "Authorization": f"Bearer {token}",
+        "X-AEGIS-Organization": str(organization_id),
+    }
+
+
+def key_payload(key_id="api-key-01"):
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    now = datetime.now(UTC)
+    return {
+        "key_id": key_id,
+        "audience": "aegis-host-broker",
+        "public_key_base64url": base64.urlsafe_b64encode(public_key).decode().rstrip("="),
+        "valid_from": (now - timedelta(seconds=5)).isoformat(),
+        "valid_until": (now + timedelta(days=30)).isoformat(),
+    }
+
+
+def test_admin_can_register_and_revoke_public_key_with_audit(
+    broker_key_api_environment,
+):
+    client, factory, values = broker_key_api_environment
+    auth = headers(values["admin_token"], values["org_one_id"])
+    payload = key_payload()
+
+    created = client.post("/v1/broker/authorization-keys", json=payload, headers=auth)
+    assert created.status_code == 201
+    assert created.json()["key_id"] == payload["key_id"]
+    assert created.json()["audience"] == payload["audience"]
+    assert "public_key" not in created.text
+    assert "private_key" not in created.text
+
+    with factory() as session:
+        registered = session.scalar(
+            select(BrokerAuthorizationKey).where(
+                BrokerAuthorizationKey.tenant_id == values["org_one_id"],
+                BrokerAuthorizationKey.key_id == payload["key_id"],
+            )
+        )
+        assert registered is not None
+        assert registered.created_by == values["admin_id"]
+        audit = session.scalar(
+            select(AuditRecord).where(
+                AuditRecord.action == "broker.authorization_key.registered"
+            )
+        )
+        assert audit is not None
+        assert audit.actor_id == values["admin_id"]
+
+    revoked = client.delete(
+        f"/v1/broker/authorization-keys/{payload['key_id']}", headers=auth
+    )
+    assert revoked.status_code == 200
+    assert revoked.json() == {"key_id": payload["key_id"], "revoked": True}
+
+    repeated = client.delete(
+        f"/v1/broker/authorization-keys/{payload['key_id']}", headers=auth
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["revoked"] is False
+
+
+def test_broker_key_routes_enforce_operator_permissions_and_tenant_scope(
+    broker_key_api_environment,
+):
+    client, factory, values = broker_key_api_environment
+    payload = key_payload()
+
+    auditor_headers = headers(values["auditor_token"], values["org_one_id"])
+    denied = client.post(
+        "/v1/broker/authorization-keys", json=payload, headers=auditor_headers
+    )
+    assert denied.status_code == 403
+
+    cross_tenant = client.post(
+        "/v1/broker/authorization-keys",
+        json=payload,
+        headers=headers(values["admin_token"], values["org_two_id"]),
+    )
+    assert cross_tenant.status_code == 403
+
+    with factory() as session:
+        assert session.scalar(select(BrokerAuthorizationKey)) is None
+        assert session.scalar(select(AuditRecord)) is None
+
+
+def test_broker_key_routes_reject_invalid_key_material_and_lifetime(
+    broker_key_api_environment,
+):
+    client, _factory, values = broker_key_api_environment
+    auth = headers(values["admin_token"], values["org_one_id"])
+
+    invalid_key = key_payload()
+    invalid_key["public_key_base64url"] = "not-a-valid-public-key"
+    response = client.post(
+        "/v1/broker/authorization-keys", json=invalid_key, headers=auth
+    )
+    assert response.status_code == 422
+
+    long_lifetime = key_payload("too-long")
+    long_lifetime["valid_until"] = (
+        datetime.now(UTC) + timedelta(days=91)
+    ).isoformat()
+    response = client.post(
+        "/v1/broker/authorization-keys", json=long_lifetime, headers=auth
+    )
+    assert response.status_code == 422
+
+    with_private_key = key_payload("extra-private")
+    with_private_key["private_key"] = "must-never-be-accepted"
+    response = client.post(
+        "/v1/broker/authorization-keys", json=with_private_key, headers=auth
+    )
+    assert response.status_code == 422
+
+
+def test_broker_key_routes_reject_duplicate_key_ids(broker_key_api_environment):
+    client, _factory, values = broker_key_api_environment
+    auth = headers(values["admin_token"], values["org_one_id"])
+    payload = key_payload()
+
+    first = client.post("/v1/broker/authorization-keys", json=payload, headers=auth)
+    second = client.post("/v1/broker/authorization-keys", json=payload, headers=auth)
+
+    assert first.status_code == 201
+    assert second.status_code == 409
