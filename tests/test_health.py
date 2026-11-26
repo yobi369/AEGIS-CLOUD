@@ -62,6 +62,7 @@ def test_production_accepts_tls_protected_postgresql():
         database_url=(
             "postgresql+psycopg://aegis:secret@db.example/aegis?sslmode=verify-full"
         ),
+        allowed_hosts=["api.example.com"],
     )
     assert settings.environment == "production"
 
@@ -73,8 +74,11 @@ def test_production_disables_openapi_docs_and_sets_strict_browser_headers():
             "postgresql+psycopg://aegis:secret@db.example/aegis"
             "?sslmode=verify-full"
         ),
+        allowed_hosts=["api.example.com"],
     )
-    client = TestClient(create_app(settings))
+    client = TestClient(
+        create_app(settings), base_url="https://api.example.com"
+    )
 
     for path in ("/openapi.json", "/docs", "/redoc"):
         response = client.get(path)
@@ -107,3 +111,43 @@ def test_application_shutdown_disposes_database_engine(monkeypatch):
         assert client.get("/health").status_code == 200
 
     assert engine in disposed
+
+
+def test_production_requires_explicit_non_wildcard_host_allowlist():
+    database_url = (
+        "postgresql+psycopg://aegis:secret@db.example/aegis?sslmode=verify-full"
+    )
+    try:
+        Settings(environment="production", database_url=database_url)
+    except ValueError as exc:
+        assert "AEGIS_ALLOWED_HOSTS" in str(exc)
+    else:
+        raise AssertionError("production configuration accepted an empty host allowlist")
+
+    try:
+        Settings(
+            environment="production",
+            database_url=database_url,
+            allowed_hosts=["*"],
+        )
+    except ValueError as exc:
+        assert "explicit hostnames" in str(exc)
+    else:
+        raise AssertionError("production configuration accepted a wildcard host")
+
+
+def test_production_host_middleware_rejects_unlisted_hosts():
+    settings = Settings(
+        environment="production",
+        database_url=(
+            "postgresql+psycopg://aegis:secret@db.example/aegis"
+            "?sslmode=verify-full"
+        ),
+        allowed_hosts=["api.example.com"],
+    )
+    client = TestClient(
+        create_app(settings), base_url="https://api.example.com"
+    )
+    assert client.get("/health").status_code == 200
+    rejected = client.get("/health", headers={"host": "attacker.example"})
+    assert rejected.status_code == 400
