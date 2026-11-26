@@ -234,7 +234,7 @@ class Ed25519HostPreflightVerifier:
             ) from exc
 
         challenge_scope = hashlib.sha256(
-            f"{attestation.snapshot.host_ref}:{attestation.key_id}".encode("utf-8")
+            f"{attestation.snapshot.host_ref}:{attestation.key_id}".encode()
         ).hexdigest()
         try:
             consumed = replay_store.consume(
