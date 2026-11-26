@@ -25,7 +25,9 @@ class SqlBrokerReplayStore:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def consume(self, *, scope_id: str, key_id: str, nonce: UUID, expires_at: datetime) -> bool:
+    def consume(
+        self, *, scope_id: str, key_id: str, nonce: UUID, expires_at: datetime
+    ) -> bool:
         if self._session.get_bind().dialect.name != "postgresql":
             raise BrokerReplayStoreError(
                 "durable broker replay protection requires PostgreSQL"
@@ -103,7 +105,11 @@ class SqlBrokerReplayStore:
                     BrokerAuthorizationNonce.key_id,
                     BrokerAuthorizationNonce.nonce,
                 ).in_(
-                    select(expired_batch.c.scope_id, expired_batch.c.key_id, expired_batch.c.nonce)
+                    select(
+                        expired_batch.c.scope_id,
+                        expired_batch.c.key_id,
+                        expired_batch.c.nonce,
+                    )
                 )
             )
             .returning(BrokerAuthorizationNonce.nonce)
