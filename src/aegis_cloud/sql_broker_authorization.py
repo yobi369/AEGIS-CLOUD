@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from aegis_cloud.authorization import Permission, require_permission
 from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
-from aegis_cloud.models import AuditRecord
+from aegis_cloud.models import AuditRecord, Operator, Organization, OrganizationMembership
 from aegis_cloud.security import AuthenticatedOperator
 
 
@@ -34,11 +34,37 @@ class SqlBrokerAuthorizationKeyStore:
         self._session = session
         self._maximum_lifetime = maximum_lifetime
 
-    @staticmethod
-    def _authorize_actor(actor: AuthenticatedOperator, tenant_id: UUID) -> None:
+    def _authorize_actor(self, actor: AuthenticatedOperator, tenant_id: UUID) -> None:
         if actor.organization_id != tenant_id:
             raise BrokerAuthorizationKeyError("key administration is tenant-scoped")
         require_permission(actor.role, Permission.OPERATOR_MANAGE)
+        organization = self._session.scalar(
+            select(Organization.id).where(
+                Organization.id == tenant_id,
+                Organization.is_active.is_(True),
+            )
+        )
+        operator = self._session.scalar(
+            select(Operator.id).where(
+                Operator.id == actor.operator_id,
+                Operator.is_active.is_(True),
+                Operator.revoked_at.is_(None),
+            )
+        )
+        membership = self._session.scalar(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == tenant_id,
+                OrganizationMembership.operator_id == actor.operator_id,
+                OrganizationMembership.is_active.is_(True),
+            )
+        )
+        if organization is None or operator is None or membership is None:
+            raise BrokerAuthorizationKeyError(
+                "key administrator identity or membership is inactive"
+            )
+        if membership.role != actor.role:
+            raise BrokerAuthorizationKeyError("key administrator role is stale")
+        require_permission(membership.role, Permission.OPERATOR_MANAGE)
 
     def register(
         self,
