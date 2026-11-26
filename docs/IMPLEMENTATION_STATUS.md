@@ -123,3 +123,5 @@ Broker crash-recovery contract: [Broker crash recovery](BROKER_CRASH_RECOVERY_CO
 - [x] Production HTTP surface hardening: disable Swagger, ReDoc, and the OpenAPI schema endpoint in production; add production-only HSTS and a restrictive API Content Security Policy, plus cross-domain policy headers. Production configuration and endpoint/header behavior passed Python 3.11 and 3.12 CI tests.
 
 - [x] Application lifecycle now disposes the SQLAlchemy engine and connection pool on ASGI shutdown; lifecycle cleanup test passed in Python 3.11 and 3.12 CI.
+
+- [x] Production API container baseline: minimal Python image, production-default configuration, non-root UID/GID 10001, no .env or database files in build context, and no host privileges. CI builds and starts the image under a read-only root filesystem, tmpfs-only /tmp, dropped capabilities, and no-new-privileges; it verifies the liveness endpoint and production OpenAPI schema is disabled on Python 3.11 and 3.12. This is packaging validation, not a production deployment or independent security certification. See [production deployment boundary](PRODUCTION_DEPLOYMENT.md).
