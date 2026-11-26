@@ -223,3 +223,21 @@ This database verifier is still a non-execution admission component. It does
 not issue or sign authorization envelopes, manage private keys, or enable a
 host broker. The end-to-end admission path remains gated on the production
 key-custody design, IPC peer authentication, and independent security review.
+
+### Tenant-scoped trusted public-key registry
+
+Migration `0014_broker_auth_keys` adds a tenant-scoped Ed25519 public-key
+registry. The SQL verifier requires the exact tenant, key ID, audience, issue
+time, and request expiry to fit the registered key's validity window, and
+rejects revoked or unknown keys. The key-management store permits only
+`operator.manage` actors in the same tenant to register or revoke keys.
+Registration is audited, key material and metadata are immutable in PostgreSQL,
+and revocation is one-way. The current maximum registered key lifetime is 90
+days to force deliberate rotation.
+
+Only raw Ed25519 public keys are stored. Private signing keys are never accepted
+by this registry and must remain in a separately administered KMS/HSM or
+equivalent signing service. A signer implementation, automated rotation
+workflow, recovery procedure, and production deployment of external key
+custody remain outstanding. The PostgreSQL trigger protects against ordinary
+database roles; database owners/superusers can still bypass it.
