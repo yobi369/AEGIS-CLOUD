@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     LargeBinary,
     String,
@@ -22,6 +23,12 @@ class BrokerAuthorizationKey(Base):
 
     __tablename__ = "broker_authorization_keys"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "created_by"],
+            ["organization_memberships.organization_id", "organization_memberships.operator_id"],
+            name="fk_broker_authorization_key_creator_membership",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "length(public_key) = 32",
             name="ck_broker_authorization_key_ed25519_length",
@@ -53,9 +60,7 @@ class BrokerAuthorizationKey(Base):
     public_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     valid_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    created_by: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("operators.id", ondelete="RESTRICT"), nullable=False
-    )
+    created_by: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
     )
