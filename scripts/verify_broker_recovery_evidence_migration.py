@@ -14,8 +14,31 @@ def main() -> int:
     engine = create_engine(database_url)
     checks = {
         "migration_head": """
-            SELECT version_num = '0012_broker_authorization_nonces'
+            SELECT version_num = '0013_proposal_broker_request_binding'
             FROM alembic_version
+        """,
+        "proposal_request_binding_columns": """
+            SELECT
+                EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'public'
+                      AND table_name = 'response_proposals'
+                      AND column_name = 'request_id'
+                )
+                AND EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'public'
+                      AND table_name = 'response_proposals'
+                      AND column_name = 'policy_version'
+                )
+        """,
+        "proposal_request_binding_unique": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'uq_response_proposals_request_id'
+                  AND conrelid = 'public.response_proposals'::regclass
+                  AND contype = 'u'
+            )
         """,
         "authorization_nonce_table": """
             SELECT to_regclass('public.broker_authorization_nonces') IS NOT NULL
