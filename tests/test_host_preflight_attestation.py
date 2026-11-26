@@ -47,8 +47,8 @@ class MemoryChallengeStore:
     def __init__(self):
         self._consumed = set()
 
-    def consume(self, *, key_id, nonce, expires_at):
-        value = (key_id, nonce)
+    def consume(self, *, scope_id, key_id, nonce, expires_at):
+        value = (scope_id, key_id, nonce)
         if value in self._consumed:
             return False
         self._consumed.add(value)
