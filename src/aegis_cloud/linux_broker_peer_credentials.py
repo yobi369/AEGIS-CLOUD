@@ -7,6 +7,7 @@ before parsing any broker request.
 
 import socket
 import struct
+import sys
 
 from aegis_cloud.broker_ipc_protocol import (
     BrokerIPCProtocolError,
@@ -42,6 +43,4 @@ def read_linux_unix_peer_credentials(connection: socket.socket) -> BrokerPeerCre
 
 def sys_platform_is_linux() -> bool:
     """Keep platform detection isolated so it can be substituted in tests."""
-    import sys
-
     return sys.platform.startswith("linux")
