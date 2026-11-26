@@ -98,5 +98,5 @@ Broker crash-recovery contract: [Broker crash recovery](BROKER_CRASH_RECOVERY_CO
 - [x] PostgreSQL-only recovery lease persistence and fencing; migration `0010_broker_recovery_leases`. Competing ownership, expiry takeover, renewal/release, and stale-owner rejection tests passed in Python 3.11 and 3.12 CI.
 - [x] Pure recovery evidence classifier; tests cover queued-without-intent, uncertain dispatch, unavailable host observations, active resource observations, and independently verified terminal evidence. Verified passing in Python 3.11 and 3.12 CI.
 
-- [ ] PostgreSQL append-only recovery evidence ledger added in migration `0011_broker_recovery_evidence`; hash-chain append/verification, idempotency, tenant isolation, mutation trigger, payload bounds, and corruption tests added. CI verification pending. The chain is tamper-evident, not source authentication or privileged-owner-proof immutability.
+- [x] PostgreSQL append-only recovery evidence ledger added in migration `0011_broker_recovery_evidence`; hash-chain append/verification, idempotency, tenant isolation, mutation trigger, payload bounds, and corruption tests verified passing in Python 3.11 and 3.12 CI. The chain is tamper-evident, not source authentication or privileged-owner-proof immutability.
 - Evidence ledger contract: [Broker recovery evidence ledger](BROKER_RECOVERY_EVIDENCE_LEDGER.md).
