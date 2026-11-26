@@ -8,9 +8,10 @@ persist signed checkpoint envelopes outside the database being protected.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
@@ -69,6 +70,38 @@ class RecoveryEvidenceCheckpoint(BaseModel):
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("checkpointed_at must be timezone-aware")
         return value.astimezone(UTC)
+
+
+class ImmutableCheckpointArchiveReceipt(BaseModel):
+    """Evidence returned by an external object-lock/WORM archive adapter."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    object_key: str = Field(min_length=1, max_length=1024)
+    version_id: str = Field(min_length=1, max_length=256)
+    retention_until: datetime
+    object_locked: bool
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @field_validator("retention_until")
+    @classmethod
+    def retention_time_must_be_aware(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("archive retention timestamp must be timezone-aware")
+        return value.astimezone(UTC)
+
+
+class ImmutableCheckpointArchive(Protocol):
+    """External archive contract; implementations must provide WORM/object lock."""
+
+    def put_if_absent(
+        self,
+        *,
+        object_key: str,
+        body: bytes,
+        retain_until: datetime,
+    ) -> ImmutableCheckpointArchiveReceipt:
+        """Write once and return the independently observed object-lock receipt."""
 
 
 class RecoveryCheckpointVerification(BaseModel):
@@ -195,3 +228,37 @@ def export_checkpoint(checkpoint: RecoveryEvidenceCheckpoint) -> bytes:
 def public_key_bytes(key: Ed25519PublicKey) -> bytes:
     """Export a raw Ed25519 public key for independent trusted-key distribution."""
     return key.public_bytes(Encoding.Raw, PublicFormat.Raw)
+
+
+
+def archive_signed_checkpoint(
+    checkpoint: RecoveryEvidenceCheckpoint,
+    *,
+    archive: ImmutableCheckpointArchive,
+    minimum_retention: timedelta = timedelta(days=365),
+) -> ImmutableCheckpointArchiveReceipt:
+    """Require independently locked retention for at least one year."""
+    if minimum_retention < timedelta(days=365):
+        raise RecoveryCheckpointError("checkpoint archive retention must be at least one year")
+    body = export_checkpoint(checkpoint)
+    object_key = (
+        f"broker-recovery/{checkpoint.tenant_id}/{checkpoint.job_id}/"
+        f"{checkpoint.sequence:020d}-{checkpoint.terminal_hash}.json"
+    )
+    required_until = checkpoint.checkpointed_at + minimum_retention
+    receipt = archive.put_if_absent(
+        object_key=object_key,
+        body=body,
+        retain_until=required_until,
+    )
+    if receipt.object_key != object_key:
+        raise RecoveryCheckpointError("archive returned a different checkpoint object key")
+    if not receipt.version_id:
+        raise RecoveryCheckpointError("archive did not return an immutable object version")
+    if not receipt.object_locked:
+        raise RecoveryCheckpointError("archive did not confirm object lock")
+    if receipt.retention_until < required_until:
+        raise RecoveryCheckpointError("archive retention is shorter than required")
+    if receipt.sha256 != hashlib.sha256(body).hexdigest():
+        raise RecoveryCheckpointError("archive receipt digest does not match checkpoint")
+    return receipt
