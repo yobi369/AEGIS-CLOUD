@@ -101,6 +101,24 @@ def canonical_authorization_payload(
     ).encode("ascii")
 
 
+def canonical_broker_request_payload(request: BrokerJobRequest) -> bytes:
+    """Serialize every authorized request field, including the complete job spec.
+
+    A signature over envelope claims alone is insufficient: it would permit an
+    intermediary to alter resource limits or the pinned image digest while
+    retaining a valid envelope signature. This payload binds those fields and
+    the idempotency key to the authorization decision.
+    """
+    payload = {
+        "envelope": request.envelope.model_dump(mode="json", exclude={"signature"}),
+        "job": request.job.model_dump(mode="json"),
+        "idempotency_key": str(request.idempotency_key),
+    }
+    return json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    ).encode("ascii")
+
+
 def broker_request_fingerprint(request: BrokerJobRequest) -> str:
     """Hash canonical request content for idempotency conflict detection."""
     payload = {
@@ -161,7 +179,7 @@ def validate_broker_request(
     if envelope.expires_at < current - allowed_clock_skew:
         raise BrokerProtocolError("authorization has expired")
 
-    signed_payload = canonical_authorization_payload(envelope)
+    signed_payload = canonical_broker_request_payload(request)
     if not verifier.verify(envelope.key_id, signed_payload, envelope.signature):
         raise BrokerProtocolError("authorization signature is invalid")
     if not replay_store.consume(
