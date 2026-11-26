@@ -258,8 +258,9 @@ duplicate-key and non-finite-number rejection, exact frame-length checks, and
 typed `BrokerJobRequest` validation. It also provides a pure peer-credential
 policy that requires the exact configured UID and optional GID allowlist.
 
-These are parser and policy primitives only. They do not open a Unix socket,
-read `SO_PEERCRED`, authenticate a real process, apply filesystem socket
-permissions, or provide request/response lifecycle management. A future
-adapter must obtain peer credentials directly from the kernel before accepting
-a frame; it must never trust UID/GID/PID values sent inside JSON.
+These are parser and policy primitives plus a small Linux `SO_PEERCRED` reader
+for an already-connected Unix socket. The reader does not create, bind, listen,
+or accept sockets. No broker listener, filesystem socket-permission setup,
+request/response lifecycle, or dispatch path exists. A future adapter must call
+the kernel reader and validate the returned UID/GID before accepting a frame;
+it must never trust UID/GID/PID values sent inside JSON.
