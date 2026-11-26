@@ -14,8 +14,29 @@ def main() -> int:
     engine = create_engine(database_url)
     checks = {
         "migration_head": """
-            SELECT version_num = '0013_proposal_req_binding'
+            SELECT version_num = '0014_broker_auth_keys'
             FROM alembic_version
+        """,
+        "broker_authorization_key_table": """
+            SELECT to_regclass('public.broker_authorization_keys') IS NOT NULL
+        """,
+        "broker_authorization_key_immutable_trigger": """
+            SELECT EXISTS (
+                SELECT 1
+                FROM pg_trigger AS trigger
+                JOIN pg_class AS relation ON relation.oid = trigger.tgrelid
+                WHERE trigger.tgname = 'trg_broker_authorization_keys_immutable'
+                  AND relation.relname = 'broker_authorization_keys'
+                  AND NOT trigger.tgisinternal
+                  AND trigger.tgenabled = 'O'
+            )
+        """,
+        "broker_authorization_key_public_key_constraint": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'ck_broker_authorization_key_ed25519_length'
+                  AND conrelid = 'public.broker_authorization_keys'::regclass
+            )
         """,
         "proposal_request_binding_columns": """
             SELECT
