@@ -35,6 +35,7 @@ class HostPreflightChallengeStore(Protocol):
     def consume(
         self,
         *,
+        scope_id: str,
         key_id: str,
         nonce: UUID,
         expires_at: datetime,
@@ -245,6 +246,7 @@ class Ed25519HostPreflightVerifier:
         ).hexdigest()
         try:
             consumed = replay_store.consume(
+                scope_id=f"host:{challenge_scope}",
                 key_id=f"host-preflight:{challenge_scope}",
                 nonce=attestation.challenge,
                 expires_at=attestation.expires_at,
