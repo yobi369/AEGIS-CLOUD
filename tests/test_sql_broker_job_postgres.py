@@ -1044,7 +1044,7 @@ def test_postgres_full_broker_admission_uses_real_key_proposal_and_replay_stores
     approved = decide_proposal(
         db_session,
         approver_identity,
-        proposal.proposal_id,
+        proposal.id,
         ProposalDecision(decision="approve", note="Approved for test admission."),
     )
     assert approved.status == "approved"
@@ -1071,7 +1071,7 @@ def test_postgres_full_broker_admission_uses_real_key_proposal_and_replay_stores
         key_id="integration-key-01",
         tenant_id=tenant_id,
         request_id=approved.request_id,
-        proposal_id=approved.proposal_id,
+        proposal_id=approved.id,
         action=approved.action,
         target_ref=agent.id,
         policy_version=approved.policy_version,
