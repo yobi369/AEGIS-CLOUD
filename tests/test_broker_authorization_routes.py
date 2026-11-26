@@ -210,3 +210,46 @@ def test_broker_key_routes_reject_duplicate_key_ids(broker_key_api_environment):
 
     assert first.status_code == 201
     assert second.status_code == 409
+
+
+
+def test_revoked_or_downgraded_membership_cannot_manage_broker_keys(
+    broker_key_api_environment,
+):
+    client, factory, values = broker_key_api_environment
+    payload = key_payload("membership-check")
+
+    with factory() as session:
+        membership = session.scalar(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == values["org_one_id"],
+                OrganizationMembership.operator_id == values["admin_id"],
+            )
+        )
+        membership.is_active = False
+        session.commit()
+
+    revoked_membership = client.post(
+        "/v1/broker/authorization-keys",
+        json=payload,
+        headers=headers(values["admin_token"], values["org_one_id"]),
+    )
+    assert revoked_membership.status_code == 403
+
+    with factory() as session:
+        membership = session.scalar(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == values["org_one_id"],
+                OrganizationMembership.operator_id == values["admin_id"],
+            )
+        )
+        membership.is_active = True
+        membership.role = "security_operator"
+        session.commit()
+
+    downgraded_role = client.post(
+        "/v1/broker/authorization-keys",
+        json=payload,
+        headers=headers(values["admin_token"], values["org_one_id"]),
+    )
+    assert downgraded_role.status_code == 403
