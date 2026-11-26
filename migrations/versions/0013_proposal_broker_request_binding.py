@@ -3,7 +3,7 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0013_proposal_broker_request_binding"
+revision = "0013_proposal_req_binding"
 down_revision = "0012_broker_authorization_nonces"
 branch_labels = None
 depends_on = None
