@@ -1,5 +1,8 @@
 """Tests for bounded broker IPC framing and peer credential policy."""
 
+import os
+import socket
+import sys
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -15,6 +18,7 @@ from aegis_cloud.broker_ipc_protocol import (
     validate_broker_peer,
 )
 from aegis_cloud.host_broker_protocol import BrokerAuthorizationEnvelope, BrokerJobRequest
+from aegis_cloud.linux_broker_peer_credentials import read_linux_unix_peer_credentials
 from aegis_cloud.sandbox_runtime import SandboxJobSpec
 
 
@@ -120,3 +124,27 @@ def test_broker_peer_credentials_reject_boolean_or_negative_ids():
         BrokerPeerCredentials(uid=1, gid=-1, pid=2)
     with pytest.raises(ValidationError):
         BrokerPeerCredentials(uid=1, gid=2, pid=0)
+
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux SO_PEERCRED required")
+def test_linux_peer_credentials_are_read_from_kernel_unix_socket():
+    client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        credentials = read_linux_unix_peer_credentials(client)
+        assert credentials.pid > 0
+        assert credentials.uid == os.getuid()
+        assert credentials.gid == os.getgid()
+    finally:
+        client.close()
+        server.close()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux SO_PEERCRED required")
+def test_linux_peer_credentials_reject_non_unix_socket():
+    connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        with pytest.raises(BrokerIPCProtocolError, match="Unix socket"):
+            read_linux_unix_peer_credentials(connection)
+    finally:
+        connection.close()
