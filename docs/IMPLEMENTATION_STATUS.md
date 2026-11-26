@@ -72,7 +72,7 @@ Sandbox adapter contract: [Sandbox runtime adapter contract](SANDBOX_RUNTIME_CON
 
 Firecracker provider design (architecture only): [Firecracker provider architecture](FIRECRACKER_PROVIDER_ARCHITECTURE.md).
 
-Host preflight evaluator, Linux probe, and composed admission check: `aegis_cloud.host_preflight`, `aegis_cloud.linux_host_probe`, and `aegis_cloud.linux_host_admission`.
+Host preflight evaluator, Linux probe, and composed admission check: `aegis_cloud.host_preflight`, `aegis_cloud.linux_host_probe`, `aegis_cloud.linux_host_admission`, and `aegis_cloud.host_preflight_attestation`.
 
 ## Security and deployment boundary
 
