@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+# ruff: noqa: I001 -- preserve explicit model dependency grouping in this module.
 from aegis_cloud.broker_job_persistence_model import BrokerJob
 from aegis_cloud.broker_recovery_evidence_model import BrokerRecoveryEvidence
 
