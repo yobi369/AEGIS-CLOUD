@@ -10,6 +10,7 @@ from sqlalchemy import delete, update
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
+from aegis_cloud.broker_authorization_nonce_model import BrokerAuthorizationNonce
 from aegis_cloud.broker_job_event_model import BrokerJobEvent
 from aegis_cloud.broker_job_state import (
     BrokerIdempotencyConflict,
@@ -26,6 +27,10 @@ from aegis_cloud.host_broker_protocol import (
 from aegis_cloud.models import Organization
 from aegis_cloud.sandbox_runtime import SandboxJobSpec
 from aegis_cloud.sql_broker_job_store import SqlBrokerJobStore
+from aegis_cloud.sql_broker_replay_store import (
+    BrokerReplayStoreError,
+    SqlBrokerReplayStore,
+)
 from aegis_cloud.sql_broker_recovery_evidence_store import (
     GENESIS_HASH,
     RecoveryEvidenceError,
@@ -654,3 +659,65 @@ def test_postgres_concurrent_recovery_evidence_appends_are_sequenced(db_session)
         ).all()
         assert len({row.evidence_key for row in persisted}) == 2
 
+
+
+
+def test_postgres_replay_store_consumes_nonce_once_and_scopes_by_key(db_session):
+    nonce = uuid4()
+    expiry = datetime.now(UTC) + timedelta(minutes=3)
+    store = SqlBrokerReplayStore(db_session)
+
+    assert store.consume(key_id="broker-key-a", nonce=nonce, expires_at=expiry) is True
+    db_session.commit()
+    assert store.consume(key_id="broker-key-a", nonce=nonce, expires_at=expiry) is False
+    assert store.consume(key_id="broker-key-b", nonce=nonce, expires_at=expiry) is True
+    db_session.rollback()
+
+
+def test_postgres_replay_store_rejects_expired_or_naive_expiry(db_session):
+    store = SqlBrokerReplayStore(db_session)
+    with pytest.raises(BrokerReplayStoreError, match="timezone-aware"):
+        store.consume(
+            key_id="broker-key",
+            nonce=uuid4(),
+            expires_at=datetime.now(),
+        )
+    with pytest.raises(BrokerReplayStoreError, match="future"):
+        store.consume(
+            key_id="broker-key",
+            nonce=uuid4(),
+            expires_at=datetime.now(UTC) - timedelta(seconds=1),
+        )
+
+
+def test_postgres_replay_store_concurrent_consumption_has_one_winner(db_session):
+    nonce = uuid4()
+    expiry = datetime.now(UTC) + timedelta(minutes=3)
+    factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
+    barrier = Barrier(2)
+
+    def consume_once():
+        with factory() as session:
+            barrier.wait(timeout=10)
+            result = SqlBrokerReplayStore(session).consume(
+                key_id="concurrent-key",
+                nonce=nonce,
+                expires_at=expiry,
+            )
+            session.commit()
+            return result
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: consume_once(), range(2)))
+    assert sorted(results) == [False, True]
+
+
+def test_postgres_replay_store_rejects_non_postgres(db_session):
+    if db_session.get_bind().dialect.name == "postgresql":
+        pytest.skip("PostgreSQL is required for this replay-store test")
+    with pytest.raises(BrokerReplayStoreError, match="requires PostgreSQL"):
+        SqlBrokerReplayStore(db_session).consume(
+            key_id="broker-key",
+            nonce=uuid4(),
+            expires_at=datetime.now(UTC) + timedelta(minutes=1),
+        )
