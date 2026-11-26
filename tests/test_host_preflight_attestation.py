@@ -209,6 +209,7 @@ def test_host_attestation_requires_short_validity_and_aware_times():
             snapshot=snapshot,
             key_id="host-attestor-01",
             signer=signer,
+            challenge=uuid4(),
             issued_at=now,
             expires_at=now + timedelta(minutes=6),
         )
@@ -218,6 +219,7 @@ def test_host_attestation_requires_short_validity_and_aware_times():
             snapshot=snapshot,
             key_id="host-attestor-01",
             signer=signer,
+            challenge=uuid4(),
             issued_at=datetime.now(),
         )
 
