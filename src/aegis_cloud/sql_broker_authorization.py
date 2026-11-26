@@ -97,6 +97,9 @@ class SqlBrokerAuthorizationKeyStore:
             raise BrokerAuthorizationKeyError("key validity interval is invalid")
         if valid_until - valid_from > self._maximum_lifetime:
             raise BrokerAuthorizationKeyError("key validity exceeds maximum lifetime")
+        created_at = datetime.now(UTC)
+        if valid_from.astimezone(UTC) < created_at - timedelta(seconds=30):
+            raise BrokerAuthorizationKeyError("key validity cannot be backdated")
 
         row = BrokerAuthorizationKey(
             tenant_id=tenant_id,
@@ -106,7 +109,7 @@ class SqlBrokerAuthorizationKeyStore:
             valid_from=valid_from.astimezone(UTC),
             valid_until=valid_until.astimezone(UTC),
             created_by=actor.operator_id,
-            created_at=datetime.now(UTC),
+            created_at=created_at,
         )
         self._session.add(row)
         self._session.flush()
