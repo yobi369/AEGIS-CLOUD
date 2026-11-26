@@ -17,6 +17,7 @@ class BrokerAuthorizationNonce(Base):
         Index("ix_broker_authorization_nonces_expires_at", "expires_at"),
     )
 
+    scope_id: Mapped[str] = mapped_column(String(160), primary_key=True, default="legacy-global")
     key_id: Mapped[str] = mapped_column(String(120), primary_key=True)
     nonce: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
