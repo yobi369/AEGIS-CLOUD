@@ -104,8 +104,19 @@ def create_host_preflight_attestation(
     expires_at: datetime | None = None,
 ) -> HostPreflightAttestation:
     """Ask an external signer to attest to the exact read-only host snapshot."""
-    issued = (issued_at or datetime.now(UTC)).astimezone(UTC)
-    expires = (expires_at or issued + timedelta(minutes=2)).astimezone(UTC)
+    issued = issued_at or datetime.now(UTC)
+    expires = expires_at or issued + timedelta(minutes=2)
+    if (
+        issued.tzinfo is None
+        or issued.utcoffset() is None
+        or expires.tzinfo is None
+        or expires.utcoffset() is None
+    ):
+        raise HostPreflightAttestationError(
+            "host attestation timestamps must be timezone-aware"
+        )
+    issued = issued.astimezone(UTC)
+    expires = expires.astimezone(UTC)
     if expires <= issued or expires > issued + timedelta(minutes=5):
         raise HostPreflightAttestationError(
             "host attestation validity must be positive and no longer than five minutes"
@@ -154,6 +165,10 @@ class Ed25519HostPreflightVerifier:
         if current.tzinfo is None or current.utcoffset() is None:
             raise HostPreflightAttestationError("verification time must be timezone-aware")
         current = current.astimezone(UTC)
+        if maximum_snapshot_age <= timedelta(0) or maximum_future_skew < timedelta(0):
+            raise HostPreflightAttestationError("host attestation freshness bounds are invalid")
+        if not expected_host_ref:
+            raise HostPreflightAttestationError("expected host reference is required")
 
         if attestation.snapshot.host_ref != expected_host_ref:
             raise HostPreflightAttestationError("host reference does not match")
