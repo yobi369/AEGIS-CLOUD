@@ -10,6 +10,7 @@ from sqlalchemy import delete, update
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
+from aegis_cloud.broker_admission import BrokerAdmissionError, admit_broker_request
 from aegis_cloud.broker_authorization_nonce_model import BrokerAuthorizationNonce
 from aegis_cloud.broker_job_event_model import BrokerJobEvent
 from aegis_cloud.broker_job_state import (
@@ -721,3 +722,90 @@ def test_postgres_replay_store_rejects_non_postgres(db_session):
             nonce=uuid4(),
             expires_at=datetime.now(UTC) + timedelta(minutes=1),
         )
+
+
+
+class _AdmissionTestVerifier:
+    def verify(self, key_id: str, message: bytes, signature: str) -> bool:
+        return key_id == "postgres-test-key" and signature == "A" * 43 and bool(message)
+
+
+class _AdmissionTestProposalVerifier:
+    def __init__(self, approved: bool = True):
+        self.approved = approved
+
+    def verify_approved_proposal(self, **_claims) -> bool:
+        return self.approved
+
+
+def test_postgres_admission_requires_human_approval_before_nonce_consumption(db_session):
+    tenant_id = create_tenant(db_session)
+    request = make_request(tenant_id)
+    proposal_verifier = _AdmissionTestProposalVerifier(approved=False)
+    replay_store = SqlBrokerReplayStore(db_session)
+
+    with pytest.raises(BrokerAdmissionError, match="human approval"):
+        admit_broker_request(
+            request,
+            session=db_session,
+            signature_verifier=_AdmissionTestVerifier(),
+            replay_store=replay_store,
+            proposal_verifier=proposal_verifier,
+            expected_audience="aegis-host-broker",
+        )
+
+    proposal_verifier.approved = True
+    reservation = admit_broker_request(
+        request,
+        session=db_session,
+        signature_verifier=_AdmissionTestVerifier(),
+        replay_store=replay_store,
+        proposal_verifier=proposal_verifier,
+        expected_audience="aegis-host-broker",
+    )
+    assert reservation.disposition.value == "created"
+    db_session.commit()
+
+
+def test_postgres_admission_nonce_and_job_reservation_rollback_together(db_session):
+    tenant_id = create_tenant(db_session)
+    request = make_request(tenant_id)
+    dependencies = {
+        "session": db_session,
+        "signature_verifier": _AdmissionTestVerifier(),
+        "replay_store": SqlBrokerReplayStore(db_session),
+        "proposal_verifier": _AdmissionTestProposalVerifier(),
+        "expected_audience": "aegis-host-broker",
+    }
+
+    first = admit_broker_request(request, **dependencies)
+    db_session.rollback()
+    assert SqlBrokerJobStore(db_session).get(
+        tenant_id=tenant_id, job_id=first.job_id
+    ) is None
+
+    retried = admit_broker_request(request, **dependencies)
+    assert retried.disposition.value == "created"
+    assert retried.job_id != first.job_id
+    db_session.commit()
+
+
+def test_postgres_admission_rejects_replay_after_committed_reservation(db_session):
+    tenant_id = create_tenant(db_session)
+    request = make_request(tenant_id)
+    dependencies = {
+        "session": db_session,
+        "signature_verifier": _AdmissionTestVerifier(),
+        "replay_store": SqlBrokerReplayStore(db_session),
+        "proposal_verifier": _AdmissionTestProposalVerifier(),
+        "expected_audience": "aegis-host-broker",
+    }
+
+    reservation = admit_broker_request(request, **dependencies)
+    db_session.commit()
+    with pytest.raises(ValueError, match="nonce has already been used"):
+        admit_broker_request(request, **dependencies)
+    db_session.rollback()
+    assert SqlBrokerJobStore(db_session).get(
+        tenant_id=tenant_id, job_id=reservation.job_id
+    ) is not None
