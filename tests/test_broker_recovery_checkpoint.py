@@ -23,6 +23,8 @@ from aegis_cloud.sql_broker_recovery_evidence_store import RecoveryEvidenceVerif
 def make_verification(**overrides):
     values = {
         "valid": True,
+        "tenant_id": uuid4(),
+        "job_id": uuid4(),
         "records_checked": 3,
         "terminal_hash": "a" * 64,
     }
@@ -37,10 +39,8 @@ def test_signed_checkpoint_round_trips_and_exports_deterministically():
     timestamp = datetime(2026, 11, 26, 9, 0, tzinfo=UTC)
 
     checkpoint = create_signed_checkpoint(
-        tenant_id=tenant_id,
-        job_id=job_id,
         sequence=3,
-        verification=make_verification(),
+        verification=make_verification(tenant_id=tenant_id, job_id=job_id),
         key_id="test-key-1",
         signer=signer,
         checkpointed_at=timestamp,
@@ -62,8 +62,6 @@ def test_signed_checkpoint_rejects_tampered_claims_and_unknown_keys():
     private_key = Ed25519PrivateKey.generate()
     signer = Ed25519CheckpointSigner({"test-key-1": private_key})
     checkpoint = create_signed_checkpoint(
-        tenant_id=uuid4(),
-        job_id=uuid4(),
         sequence=3,
         verification=make_verification(),
         key_id="test-key-1",
@@ -89,8 +87,6 @@ def test_signed_checkpoint_requires_a_valid_complete_chain():
 
     with pytest.raises(RecoveryCheckpointError, match="invalid evidence chain"):
         create_signed_checkpoint(
-            tenant_id=uuid4(),
-            job_id=uuid4(),
             sequence=3,
             verification=make_verification(valid=False),
             key_id="test-key-1",
@@ -99,8 +95,6 @@ def test_signed_checkpoint_requires_a_valid_complete_chain():
 
     with pytest.raises(RecoveryCheckpointError, match="does not match"):
         create_signed_checkpoint(
-            tenant_id=uuid4(),
-            job_id=uuid4(),
             sequence=4,
             verification=make_verification(),
             key_id="test-key-1",
@@ -112,8 +106,6 @@ def test_signed_checkpoint_requires_available_signing_key():
     signer = Ed25519CheckpointSigner({})
     with pytest.raises(RecoveryCheckpointError, match="unavailable"):
         create_signed_checkpoint(
-            tenant_id=uuid4(),
-            job_id=uuid4(),
             sequence=3,
             verification=make_verification(),
             key_id="missing-key",
@@ -142,8 +134,6 @@ class _FakeImmutableArchive:
 def make_checkpoint(checkpointed_at=None):
     private_key = Ed25519PrivateKey.generate()
     return create_signed_checkpoint(
-        tenant_id=uuid4(),
-        job_id=uuid4(),
         sequence=3,
         verification=make_verification(),
         key_id="archive-test-key",
