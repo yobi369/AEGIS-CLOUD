@@ -282,3 +282,11 @@ that KVM, cgroups, seccomp, network isolation, or teardown controls are actually
 enforced. The collector, its signing-key custody, key rotation/revocation, and
 independent host-level verification must be reviewed separately. No host
 runtime is enabled by this attestation.
+
+The preflight model also requires separate verification of the pinned seccomp
+profile, deny-egress network policy, read-only guest artifact storage, and
+teardown/residual-resource cleanup policy. The current read-only Linux probe
+does not claim to verify these controls and leaves their fields false; therefore
+a snapshot from that probe remains ineligible until a separately reviewed
+collector supplies evidence for each control. This is intentional fail-closed
+behavior, not a missing default that can be overridden by the control plane.
