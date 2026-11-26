@@ -262,6 +262,8 @@ def test_sql_approved_proposal_verifier_checks_exact_request_and_live_approver(d
         "action": proposal.action,
         "target_ref": agent.id,
         "policy_version": proposal.policy_version,
+        "issued_at": proposal.decided_at + timedelta(seconds=1),
+        "expires_at": proposal.expires_at,
     }
     assert verifier.verify_approved_proposal(**claims) is True
 
@@ -276,6 +278,13 @@ def test_sql_approved_proposal_verifier_checks_exact_request_and_live_approver(d
     ) is False
     assert verifier.verify_approved_proposal(
         **{**claims, "policy_version": "stale-policy"}
+    ) is False
+
+    assert verifier.verify_approved_proposal(
+        **{**claims, "issued_at": proposal.decided_at - timedelta(seconds=1)}
+    ) is False
+    assert verifier.verify_approved_proposal(
+        **{**claims, "expires_at": proposal.expires_at + timedelta(seconds=1)}
     ) is False
 
     membership = (
