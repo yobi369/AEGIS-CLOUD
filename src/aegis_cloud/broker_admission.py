@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from typing import Protocol
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
@@ -26,11 +27,11 @@ class ApprovedProposalVerifier(Protocol):
     def verify_approved_proposal(
         self,
         *,
-        tenant_id,
-        proposal_id,
-        request_id,
+        tenant_id: UUID,
+        proposal_id: UUID,
+        request_id: UUID,
         action: str,
-        target_ref,
+        target_ref: UUID,
         policy_version: str,
     ) -> bool:
         """Confirm exact proposal binding, active approval, and separation of duties."""
