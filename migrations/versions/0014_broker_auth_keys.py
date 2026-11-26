@@ -23,7 +23,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
         sa.CheckConstraint(
-            "octet_length(public_key) = 32",
+            "length(public_key) = 32",
             name="ck_broker_authorization_key_ed25519_length",
         ),
         sa.CheckConstraint(
