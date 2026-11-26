@@ -1,6 +1,7 @@
 """Tests for signed and freshness-bounded host preflight attestations."""
 
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -47,11 +48,14 @@ class LocalHostAttestor:
         return self.private_key.sign(payload)
 
 
-def create_attestation(snapshot, private_key, *, issued_at=None, expires_at=None):
+def create_attestation(
+    snapshot, private_key, *, issued_at=None, expires_at=None, challenge=None
+):
     return create_host_preflight_attestation(
         snapshot=snapshot,
         key_id="host-attestor-01",
         signer=LocalHostAttestor(private_key),
+        challenge=challenge or uuid4(),
         issued_at=issued_at,
         expires_at=expires_at,
     )
@@ -74,6 +78,7 @@ def test_valid_signed_host_snapshot_is_attested_and_evaluated():
     ).verify(
         attestation,
         expected_host_ref=snapshot.host_ref,
+        expected_challenge=attestation.challenge,
         now=now,
     )
     assert report.attested is True
@@ -98,11 +103,19 @@ def test_tampered_host_observation_and_unknown_attestor_fail_closed():
         }
     )
     with pytest.raises(HostPreflightAttestationError, match="signature is invalid"):
-        verifier.verify(tampered, expected_host_ref=snapshot.host_ref, now=now)
+        verifier.verify(
+            tampered,
+            expected_host_ref=snapshot.host_ref,
+            expected_challenge=attestation.challenge,
+            now=now,
+        )
 
     with pytest.raises(HostPreflightAttestationError, match="not trusted"):
         Ed25519HostPreflightVerifier({}).verify(
-            attestation, expected_host_ref=snapshot.host_ref, now=now
+            attestation,
+            expected_host_ref=snapshot.host_ref,
+            expected_challenge=attestation.challenge,
+            now=now
         )
 
 
@@ -118,7 +131,12 @@ def test_stale_expired_future_and_wrong_host_attestations_are_rejected():
         issued_at=now,
     )
     with pytest.raises(HostPreflightAttestationError, match="stale"):
-        verifier.verify(stale, expected_host_ref="linux-kvm-host-01", now=now)
+        verifier.verify(
+            stale,
+            expected_host_ref="linux-kvm-host-01",
+            expected_challenge=stale.challenge,
+            now=now,
+        )
 
     expired = create_attestation(
         make_snapshot(),
@@ -127,11 +145,21 @@ def test_stale_expired_future_and_wrong_host_attestations_are_rejected():
         expires_at=now - timedelta(seconds=1),
     )
     with pytest.raises(HostPreflightAttestationError, match="expired"):
-        verifier.verify(expired, expected_host_ref="linux-kvm-host-01", now=now)
+        verifier.verify(
+            expired,
+            expected_host_ref="linux-kvm-host-01",
+            expected_challenge=expired.challenge,
+            now=now,
+        )
 
     valid = create_attestation(make_snapshot(), private_key, issued_at=now)
     with pytest.raises(HostPreflightAttestationError, match="does not match"):
-        verifier.verify(valid, expected_host_ref="different-host", now=now)
+        verifier.verify(
+            valid,
+            expected_host_ref="different-host",
+            expected_challenge=valid.challenge,
+            now=now,
+        )
 
     future = create_attestation(
         make_snapshot(observed_at=now + timedelta(minutes=1)),
@@ -139,7 +167,12 @@ def test_stale_expired_future_and_wrong_host_attestations_are_rejected():
         issued_at=now + timedelta(minutes=1),
     )
     with pytest.raises(HostPreflightAttestationError, match="future"):
-        verifier.verify(future, expected_host_ref="linux-kvm-host-01", now=now)
+        verifier.verify(
+            future,
+            expected_host_ref="linux-kvm-host-01",
+            expected_challenge=future.challenge,
+            now=now,
+        )
 
 
 def test_signed_but_ineligible_snapshot_is_attested_not_admitted():
