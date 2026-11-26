@@ -1,0 +1,83 @@
+"""Streaming ASGI request-body limits for the public API boundary."""
+
+from __future__ import annotations
+
+from starlette.responses import JSONResponse
+
+
+DEFAULT_MAX_REQUEST_BODY_BYTES = 1_048_576
+
+
+class RequestBodyLimitMiddleware:
+    """Reject oversized HTTP request bodies before application parsing.
+
+    Both declared Content-Length and streamed body chunks are checked. The
+    middleware does not buffer request bodies and applies only to HTTP scopes.
+    """
+
+    def __init__(self, app, *, max_body_bytes: int = DEFAULT_MAX_REQUEST_BODY_BYTES):
+        if type(max_body_bytes) is not int or not 1 <= max_body_bytes <= 10_485_760:
+            raise ValueError("max_body_bytes must be between 1 and 10485760")
+        self.app = app
+        self.max_body_bytes = max_body_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        content_lengths = [
+            value for name, value in scope.get("headers", []) if name.lower() == b"content-length"
+        ]
+        if len(content_lengths) > 1:
+            response = JSONResponse(
+                {"detail": "Invalid Content-Length header"}, status_code=400
+            )
+            await response(scope, receive, send)
+            return
+        if content_lengths:
+            try:
+                declared_length = int(content_lengths[0])
+            except (TypeError, ValueError):
+                response = JSONResponse(
+                    {"detail": "Invalid Content-Length header"}, status_code=400
+                )
+                await response(scope, receive, send)
+                return
+            if declared_length < 0:
+                response = JSONResponse(
+                    {"detail": "Invalid Content-Length header"}, status_code=400
+                )
+                await response(scope, receive, send)
+                return
+            if declared_length > self.max_body_bytes:
+                response = JSONResponse(
+                    {"detail": "Request body exceeds the configured limit"},
+                    status_code=413,
+                )
+                await response(scope, receive, send)
+                return
+
+        received_bytes = 0
+
+        async def limited_receive():
+            nonlocal received_bytes
+            message = await receive()
+            if message["type"] == "http.request":
+                received_bytes += len(message.get("body", b""))
+                if received_bytes > self.max_body_bytes:
+                    raise _RequestBodyTooLarge
+            return message
+
+        try:
+            await self.app(scope, limited_receive, send)
+        except _RequestBodyTooLarge:
+            response = JSONResponse(
+                {"detail": "Request body exceeds the configured limit"},
+                status_code=413,
+            )
+            await response(scope, receive, send)
+
+
+class _RequestBodyTooLarge(Exception):
+    """Internal control-flow signal raised when streamed body exceeds the limit."""
