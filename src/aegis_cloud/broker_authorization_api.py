@@ -16,8 +16,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from aegis_cloud.authorization import AuthorizationDenied, Permission
-from aegis_cloud.db import get_db
 from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
+from aegis_cloud.db import get_db
 from aegis_cloud.security import AuthenticatedOperator, require_operator_permission
 from aegis_cloud.sql_broker_authorization import (
     BrokerAuthorizationKeyError,
