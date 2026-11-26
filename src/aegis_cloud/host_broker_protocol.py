@@ -181,7 +181,7 @@ def sign_broker_request(
 class ReplayStore(Protocol):
     """Injected durable nonce store; implementations must provide atomic uniqueness."""
 
-    def consume(self, *, key_id: str, nonce: UUID, expires_at: datetime) -> bool:
+    def consume(self, *, scope_id: str, key_id: str, nonce: UUID, expires_at: datetime) -> bool:
         """Atomically record an unused nonce, returning false for replay."""
 
 
@@ -285,6 +285,7 @@ def validate_broker_request(
     ):
         raise BrokerProtocolError("authorization signature is invalid")
     if not replay_store.consume(
+        scope_id=f"tenant:{envelope.tenant_id}",
         key_id=envelope.key_id,
         nonce=envelope.nonce,
         expires_at=envelope.expires_at,
