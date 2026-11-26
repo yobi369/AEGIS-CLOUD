@@ -83,6 +83,13 @@ def test_tenant_scoped_ed25519_key_verification_and_revocation(db_session):
         **{**claims, "expires_at": now + timedelta(days=31)},
     ) is False
 
+    assert verifier.verify(
+        "broker-key-2026-01",
+        message,
+        encoded,
+        **{**claims, "issued_at": now - timedelta(minutes=2)},
+    ) is False
+
     assert store.revoke(
         tenant_id=tenant_id, key_id="broker-key-2026-01", actor=actor
     ) is True
