@@ -208,8 +208,18 @@ database savepoint, so a failed reservation does not leave a consumed nonce.
 The caller still owns the outer transaction and must commit before any external
 side effect.
 
-The proposal verifier is an interface, not yet a production adapter. A real
-adapter must load the current proposal and prove exact claim binding, approval
-state, active approver membership, separation of duties, and current policy
-version from trusted database state. Until such an adapter is implemented and
-tested, this admission orchestration is not an enabled execution path.
+The SQL proposal verifier now loads the proposal and current tenant state from
+the database. Migration `0013_proposal_broker_request_binding` adds a unique
+request ID and policy version to each proposal. The verifier requires exact
+tenant, proposal, request, action, target, and current-policy matches; an
+unexpired approved proposal; a distinct requester and approver; active
+organization, requester, approver, target agent, and incident; and an active
+approver membership that still holds `remediation.approve`. The current policy
+version is injected by the caller and must be explicitly configured. New
+proposals currently default to `policy-v1`; deployments must advance that
+version deliberately when policy changes.
+
+This database verifier is still a non-execution admission component. It does
+not issue or sign authorization envelopes, manage private keys, or enable a
+host broker. The end-to-end admission path remains gated on the production
+key-custody design, IPC peer authentication, and independent security review.
