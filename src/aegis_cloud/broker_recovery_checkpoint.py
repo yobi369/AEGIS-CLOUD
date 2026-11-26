@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import base64
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Mapping, Protocol
+from typing import Protocol
 from uuid import UUID
 
 from cryptography.exceptions import InvalidSignature
