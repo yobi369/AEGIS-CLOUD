@@ -30,6 +30,15 @@ class RecoveryCheckpointError(ValueError):
     """Raised when a checkpoint cannot be safely created or verified."""
 
 
+class RecoveryEvidenceVerifier(Protocol):
+    """Evidence-store boundary; production callers use the PostgreSQL verifier."""
+
+    def verify(
+        self, *, tenant_id: UUID, job_id: UUID
+    ) -> RecoveryEvidenceVerification:
+        """Recompute the complete chain for this exact tenant/job."""
+
+
 class CheckpointSigner(Protocol):
     """Signing interface; private-key custody remains with the implementation."""
 
@@ -142,13 +151,18 @@ def canonical_checkpoint_payload(
 
 def create_signed_checkpoint(
     *,
+    tenant_id: UUID,
+    job_id: UUID,
     sequence: int,
-    verification: RecoveryEvidenceVerification,
+    evidence_store: RecoveryEvidenceVerifier,
     key_id: str,
     signer: CheckpointSigner,
     checkpointed_at: datetime | None = None,
 ) -> RecoveryEvidenceCheckpoint:
-    """Sign only a complete, valid chain result for the exact claimed sequence."""
+    """Re-verify the exact tenant/job chain immediately before signing a checkpoint."""
+    verification = evidence_store.verify(tenant_id=tenant_id, job_id=job_id)
+    if verification.tenant_id != tenant_id or verification.job_id != job_id:
+        raise RecoveryCheckpointError("evidence verification identity does not match request")
     if not verification.valid:
         raise RecoveryCheckpointError("cannot checkpoint an invalid evidence chain")
     if verification.records_checked != sequence or sequence < 1:
@@ -163,8 +177,8 @@ def create_signed_checkpoint(
         raise RecoveryCheckpointError("checkpointed_at must be timezone-aware")
     observed_at = observed_at.astimezone(UTC)
     payload = canonical_checkpoint_payload(
-        tenant_id=verification.tenant_id,
-        job_id=verification.job_id,
+        tenant_id=tenant_id,
+        job_id=job_id,
         sequence=sequence,
         terminal_hash=verification.terminal_hash,
         checkpointed_at=observed_at,
@@ -173,8 +187,8 @@ def create_signed_checkpoint(
     signature = signer.sign(key_id=key_id, payload=payload)
     encoded_signature = base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
     return RecoveryEvidenceCheckpoint(
-        tenant_id=verification.tenant_id,
-        job_id=verification.job_id,
+        tenant_id=tenant_id,
+        job_id=job_id,
         sequence=sequence,
         terminal_hash=verification.terminal_hash,
         checkpointed_at=observed_at,
