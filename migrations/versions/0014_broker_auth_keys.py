@@ -36,8 +36,9 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
-            ["created_by"], ["operators.id"],
-            name="fk_broker_authorization_key_creator",
+            ["tenant_id", "created_by"],
+            ["organization_memberships.organization_id", "organization_memberships.operator_id"],
+            name="fk_broker_authorization_key_creator_membership",
             ondelete="RESTRICT",
         ),
         sa.PrimaryKeyConstraint("id"),
