@@ -1,0 +1,196 @@
+"""Ed25519-signed external checkpoints for broker recovery evidence.
+
+This module never stores signing keys or writes checkpoints to the evidence database.
+Callers must keep private keys in an independently controlled key service and
+persist signed checkpoint envelopes outside the database being protected.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+from datetime import UTC, datetime
+from typing import Mapping, Protocol
+from uuid import UUID
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from aegis_cloud.sql_broker_recovery_evidence_store import RecoveryEvidenceVerification
+
+
+class RecoveryCheckpointError(ValueError):
+    """Raised when a checkpoint cannot be safely created or verified."""
+
+
+class CheckpointSigner(Protocol):
+    """Signing interface; private-key custody remains with the implementation."""
+
+    def sign(self, *, key_id: str, payload: bytes) -> bytes:
+        """Sign canonical checkpoint bytes using an active key identified by key_id."""
+
+
+class Ed25519CheckpointSigner:
+    """Small adapter around caller-supplied Ed25519 keys; keys are never persisted."""
+
+    def __init__(self, private_keys: Mapping[str, Ed25519PrivateKey]) -> None:
+        self._private_keys = dict(private_keys)
+
+    def sign(self, *, key_id: str, payload: bytes) -> bytes:
+        key = self._private_keys.get(key_id)
+        if key is None:
+            raise RecoveryCheckpointError("checkpoint signing key is unavailable")
+        return key.sign(payload)
+
+
+class RecoveryEvidenceCheckpoint(BaseModel):
+    """Portable signed checkpoint intended for independent external retention."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    format_version: str = Field(default="v1", pattern=r"^v1$")
+    tenant_id: UUID
+    job_id: UUID
+    sequence: int = Field(ge=1)
+    terminal_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    checkpointed_at: datetime
+    key_id: str = Field(min_length=1, max_length=120)
+    signature: str = Field(pattern=r"^[A-Za-z0-9_-]{86}$")
+
+    @field_validator("checkpointed_at")
+    @classmethod
+    def checkpoint_time_must_be_aware(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("checkpointed_at must be timezone-aware")
+        return value.astimezone(UTC)
+
+
+class RecoveryCheckpointVerification(BaseModel):
+    """Result of signature verification against an independently trusted key set."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    valid: bool
+    key_id: str
+    reason: str | None = None
+
+
+def canonical_checkpoint_payload(
+    *,
+    tenant_id: UUID,
+    job_id: UUID,
+    sequence: int,
+    terminal_hash: str,
+    checkpointed_at: datetime,
+    key_id: str,
+) -> bytes:
+    """Serialize the exact checkpoint claims covered by the Ed25519 signature."""
+    if checkpointed_at.tzinfo is None or checkpointed_at.utcoffset() is None:
+        raise RecoveryCheckpointError("checkpointed_at must be timezone-aware")
+    payload = {
+        "format_version": "v1",
+        "tenant_id": str(tenant_id),
+        "job_id": str(job_id),
+        "sequence": sequence,
+        "terminal_hash": terminal_hash,
+        "checkpointed_at": checkpointed_at.astimezone(UTC).isoformat(),
+        "key_id": key_id,
+    }
+    return json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    ).encode("ascii")
+
+
+def create_signed_checkpoint(
+    *,
+    tenant_id: UUID,
+    job_id: UUID,
+    sequence: int,
+    verification: RecoveryEvidenceVerification,
+    key_id: str,
+    signer: CheckpointSigner,
+    checkpointed_at: datetime | None = None,
+) -> RecoveryEvidenceCheckpoint:
+    """Sign only a complete, valid chain result for the exact claimed sequence."""
+    if not verification.valid:
+        raise RecoveryCheckpointError("cannot checkpoint an invalid evidence chain")
+    if verification.records_checked != sequence or sequence < 1:
+        raise RecoveryCheckpointError("checkpoint sequence does not match verified records")
+    if len(verification.terminal_hash) != 64:
+        raise RecoveryCheckpointError("verified terminal hash is malformed")
+    if not key_id or len(key_id) > 120:
+        raise RecoveryCheckpointError("checkpoint key id is invalid")
+
+    observed_at = checkpointed_at or datetime.now(UTC)
+    if observed_at.tzinfo is None or observed_at.utcoffset() is None:
+        raise RecoveryCheckpointError("checkpointed_at must be timezone-aware")
+    observed_at = observed_at.astimezone(UTC)
+    payload = canonical_checkpoint_payload(
+        tenant_id=tenant_id,
+        job_id=job_id,
+        sequence=sequence,
+        terminal_hash=verification.terminal_hash,
+        checkpointed_at=observed_at,
+        key_id=key_id,
+    )
+    signature = signer.sign(key_id=key_id, payload=payload)
+    encoded_signature = base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+    return RecoveryEvidenceCheckpoint(
+        tenant_id=tenant_id,
+        job_id=job_id,
+        sequence=sequence,
+        terminal_hash=verification.terminal_hash,
+        checkpointed_at=observed_at,
+        key_id=key_id,
+        signature=encoded_signature,
+    )
+
+
+def verify_signed_checkpoint(
+    checkpoint: RecoveryEvidenceCheckpoint,
+    *,
+    trusted_public_keys: Mapping[str, bytes],
+) -> RecoveryCheckpointVerification:
+    """Verify a checkpoint using an independently provisioned Ed25519 public key."""
+    public_key_bytes = trusted_public_keys.get(checkpoint.key_id)
+    if public_key_bytes is None:
+        return RecoveryCheckpointVerification(
+            valid=False, key_id=checkpoint.key_id, reason="untrusted_key_id"
+        )
+    try:
+        public_key = Ed25519PublicKey.from_public_bytes(public_key_bytes)
+        signature = base64.urlsafe_b64decode(checkpoint.signature + "==")
+        payload = canonical_checkpoint_payload(
+            tenant_id=checkpoint.tenant_id,
+            job_id=checkpoint.job_id,
+            sequence=checkpoint.sequence,
+            terminal_hash=checkpoint.terminal_hash,
+            checkpointed_at=checkpoint.checkpointed_at,
+            key_id=checkpoint.key_id,
+        )
+        public_key.verify(signature, payload)
+    except (InvalidSignature, ValueError):
+        return RecoveryCheckpointVerification(
+            valid=False, key_id=checkpoint.key_id, reason="invalid_signature"
+        )
+    return RecoveryCheckpointVerification(valid=True, key_id=checkpoint.key_id)
+
+
+def export_checkpoint(checkpoint: RecoveryEvidenceCheckpoint) -> bytes:
+    """Return a deterministic portable JSON envelope for external retention."""
+    return json.dumps(
+        checkpoint.model_dump(mode="json"),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("ascii")
+
+
+def public_key_bytes(key: Ed25519PublicKey) -> bytes:
+    """Export a raw Ed25519 public key for independent trusted-key distribution."""
+    return key.public_bytes(Encoding.Raw, PublicFormat.Raw)
