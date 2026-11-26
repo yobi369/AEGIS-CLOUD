@@ -701,10 +701,10 @@ def test_postgres_replay_store_consumes_nonce_once_and_scopes_by_key(db_session)
     expiry = datetime.now(UTC) + timedelta(minutes=3)
     store = SqlBrokerReplayStore(db_session)
 
-    assert store.consume(key_id="broker-key-a", nonce=nonce, expires_at=expiry) is True
+    assert store.consume(scope_id="tenant:one", key_id="broker-key-a", nonce=nonce, expires_at=expiry) is True
     db_session.commit()
     assert store.consume(key_id="broker-key-a", nonce=nonce, expires_at=expiry) is False
-    assert store.consume(key_id="broker-key-b", nonce=nonce, expires_at=expiry) is True
+    assert store.consume(scope_id="tenant:one", key_id="broker-key-b", nonce=nonce, expires_at=expiry) is True
     db_session.rollback()
 
 
@@ -712,6 +712,7 @@ def test_postgres_replay_store_rejects_expired_or_naive_expiry(db_session):
     store = SqlBrokerReplayStore(db_session)
     with pytest.raises(BrokerReplayStoreError, match="timezone-aware"):
         store.consume(
+            scope_id="tenant:test",
             key_id="broker-key",
             nonce=uuid4(),
             expires_at=datetime.now(),
@@ -734,6 +735,7 @@ def test_postgres_replay_store_concurrent_consumption_has_one_winner(db_session)
         with factory() as session:
             barrier.wait(timeout=10)
             result = SqlBrokerReplayStore(session).consume(
+                scope_id="tenant:concurrent",
                 key_id="concurrent-key",
                 nonce=nonce,
                 expires_at=expiry,
