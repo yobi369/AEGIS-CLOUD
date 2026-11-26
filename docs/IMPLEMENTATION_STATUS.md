@@ -7,6 +7,7 @@
 
 - [x] Python package, FastAPI application factory, typed configuration, liveness, and database readiness endpoints.
 - [x] Baseline HTTP security headers.
+- [x] Production database configuration requires PostgreSQL via psycopg and explicit TLS (`sslmode=require`, `verify-ca`, or `verify-full`); tests cover rejecting plaintext and accepting certificate-verified connections.
 - [x] Streaming ASGI request-body cap (1 MiB) checks both declared Content-Length and chunked bodies without buffering; oversized requests receive 413 before route parsing. Tests cover boundary, declared oversize, and streamed oversize cases.
 - [x] SQLAlchemy models and Alembic migrations for organizations, operators, memberships, agents, telemetry events, and audit records.
 - [x] High-entropy agent and operator bearer credentials; only SHA-256 token digests are persisted.
