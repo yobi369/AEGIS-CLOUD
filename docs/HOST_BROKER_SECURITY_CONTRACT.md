@@ -264,3 +264,20 @@ or accept sockets. No broker listener, filesystem socket-permission setup,
 request/response lifecycle, or dispatch path exists. A future adapter must call
 the kernel reader and validate the returned UID/GID before accepting a frame;
 it must never trust UID/GID/PID values sent inside JSON.
+
+### Signed host preflight evidence
+
+`host_preflight_attestation` adds a signed envelope around the read-only
+`HostPreflightSnapshot`. An injected Ed25519 attestor signs the canonical
+snapshot, host reference, key ID, issue time, and expiry. Verification requires
+an independently provisioned trusted public key, the expected host identity,
+a fresh snapshot (five-minute maximum age), an unexpired attestation, and a
+short validity window (five minutes maximum). A valid signature and fresh
+snapshot are necessary but not sufficient: `eligible` remains false whenever
+any deterministic host prerequisite fails.
+
+This authenticates the snapshot's origin and integrity only. It does not prove
+that KVM, cgroups, seccomp, network isolation, or teardown controls are actually
+enforced. The collector, its signing-key custody, key rotation/revocation, and
+independent host-level verification must be reviewed separately. No host
+runtime is enabled by this attestation.
