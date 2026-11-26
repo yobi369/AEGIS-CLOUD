@@ -42,3 +42,24 @@ def test_production_rejects_sqlite_database():
         assert "production requires a PostgreSQL" in str(exc)
     else:
         raise AssertionError("production configuration accepted SQLite")
+
+def test_production_requires_tls_for_postgresql():
+    try:
+        Settings(
+            environment="production",
+            database_url="postgresql+psycopg://aegis:secret@db.example/aegis",
+        )
+    except ValueError as exc:
+        assert "sslmode" in str(exc)
+    else:
+        raise AssertionError("production configuration accepted PostgreSQL without TLS")
+
+
+def test_production_accepts_tls_protected_postgresql():
+    settings = Settings(
+        environment="production",
+        database_url=(
+            "postgresql+psycopg://aegis:secret@db.example/aegis?sslmode=verify-full"
+        ),
+    )
+    assert settings.environment == "production"
