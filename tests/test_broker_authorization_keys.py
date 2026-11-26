@@ -1,5 +1,6 @@
 """Tests for tenant-scoped broker authorization key lifecycle and verification."""
 
+import base64
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -7,8 +8,12 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
+from aegis_cloud.authorization import AuthorizationDenied
 from aegis_cloud.models import AuditRecord, Operator, Organization
+from aegis_cloud.host_broker_protocol import (
+    Ed25519AuthorizationVerifier,
+    TrustedAuthorizationKey,
+)
 from aegis_cloud.security import AuthenticatedOperator
 from aegis_cloud.sql_broker_authorization import (
     BrokerAuthorizationKeyError,
@@ -48,8 +53,6 @@ def test_tenant_scoped_ed25519_key_verification_and_revocation(db_session):
 
     message = b"complete canonical broker request"
     signature = private_key.sign(message)
-    import base64
-
     encoded = base64.urlsafe_b64encode(signature).decode().rstrip("=")
     verifier = SqlEd25519AuthorizationVerifier(db_session)
     claims = {
@@ -144,7 +147,7 @@ def test_key_registration_rejects_invalid_scope_lifetime_and_role(db_session):
         )
 
     auditor = AuthenticatedOperator(actor.operator_id, tenant_id, "auditor")
-    with pytest.raises(Exception):
+    with pytest.raises(AuthorizationDenied):
         store.register(
             tenant_id=tenant_id,
             key_id="auditor-key",
@@ -157,11 +160,6 @@ def test_key_registration_rejects_invalid_scope_lifetime_and_role(db_session):
 
 
 def test_static_ed25519_key_verifier_enforces_tenant_and_validity():
-    from aegis_cloud.host_broker_protocol import (
-        Ed25519AuthorizationVerifier,
-        TrustedAuthorizationKey,
-    )
-
     tenant_id = uuid4()
     private_key = Ed25519PrivateKey.generate()
     public_key = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
