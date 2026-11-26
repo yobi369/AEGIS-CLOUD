@@ -1,4 +1,7 @@
 """HTTP application entry point."""
+
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -20,7 +23,15 @@ from aegis_cloud.simulation import router as simulation_router
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create the API application with explicit, testable configuration."""
     runtime = settings or get_settings()
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        try:
+            yield
+        finally:
+            app.state.engine.dispose()
+
     application = FastAPI(
+        lifespan=lifespan,
         title="AEGIS CLOUD API",
         version=__version__,
         description=(
