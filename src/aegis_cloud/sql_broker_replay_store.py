@@ -56,7 +56,6 @@ class SqlBrokerReplayStore:
         inserted = self._session.execute(statement).scalar_one_or_none()
         return inserted is not None
 
-
     def purge_expired(
         self,
         *,
