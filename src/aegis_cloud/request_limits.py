@@ -3,6 +3,8 @@
 _INVALID_LENGTH_BODY = b'{"detail":"Invalid Content-Length header"}'
 _TOO_LARGE_BODY = b'{"detail":"Request body exceeds the configured limit"}'
 
+DEFAULT_MAX_REQUEST_BODY_BYTES = 1_048_576
+
 
 async def _send_json(send, *, status_code: int, body: bytes) -> None:
     await send(
@@ -16,9 +18,6 @@ async def _send_json(send, *, status_code: int, body: bytes) -> None:
         }
     )
     await send({"type": "http.response.body", "body": body})
-
-
-DEFAULT_MAX_REQUEST_BODY_BYTES = 1_048_576
 
 
 class RequestBodyLimitMiddleware:
@@ -40,26 +39,19 @@ class RequestBodyLimitMiddleware:
             return
 
         content_lengths = [
-            value for name, value in scope.get("headers", []) if name.lower() == b"content-length"
+            value
+            for name, value in scope.get("headers", [])
+            if name.lower() == b"content-length"
         ]
         if len(content_lengths) > 1:
-            response = starlette.responses.starlette.responses.starlette_responses.JSONResponse(
-                {"detail": "Invalid Content-Length header"}, status_code=400
-            )
-            await response(scope, receive, send)
+            await _send_json(send, status_code=400, body=_INVALID_LENGTH_BODY)
             return
         if content_lengths:
-            try:
-                declared_length = int(content_lengths[0])
-            except (TypeError, ValueError):
+            raw_length = content_lengths[0]
+            if not raw_length.isdigit():
                 await _send_json(send, status_code=400, body=_INVALID_LENGTH_BODY)
                 return
-            if declared_length < 0:
-                response = starlette.responses.JSONResponse(
-                    {"detail": "Invalid Content-Length header"}, status_code=400
-                )
-                await response(scope, receive, send)
-                return
+            declared_length = int(raw_length)
             if declared_length > self.max_body_bytes:
                 await _send_json(send, status_code=413, body=_TOO_LARGE_BODY)
                 return
