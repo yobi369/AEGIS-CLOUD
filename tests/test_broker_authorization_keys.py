@@ -151,6 +151,17 @@ def test_key_registration_rejects_invalid_scope_lifetime_and_role(db_session):
             actor=actor,
         )
 
+    with pytest.raises(BrokerAuthorizationKeyError, match="backdated"):
+        store.register(
+            tenant_id=tenant_id,
+            key_id="backdated-key",
+            audience="aegis-host-broker",
+            public_key=public_key,
+            valid_from=now - timedelta(minutes=1),
+            valid_until=now + timedelta(days=1),
+            actor=actor,
+        )
+
     with pytest.raises(BrokerAuthorizationKeyError, match="tenant-scoped"):
         store.register(
             tenant_id=uuid4(),
