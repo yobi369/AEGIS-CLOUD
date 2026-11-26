@@ -139,7 +139,7 @@ def test_stale_expired_future_and_wrong_host_attestations_are_rejected():
         )
 
     expired = create_attestation(
-        make_snapshot(),
+        make_snapshot(observed_at=now - timedelta(minutes=4)),
         private_key,
         issued_at=now - timedelta(minutes=3),
         expires_at=now - timedelta(seconds=1),
