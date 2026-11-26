@@ -298,3 +298,60 @@ def test_revoked_or_downgraded_membership_cannot_manage_broker_keys(
         headers=headers(values["admin_token"], values["org_one_id"]),
     )
     assert downgraded_role.status_code == 403
+
+
+
+def test_broker_key_rotation_is_atomic_and_preserves_one_active_key(
+    broker_key_api_environment,
+):
+    client, factory, values = broker_key_api_environment
+    auth = headers(values["admin_token"], values["org_one_id"])
+    original = key_payload(values["org_one_id"], "rotation-old")
+    created = client.post(
+        "/v1/broker/authorization-keys", json=original, headers=auth
+    )
+    assert created.status_code == 201
+
+    replacement = key_payload(values["org_one_id"], "rotation-new")
+    rotated = client.post(
+        "/v1/broker/authorization-keys/rotate",
+        json={"old_key_id": "rotation-old", "replacement": replacement},
+        headers=auth,
+    )
+    assert rotated.status_code == 201
+    assert rotated.json()["key_id"] == "rotation-new"
+
+    active = client.get("/v1/broker/authorization-keys", headers=auth)
+    assert active.json()["total"] == 1
+    assert active.json()["items"][0]["key_id"] == "rotation-new"
+
+    with factory() as session:
+        old_key = session.scalar(
+            select(BrokerAuthorizationKey).where(
+                BrokerAuthorizationKey.tenant_id == values["org_one_id"],
+                BrokerAuthorizationKey.key_id == "rotation-old",
+            )
+        )
+        new_key = session.scalar(
+            select(BrokerAuthorizationKey).where(
+                BrokerAuthorizationKey.tenant_id == values["org_one_id"],
+                BrokerAuthorizationKey.key_id == "rotation-new",
+            )
+        )
+        assert old_key.revoked_at is not None
+        assert new_key.revoked_at is None
+
+    failed_replacement = key_payload(values["org_one_id"], "rotation-failed")
+    failed = client.post(
+        "/v1/broker/authorization-keys/rotate",
+        json={"old_key_id": "missing-old", "replacement": failed_replacement},
+        headers=auth,
+    )
+    assert failed.status_code == 404
+    with factory() as session:
+        assert session.scalar(
+            select(BrokerAuthorizationKey).where(
+                BrokerAuthorizationKey.tenant_id == values["org_one_id"],
+                BrokerAuthorizationKey.key_id == "rotation-failed",
+            )
+        ) is None
