@@ -43,6 +43,8 @@ class SqlApprovedProposalVerifier:
         action: str,
         target_ref: UUID,
         policy_version: str,
+        issued_at: datetime,
+        expires_at: datetime,
     ) -> bool:
         proposal = self._session.scalar(
             select(ResponseProposal).where(
@@ -65,6 +67,13 @@ class SqlApprovedProposalVerifier:
         if expiry.tzinfo is None or expiry.utcoffset() is None:
             expiry = expiry.replace(tzinfo=UTC)
         if expiry <= datetime.now(UTC):
+            return False
+        if proposal.decided_at is None:
+            return False
+        approved_at = proposal.decided_at
+        if approved_at.tzinfo is None or approved_at.utcoffset() is None:
+            approved_at = approved_at.replace(tzinfo=UTC)
+        if issued_at < approved_at or expires_at > expiry:
             return False
 
         organization = self._session.scalar(
@@ -166,6 +175,8 @@ def admit_broker_request(
             action=envelope.action,
             target_ref=envelope.target_ref,
             policy_version=envelope.policy_version,
+            issued_at=envelope.issued_at,
+            expires_at=envelope.expires_at,
         )
         if not approved:
             raise BrokerAdmissionError("no matching active human approval exists")
