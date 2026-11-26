@@ -33,7 +33,9 @@ alembic upgrade head
 
 Do not run migrations automatically in every API container startup. Coordinate
 schema changes with backups, a reviewed rollback plan, and the migration verifier
-used by CI.
+used by CI. The production /ready endpoint compares the database's Alembic heads
+with the packaged migration heads and returns 503 until the release migration is
+complete; only route traffic to instances that report ready.
 
 ## Container runtime restrictions
 
