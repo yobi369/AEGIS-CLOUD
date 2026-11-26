@@ -848,7 +848,7 @@ def test_postgres_broker_authorization_key_material_is_immutable_and_revocation_
         key_id="immutable-key",
         audience="aegis-host-broker",
         public_key=public_key,
-        valid_from=now - timedelta(minutes=1),
+        valid_from=now - timedelta(seconds=5),
         valid_until=now + timedelta(days=30),
         actor=actor,
     )
