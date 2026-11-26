@@ -14,6 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
 from aegis_cloud.broker_admission import BrokerAdmissionError, admit_broker_request
+from aegis_cloud.broker_authorization_nonce_model import BrokerAuthorizationNonce
 from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
 from aegis_cloud.broker_job_event_model import BrokerJobEvent
 from aegis_cloud.broker_job_state import (
@@ -882,3 +883,72 @@ def test_postgres_broker_authorization_key_material_is_immutable_and_revocation_
             .values(revoked_at=None)
         )
     db_session.rollback()
+
+
+
+def test_postgres_replay_cleanup_only_removes_nonces_expired_beyond_grace(db_session):
+    now = datetime.now(UTC)
+    db_session.add_all(
+        [
+            BrokerAuthorizationNonce(
+                key_id="cleanup-key",
+                nonce=uuid4(),
+                expires_at=now - timedelta(days=2),
+                created_at=now - timedelta(days=3),
+            ),
+            BrokerAuthorizationNonce(
+                key_id="cleanup-key",
+                nonce=uuid4(),
+                expires_at=now - timedelta(hours=2),
+                created_at=now - timedelta(hours=3),
+            ),
+            BrokerAuthorizationNonce(
+                key_id="cleanup-key",
+                nonce=uuid4(),
+                expires_at=now + timedelta(minutes=5),
+                created_at=now,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    store = SqlBrokerReplayStore(db_session)
+    assert store.purge_expired(now=now, batch_size=100) == 1
+    db_session.commit()
+    assert db_session.query(BrokerAuthorizationNonce).count() == 2
+    assert store.purge_expired(now=now, batch_size=100) == 0
+
+
+def test_postgres_replay_cleanup_is_bounded_and_repeatable(db_session):
+    now = datetime.now(UTC)
+    db_session.add_all(
+        [
+            BrokerAuthorizationNonce(
+                key_id="batch-cleanup-key",
+                nonce=uuid4(),
+                expires_at=now - timedelta(days=2),
+                created_at=now - timedelta(days=3),
+            )
+            for _ in range(5)
+        ]
+    )
+    db_session.commit()
+    store = SqlBrokerReplayStore(db_session)
+
+    assert store.purge_expired(now=now, batch_size=2) == 2
+    db_session.commit()
+    assert store.purge_expired(now=now, batch_size=2) == 2
+    db_session.commit()
+    assert store.purge_expired(now=now, batch_size=2) == 1
+    db_session.commit()
+    assert store.purge_expired(now=now, batch_size=2) == 0
+
+
+def test_postgres_replay_cleanup_rejects_invalid_bounds(db_session):
+    store = SqlBrokerReplayStore(db_session)
+    with pytest.raises(BrokerReplayStoreError, match="batch size"):
+        store.purge_expired(batch_size=0)
+    with pytest.raises(BrokerReplayStoreError, match="batch size"):
+        store.purge_expired(batch_size=True)
+    with pytest.raises(BrokerReplayStoreError, match="timezone-aware"):
+        store.purge_expired(now=datetime.now())
