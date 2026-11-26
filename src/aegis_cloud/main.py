@@ -4,6 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from aegis_cloud import __version__
+from aegis_cloud.broker_authorization_api import router as broker_authorization_router
 from aegis_cloud.config import Settings, get_settings
 from aegis_cloud.db import build_engine
 from aegis_cloud.execution_gate import router as execution_gate_router
@@ -28,6 +29,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.engine = build_engine(runtime.database_url)
     application.include_router(router)
     application.include_router(response_proposals_router)
+    application.include_router(broker_authorization_router)
     application.include_router(execution_gate_router)
     application.include_router(simulation_router)
 
