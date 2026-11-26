@@ -28,7 +28,7 @@ class RequestBodyLimitMiddleware:
             value for name, value in scope.get("headers", []) if name.lower() == b"content-length"
         ]
         if len(content_lengths) > 1:
-            response = starlette.responses.JSONResponse(
+            response = starlette.responses.starlette.responses.JSONResponse(
                 {"detail": "Invalid Content-Length header"}, status_code=400
             )
             await response(scope, receive, send)
@@ -37,19 +37,19 @@ class RequestBodyLimitMiddleware:
             try:
                 declared_length = int(content_lengths[0])
             except (TypeError, ValueError):
-                response = JSONResponse(
+                response = starlette.responses.JSONResponse(
                     {"detail": "Invalid Content-Length header"}, status_code=400
                 )
                 await response(scope, receive, send)
                 return
             if declared_length < 0:
-                response = JSONResponse(
+                response = starlette.responses.JSONResponse(
                     {"detail": "Invalid Content-Length header"}, status_code=400
                 )
                 await response(scope, receive, send)
                 return
             if declared_length > self.max_body_bytes:
-                response = JSONResponse(
+                response = starlette.responses.JSONResponse(
                     {"detail": "Request body exceeds the configured limit"},
                     status_code=413,
                 )
@@ -81,7 +81,7 @@ class RequestBodyLimitMiddleware:
                 raise RuntimeError(
                     "request body exceeded limit after response headers were sent"
                 ) from None
-            response = JSONResponse(
+            response = starlette.responses.JSONResponse(
                 {"detail": "Request body exceeds the configured limit"},
                 status_code=413,
             )
