@@ -192,7 +192,6 @@ def list_broker_authorization_keys(
                 valid_until=row.valid_until,
                 created_at=row.created_at,
                 created_by=row.created_by,
-        revoked_at=row.revoked_at,
                 revoked_at=row.revoked_at,
             )
             for row in rows
@@ -265,6 +264,7 @@ def rotate_broker_authorization_key(
         valid_until=row.valid_until,
         created_at=row.created_at,
         created_by=row.created_by,
+        revoked_at=row.revoked_at,
     )
 
 
