@@ -1,11 +1,11 @@
-from fastapi.testclient import TestClient
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-from aegis_cloud.config import Settings
 import aegis_cloud.main as main_module
+from aegis_cloud.config import Settings
 from aegis_cloud.main import create_app
 
 
