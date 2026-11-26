@@ -6,12 +6,15 @@ explicit injected interfaces so production implementations can be reviewed separ
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from aegis_cloud.sandbox_runtime import SandboxJobSpec
@@ -82,6 +85,25 @@ class AuthorizationVerifier(Protocol):
 
     def verify(self, key_id: str, message: bytes, signature: str) -> bool:
         """Return true only for a valid signature under an active trusted key."""
+
+
+class Ed25519AuthorizationVerifier:
+    """Verify request signatures using an independently provisioned public-key map."""
+
+    def __init__(self, trusted_public_keys: dict[str, bytes]) -> None:
+        self._trusted_public_keys = dict(trusted_public_keys)
+
+    def verify(self, key_id: str, message: bytes, signature: str) -> bool:
+        public_key_bytes = self._trusted_public_keys.get(key_id)
+        if public_key_bytes is None:
+            return False
+        try:
+            public_key = Ed25519PublicKey.from_public_bytes(public_key_bytes)
+            signature_bytes = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
+            public_key.verify(signature_bytes, message)
+        except (InvalidSignature, ValueError):
+            return False
+        return True
 
 
 class ReplayStore(Protocol):
