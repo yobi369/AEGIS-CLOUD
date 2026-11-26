@@ -196,3 +196,20 @@ clock-skew allowance. The database remains a trusted component: administrators
 can alter records, and this store is not externally anchored. No production
 key provisioning, rotation, revocation, peer authentication, or host broker is
 implemented.
+
+### Atomic request admission boundary
+
+`admit_broker_request` now composes three gates before returning a durable
+reservation: an injected verifier must confirm that the exact tenant-scoped
+proposal is currently approved; the complete request must pass signature,
+claim, time-window, and durable nonce checks; and the tenant-scoped job store
+must reserve the idempotency key. The nonce insertion and reservation share a
+database savepoint, so a failed reservation does not leave a consumed nonce.
+The caller still owns the outer transaction and must commit before any external
+side effect.
+
+The proposal verifier is an interface, not yet a production adapter. A real
+adapter must load the current proposal and prove exact claim binding, approval
+state, active approver membership, separation of duties, and current policy
+version from trusted database state. Until such an adapter is implemented and
+tested, this admission orchestration is not an enabled execution path.
