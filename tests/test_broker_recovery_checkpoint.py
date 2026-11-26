@@ -139,7 +139,7 @@ class _FakeImmutableArchive:
         )
 
 
-def make_checkpoint():
+def make_checkpoint(checkpointed_at=None):
     private_key = Ed25519PrivateKey.generate()
     return create_signed_checkpoint(
         tenant_id=uuid4(),
@@ -148,7 +148,7 @@ def make_checkpoint():
         verification=make_verification(),
         key_id="archive-test-key",
         signer=Ed25519CheckpointSigner({"archive-test-key": private_key}),
-        checkpointed_at=datetime(2026, 11, 26, 9, 0, tzinfo=UTC),
+        checkpointed_at=checkpointed_at or datetime.now(UTC),
     )
 
 
@@ -188,3 +188,13 @@ def test_checkpoint_archive_rejects_retention_below_policy_minimum():
             archive=_FakeImmutableArchive(),
             minimum_retention=timedelta(days=30),
         )
+
+
+
+def test_old_checkpoint_archive_retention_starts_from_archive_time():
+    old_checkpoint = make_checkpoint(datetime(2020, 1, 1, tzinfo=UTC))
+    receipt = archive_signed_checkpoint(
+        old_checkpoint,
+        archive=_FakeImmutableArchive(),
+    )
+    assert receipt.retention_until >= datetime.now(UTC) + timedelta(days=364)
