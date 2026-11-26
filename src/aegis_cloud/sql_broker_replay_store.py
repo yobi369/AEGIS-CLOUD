@@ -34,6 +34,8 @@ class SqlBrokerReplayStore:
             raise BrokerReplayStoreError("broker signing key ID is invalid")
         if expires_at.tzinfo is None or expires_at.utcoffset() is None:
             raise BrokerReplayStoreError("nonce expiry must be timezone-aware")
+        if expires_at <= datetime.now(UTC):
+            raise BrokerReplayStoreError("nonce expiry must be in the future")
 
         statement = (
             insert(BrokerAuthorizationNonce)
