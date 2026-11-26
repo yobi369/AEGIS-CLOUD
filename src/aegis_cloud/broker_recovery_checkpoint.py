@@ -80,7 +80,7 @@ class ImmutableCheckpointArchiveReceipt(BaseModel):
     object_key: str = Field(min_length=1, max_length=1024)
     version_id: str = Field(min_length=1, max_length=256)
     retention_until: datetime
-    object_locked: bool
+    object_locked: bool = Field(strict=True)
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
     @field_validator("retention_until")
@@ -230,7 +230,6 @@ def public_key_bytes(key: Ed25519PublicKey) -> bytes:
     return key.public_bytes(Encoding.Raw, PublicFormat.Raw)
 
 
-
 def archive_signed_checkpoint(
     checkpoint: RecoveryEvidenceCheckpoint,
     *,
@@ -239,7 +238,9 @@ def archive_signed_checkpoint(
 ) -> ImmutableCheckpointArchiveReceipt:
     """Require independently locked retention for at least one year."""
     if minimum_retention < timedelta(days=365):
-        raise RecoveryCheckpointError("checkpoint archive retention must be at least one year")
+        raise RecoveryCheckpointError(
+            "checkpoint archive retention must be at least one year"
+        )
     body = export_checkpoint(checkpoint)
     object_key = (
         f"broker-recovery/{checkpoint.tenant_id}/{checkpoint.job_id}/"
