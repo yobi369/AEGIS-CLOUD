@@ -25,11 +25,13 @@ class SqlBrokerReplayStore:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def consume(self, *, key_id: str, nonce: UUID, expires_at: datetime) -> bool:
+    def consume(self, *, key_id: str, nonce: UUID, expires_at: datetime, scope_id: str = "legacy-global") -> bool:
         if self._session.get_bind().dialect.name != "postgresql":
             raise BrokerReplayStoreError(
                 "durable broker replay protection requires PostgreSQL"
             )
+        if not scope_id or len(scope_id) > 160:
+            raise BrokerReplayStoreError("replay scope ID is invalid")
         if not key_id or len(key_id) > 120:
             raise BrokerReplayStoreError("broker signing key ID is invalid")
         if expires_at.tzinfo is None or expires_at.utcoffset() is None:
@@ -40,6 +42,7 @@ class SqlBrokerReplayStore:
         statement = (
             insert(BrokerAuthorizationNonce)
             .values(
+                scope_id=scope_id,
                 key_id=key_id,
                 nonce=nonce,
                 expires_at=expires_at,
@@ -47,6 +50,7 @@ class SqlBrokerReplayStore:
             )
             .on_conflict_do_nothing(
                 index_elements=[
+                    BrokerAuthorizationNonce.scope_id,
                     BrokerAuthorizationNonce.key_id,
                     BrokerAuthorizationNonce.nonce,
                 ]
@@ -81,6 +85,7 @@ class SqlBrokerReplayStore:
         cutoff = current.astimezone(UTC) - timedelta(hours=24)
         expired_batch = (
             select(
+                BrokerAuthorizationNonce.scope_id,
                 BrokerAuthorizationNonce.key_id,
                 BrokerAuthorizationNonce.nonce,
             )
@@ -94,6 +99,7 @@ class SqlBrokerReplayStore:
             delete(BrokerAuthorizationNonce)
             .where(
                 tuple_(
+                    BrokerAuthorizationNonce.scope_id,
                     BrokerAuthorizationNonce.key_id,
                     BrokerAuthorizationNonce.nonce,
                 ).in_(
