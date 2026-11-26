@@ -8,11 +8,11 @@ from aegis_cloud.broker_authorization_api import router as broker_authorization_
 from aegis_cloud.config import Settings, get_settings
 from aegis_cloud.db import build_engine
 from aegis_cloud.execution_gate import router as execution_gate_router
-from aegis_cloud.response_proposals import router as response_proposals_router
 from aegis_cloud.request_limits import (
     DEFAULT_MAX_REQUEST_BODY_BYTES,
     RequestBodyLimitMiddleware,
 )
+from aegis_cloud.response_proposals import router as response_proposals_router
 from aegis_cloud.routes import router
 from aegis_cloud.simulation import router as simulation_router
 
