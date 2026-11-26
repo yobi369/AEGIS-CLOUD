@@ -1,6 +1,7 @@
 """Tests for signed, portable broker recovery evidence checkpoints."""
 
-from datetime import UTC, datetime
+import hashlib
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -8,7 +9,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from aegis_cloud.broker_recovery_checkpoint import (
     Ed25519CheckpointSigner,
+    ImmutableCheckpointArchiveReceipt,
     RecoveryCheckpointError,
+    archive_signed_checkpoint,
     create_signed_checkpoint,
     export_checkpoint,
     public_key_bytes,
@@ -115,4 +118,73 @@ def test_signed_checkpoint_requires_available_signing_key():
             verification=make_verification(),
             key_id="missing-key",
             signer=signer,
+        )
+
+
+
+class _FakeImmutableArchive:
+    def __init__(self, *, locked=True, retention_delta=timedelta(days=365), wrong_digest=False):
+        self.locked = locked
+        self.retention_delta = retention_delta
+        self.wrong_digest = wrong_digest
+
+    def put_if_absent(self, *, object_key, body, retain_until):
+        digest = hashlib.sha256(body).hexdigest()
+        return ImmutableCheckpointArchiveReceipt(
+            object_key=object_key,
+            version_id="immutable-version-1",
+            retention_until=retain_until + self.retention_delta - timedelta(days=365),
+            object_locked=self.locked,
+            sha256=("0" * 64 if self.wrong_digest else digest),
+        )
+
+
+def make_checkpoint():
+    private_key = Ed25519PrivateKey.generate()
+    return create_signed_checkpoint(
+        tenant_id=uuid4(),
+        job_id=uuid4(),
+        sequence=3,
+        verification=make_verification(),
+        key_id="archive-test-key",
+        signer=Ed25519CheckpointSigner({"archive-test-key": private_key}),
+        checkpointed_at=datetime(2026, 11, 26, 9, 0, tzinfo=UTC),
+    )
+
+
+def test_checkpoint_archive_requires_locked_one_year_retention_and_matching_digest():
+    checkpoint = make_checkpoint()
+    receipt = archive_signed_checkpoint(
+        checkpoint,
+        archive=_FakeImmutableArchive(),
+    )
+    assert receipt.object_locked is True
+    assert receipt.version_id == "immutable-version-1"
+    assert receipt.object_key.endswith(f"{checkpoint.terminal_hash}.json")
+
+    with pytest.raises(RecoveryCheckpointError, match="object lock"):
+        archive_signed_checkpoint(
+            checkpoint,
+            archive=_FakeImmutableArchive(locked=False),
+        )
+
+    with pytest.raises(RecoveryCheckpointError, match="shorter than required"):
+        archive_signed_checkpoint(
+            checkpoint,
+            archive=_FakeImmutableArchive(retention_delta=timedelta(days=364)),
+        )
+
+    with pytest.raises(RecoveryCheckpointError, match="digest"):
+        archive_signed_checkpoint(
+            checkpoint,
+            archive=_FakeImmutableArchive(wrong_digest=True),
+        )
+
+
+def test_checkpoint_archive_rejects_retention_below_policy_minimum():
+    with pytest.raises(RecoveryCheckpointError, match="at least one year"):
+        archive_signed_checkpoint(
+            make_checkpoint(),
+            archive=_FakeImmutableArchive(),
+            minimum_retention=timedelta(days=30),
         )
