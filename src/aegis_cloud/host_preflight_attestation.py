@@ -11,7 +11,7 @@ import json
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -104,7 +104,7 @@ def create_host_preflight_attestation(
     snapshot: HostPreflightSnapshot,
     key_id: str,
     signer: HostPreflightSigner,
-    challenge: UUID | None = None,
+    challenge: UUID,
     issued_at: datetime | None = None,
     expires_at: datetime | None = None,
 ) -> HostPreflightAttestation:
@@ -130,7 +130,7 @@ def create_host_preflight_attestation(
         raise HostPreflightAttestationError(
             "host snapshot cannot be observed after attestation issuance"
         )
-    challenge_value = challenge or uuid4()
+    challenge_value = challenge
     payload = canonical_host_preflight_payload(
         snapshot=snapshot,
         key_id=key_id,
