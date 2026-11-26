@@ -30,6 +30,20 @@ def db_session():
                 BEFORE UPDATE OR DELETE ON audit_records
                 FOR EACH ROW EXECUTE FUNCTION reject_audit_record_mutation()
             """))
+            connection.execute(text("""
+                CREATE OR REPLACE FUNCTION reject_broker_recovery_evidence_mutation()
+                RETURNS trigger
+                LANGUAGE plpgsql
+                AS 'BEGIN
+                    RAISE EXCEPTION ''broker recovery evidence is append-only''
+                        USING ERRCODE = ''55000'';
+                END;'
+            """))
+            connection.execute(text("""
+                CREATE TRIGGER trg_broker_recovery_evidence_immutable
+                BEFORE UPDATE OR DELETE ON broker_recovery_evidence
+                FOR EACH ROW EXECUTE FUNCTION reject_broker_recovery_evidence_mutation()
+            """))
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     with factory() as session:
         yield session
