@@ -14,7 +14,7 @@ def main() -> int:
     engine = create_engine(database_url)
     checks = {
         "migration_head": """
-            SELECT version_num = '0013_proposal_broker_request_binding'
+            SELECT version_num = '0013_proposal_req_binding'
             FROM alembic_version
         """,
         "proposal_request_binding_columns": """
