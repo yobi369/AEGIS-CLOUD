@@ -127,6 +127,8 @@ class RecoveryEvidenceVerification(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     valid: bool
+    tenant_id: UUID
+    job_id: UUID
     records_checked: int
     broken_sequence: int | None = None
     reason: str | None = None
@@ -309,6 +311,8 @@ class SqlBrokerRecoveryEvidenceStore:
             if row.sequence != expected_sequence:
                 return RecoveryEvidenceVerification(
                     valid=False,
+                    tenant_id=tenant_id,
+                    job_id=job_id,
                     records_checked=expected_sequence - 1,
                     broken_sequence=row.sequence,
                     reason="sequence_gap_or_reordering",
@@ -317,6 +321,8 @@ class SqlBrokerRecoveryEvidenceStore:
             if row.previous_hash != previous_hash:
                 return RecoveryEvidenceVerification(
                     valid=False,
+                    tenant_id=tenant_id,
+                    job_id=job_id,
                     records_checked=expected_sequence - 1,
                     broken_sequence=row.sequence,
                     reason="previous_hash_mismatch",
@@ -339,6 +345,8 @@ class SqlBrokerRecoveryEvidenceStore:
             except (TypeError, ValueError):
                 return RecoveryEvidenceVerification(
                     valid=False,
+                    tenant_id=tenant_id,
+                    job_id=job_id,
                     records_checked=expected_sequence - 1,
                     broken_sequence=row.sequence,
                     reason="record_not_canonicalizable",
@@ -347,6 +355,8 @@ class SqlBrokerRecoveryEvidenceStore:
             if calculated != row.record_hash:
                 return RecoveryEvidenceVerification(
                     valid=False,
+                    tenant_id=tenant_id,
+                    job_id=job_id,
                     records_checked=expected_sequence - 1,
                     broken_sequence=row.sequence,
                     reason="record_hash_mismatch",
@@ -355,6 +365,8 @@ class SqlBrokerRecoveryEvidenceStore:
             previous_hash = row.record_hash
         return RecoveryEvidenceVerification(
             valid=True,
+            tenant_id=tenant_id,
+            job_id=job_id,
             records_checked=len(rows),
             terminal_hash=previous_hash,
         )
