@@ -7,6 +7,7 @@
 
 - [x] Python package, FastAPI application factory, typed configuration, liveness, and database readiness endpoints.
 - [x] Baseline HTTP security headers.
+- [x] Streaming ASGI request-body cap (1 MiB) checks both declared Content-Length and chunked bodies without buffering; oversized requests receive 413 before route parsing. Tests cover boundary, declared oversize, and streamed oversize cases.
 - [x] SQLAlchemy models and Alembic migrations for organizations, operators, memberships, agents, telemetry events, and audit records.
 - [x] High-entropy agent and operator bearer credentials; only SHA-256 token digests are persisted.
 - [x] Agent authentication checks credential validity, revocation, and organization activation.
@@ -59,7 +60,7 @@
 - [ ] Alert retention controls, concurrent duplicate-detection hardening, and a dedicated alert evidence-retention policy.
 - [ ] Broader multi-signal correlation rules and calibrated severity/confidence.
 - [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
-- [ ] Rate limits, quotas, transport-level request-body limits, and retention/deletion policies.
+- [ ] Rate limits, tenant quotas, and retention/deletion policies.
 - [ ] Production key custody and rotation, independently retained external checkpoints/WORM storage, restricted database roles, and independent audit export.
 - [ ] Production PostgreSQL deployment, backup/restore drills, monitoring, and operational failover verification.
 - [ ] Edge-agent signing/mTLS, replay windows, and clock-skew policy.
