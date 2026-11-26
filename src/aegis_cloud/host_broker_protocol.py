@@ -7,6 +7,7 @@ explicit injected interfaces so production implementations can be reviewed separ
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
@@ -101,7 +102,7 @@ class Ed25519AuthorizationVerifier:
             public_key = Ed25519PublicKey.from_public_bytes(public_key_bytes)
             signature_bytes = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
             public_key.verify(signature_bytes, message)
-        except (InvalidSignature, ValueError):
+        except (InvalidSignature, ValueError, binascii.Error):
             return False
         return True
 
