@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
+from aegis_cloud.broker_authorization_api import canonical_key_registration_proof_payload
 from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
 from aegis_cloud.config import Settings
 from aegis_cloud.main import create_app
@@ -89,16 +90,29 @@ def headers(token, organization_id):
     }
 
 
-def key_payload(key_id="api-key-01"):
+def key_payload(tenant_id, key_id="api-key-01"):
     private_key = Ed25519PrivateKey.generate()
     public_key = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     now = datetime.now(UTC)
+    valid_from = now - timedelta(seconds=5)
+    valid_until = now + timedelta(days=30)
+    proof = private_key.sign(
+        canonical_key_registration_proof_payload(
+            tenant_id=tenant_id,
+            key_id=key_id,
+            audience="aegis-host-broker",
+            public_key=public_key,
+            valid_from=valid_from,
+            valid_until=valid_until,
+        )
+    )
     return {
         "key_id": key_id,
         "audience": "aegis-host-broker",
         "public_key_base64url": base64.urlsafe_b64encode(public_key).decode().rstrip("="),
-        "valid_from": (now - timedelta(seconds=5)).isoformat(),
-        "valid_until": (now + timedelta(days=30)).isoformat(),
+        "proof_signature_base64url": base64.urlsafe_b64encode(proof).decode().rstrip("="),
+        "valid_from": valid_from.isoformat(),
+        "valid_until": valid_until.isoformat(),
     }
 
 
@@ -107,7 +121,7 @@ def test_admin_can_register_and_revoke_public_key_with_audit(
 ):
     client, factory, values = broker_key_api_environment
     auth = headers(values["admin_token"], values["org_one_id"])
-    payload = key_payload()
+    payload = key_payload(values["org_one_id"])
 
     created = client.post("/v1/broker/authorization-keys", json=payload, headers=auth)
     assert created.status_code == 201
@@ -176,14 +190,14 @@ def test_broker_key_routes_reject_invalid_key_material_and_lifetime(
     client, _factory, values = broker_key_api_environment
     auth = headers(values["admin_token"], values["org_one_id"])
 
-    invalid_key = key_payload()
+    invalid_key = key_payload(values["org_one_id"])
     invalid_key["public_key_base64url"] = "not-a-valid-public-key"
     response = client.post(
         "/v1/broker/authorization-keys", json=invalid_key, headers=auth
     )
     assert response.status_code == 422
 
-    long_lifetime = key_payload("too-long")
+    long_lifetime = key_payload(values["org_one_id"], "too-long")
     long_lifetime["valid_until"] = (
         datetime.now(UTC) + timedelta(days=91)
     ).isoformat()
@@ -192,7 +206,7 @@ def test_broker_key_routes_reject_invalid_key_material_and_lifetime(
     )
     assert response.status_code == 422
 
-    with_private_key = key_payload("extra-private")
+    with_private_key = key_payload(values["org_one_id"], "extra-private")
     with_private_key["private_key"] = "must-never-be-accepted"
     response = client.post(
         "/v1/broker/authorization-keys", json=with_private_key, headers=auth
@@ -217,7 +231,7 @@ def test_revoked_or_downgraded_membership_cannot_manage_broker_keys(
     broker_key_api_environment,
 ):
     client, factory, values = broker_key_api_environment
-    payload = key_payload("membership-check")
+    payload = key_payload(values["org_one_id"], "membership-check")
 
     with factory() as session:
         membership = session.scalar(
