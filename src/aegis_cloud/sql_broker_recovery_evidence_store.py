@@ -9,8 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from aegis_cloud.broker_recovery_evidence_model import BrokerRecoveryEvidence
 from aegis_cloud.broker_job_persistence_model import BrokerJob
+from aegis_cloud.broker_recovery_evidence_model import BrokerRecoveryEvidence
 
 
 GENESIS_HASH = "0" * 64
