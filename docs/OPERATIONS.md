@@ -9,7 +9,7 @@ python -m pip install -e ".[dev]"
 cp .env.example .env
 ```
 
-Configure `AEGIS_DATABASE_URL`. SQLite is for local development and tests. Production configuration requires an explicit `postgresql+psycopg://` URL.
+Configure `AEGIS_DATABASE_URL`. SQLite is for local development and tests. Production configuration requires an explicit `postgresql+psycopg://` URL and verified TLS.
 
 ## 2. Apply migrations
 
@@ -106,3 +106,10 @@ Requests with a declared or streamed body larger than this limit are rejected
 with HTTP 413. The telemetry event schema applies its own smaller 256 KiB
 payload limit. These limits reduce oversized-body exposure; they are not rate
 limits, tenant quotas, or a substitute for upstream connection/time limits.
+
+
+Production database URLs must use the `postgresql+psycopg://` driver and an explicit
+TLS mode of `sslmode=require`, `verify-ca`, or preferably `verify-full`.
+Prefer certificate and hostname verification (`verify-full`) with the provider's
+CA chain configured. A PostgreSQL URL without an accepted TLS mode is rejected
+during production settings validation.
