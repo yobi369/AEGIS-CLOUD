@@ -187,6 +187,7 @@ def test_signed_but_ineligible_snapshot_is_attested_not_admitted():
     ).verify(
         attestation,
         expected_host_ref=snapshot.host_ref,
+        expected_challenge=attestation.challenge,
         now=now,
     )
     assert report.attested is True
@@ -218,4 +219,22 @@ def test_host_attestation_requires_short_validity_and_aware_times():
             key_id="host-attestor-01",
             signer=signer,
             issued_at=datetime.now(),
+        )
+
+
+
+def test_host_attestation_rejects_replayed_challenge():
+    private_key = Ed25519PrivateKey.generate()
+    snapshot = make_snapshot()
+    now = datetime.now(UTC)
+    attestation = create_attestation(snapshot, private_key, issued_at=now)
+    public_key = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    verifier = Ed25519HostPreflightVerifier({"host-attestor-01": public_key})
+
+    with pytest.raises(HostPreflightAttestationError, match="challenge does not match"):
+        verifier.verify(
+            attestation,
+            expected_host_ref=snapshot.host_ref,
+            expected_challenge=uuid4(),
+            now=now,
         )
