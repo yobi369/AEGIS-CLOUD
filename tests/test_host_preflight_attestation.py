@@ -39,6 +39,18 @@ def make_snapshot(*, observed_at=None, **overrides):
     return HostPreflightSnapshot(**values)
 
 
+class MemoryChallengeStore:
+    def __init__(self):
+        self._consumed = set()
+
+    def consume(self, *, key_id, nonce, expires_at):
+        value = (key_id, nonce)
+        if value in self._consumed:
+            return False
+        self._consumed.add(value)
+        return True
+
+
 class LocalHostAttestor:
     def __init__(self, private_key):
         self.private_key = private_key
@@ -79,6 +91,7 @@ def test_valid_signed_host_snapshot_is_attested_and_evaluated():
         attestation,
         expected_host_ref=snapshot.host_ref,
         expected_challenge=attestation.challenge,
+        replay_store=MemoryChallengeStore(),
         now=now,
     )
     assert report.attested is True
@@ -107,6 +120,7 @@ def test_tampered_host_observation_and_unknown_attestor_fail_closed():
             tampered,
             expected_host_ref=snapshot.host_ref,
             expected_challenge=attestation.challenge,
+            replay_store=MemoryChallengeStore(),
             now=now,
         )
 
@@ -135,6 +149,7 @@ def test_stale_expired_future_and_wrong_host_attestations_are_rejected():
             stale,
             expected_host_ref="linux-kvm-host-01",
             expected_challenge=stale.challenge,
+            replay_store=MemoryChallengeStore(),
             now=now,
         )
 
@@ -149,6 +164,7 @@ def test_stale_expired_future_and_wrong_host_attestations_are_rejected():
             expired,
             expected_host_ref="linux-kvm-host-01",
             expected_challenge=expired.challenge,
+            replay_store=MemoryChallengeStore(),
             now=now,
         )
 
@@ -158,6 +174,7 @@ def test_stale_expired_future_and_wrong_host_attestations_are_rejected():
             valid,
             expected_host_ref="different-host",
             expected_challenge=valid.challenge,
+            replay_store=MemoryChallengeStore(),
             now=now,
         )
 
@@ -171,6 +188,7 @@ def test_stale_expired_future_and_wrong_host_attestations_are_rejected():
             future,
             expected_host_ref="linux-kvm-host-01",
             expected_challenge=future.challenge,
+            replay_store=MemoryChallengeStore(),
             now=now,
         )
 
@@ -188,6 +206,7 @@ def test_signed_but_ineligible_snapshot_is_attested_not_admitted():
         attestation,
         expected_host_ref=snapshot.host_ref,
         expected_challenge=attestation.challenge,
+        replay_store=MemoryChallengeStore(),
         now=now,
     )
     assert report.attested is True
@@ -238,5 +257,6 @@ def test_host_attestation_rejects_replayed_challenge():
             attestation,
             expected_host_ref=snapshot.host_ref,
             expected_challenge=uuid4(),
+            replay_store=MemoryChallengeStore(),
             now=now,
         )
