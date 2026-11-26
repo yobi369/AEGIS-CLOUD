@@ -189,8 +189,15 @@ class Ed25519HostPreflightVerifier:
         if current.tzinfo is None or current.utcoffset() is None:
             raise HostPreflightAttestationError("verification time must be timezone-aware")
         current = current.astimezone(UTC)
-        if maximum_snapshot_age <= timedelta(0) or maximum_future_skew < timedelta(0):
-            raise HostPreflightAttestationError("host attestation freshness bounds are invalid")
+        if (
+            maximum_snapshot_age <= timedelta(0)
+            or maximum_snapshot_age > timedelta(minutes=5)
+            or maximum_future_skew < timedelta(0)
+            or maximum_future_skew > timedelta(seconds=30)
+        ):
+            raise HostPreflightAttestationError(
+                "host attestation freshness bounds may be tightened but not relaxed"
+            )
         if not expected_host_ref:
             raise HostPreflightAttestationError("expected host reference is required")
 
