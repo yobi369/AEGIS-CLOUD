@@ -51,6 +51,15 @@ class BrokerAuthorizationKeyCreate(BaseModel):
         return value
 
 
+class BrokerAuthorizationKeyRotationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    old_key_id: str = Field(
+        min_length=1, max_length=120, pattern=r"^[A-Za-z0-9._:-]+$"
+    )
+    replacement: BrokerAuthorizationKeyCreate
+
+
 class BrokerAuthorizationKeyRead(BaseModel):
     key_id: str
     audience: str
@@ -188,6 +197,66 @@ def list_broker_authorization_keys(
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.post(
+    "/rotate",
+    response_model=BrokerAuthorizationKeyRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def rotate_broker_authorization_key(
+    request: BrokerAuthorizationKeyRotationRequest,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.OPERATOR_MANAGE)  # noqa: B008
+    ),
+) -> BrokerAuthorizationKeyRead:
+    """Atomically register a replacement key and revoke its predecessor."""
+    replacement = request.replacement
+    try:
+        public_key = _decode_public_key(replacement.public_key_base64url)
+        _verify_key_registration_proof(
+            tenant_id=operator.organization_id,
+            request=replacement,
+            public_key=public_key,
+        )
+        row = SqlBrokerAuthorizationKeyStore(session).rotate(
+            tenant_id=operator.organization_id,
+            old_key_id=request.old_key_id,
+            key_id=replacement.key_id,
+            audience=replacement.audience,
+            public_key=public_key,
+            valid_from=replacement.valid_from,
+            valid_until=replacement.valid_until,
+            actor=operator,
+        )
+        session.commit()
+    except AuthorizationDenied as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=403, detail="Current operator permission is required."
+        ) from exc
+    except BrokerAuthorizationKeyError as exc:
+        session.rollback()
+        status_code = (
+            403 if "inactive" in str(exc) or "stale" in str(exc) else 422
+        )
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Replacement broker authorization key ID already exists.",
+        ) from exc
+
+    return BrokerAuthorizationKeyRead(
+        key_id=row.key_id,
+        audience=row.audience,
+        valid_from=row.valid_from,
+        valid_until=row.valid_until,
+        created_at=row.created_at,
+        created_by=row.created_by,
     )
 
 
