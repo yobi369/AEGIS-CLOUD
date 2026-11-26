@@ -235,8 +235,11 @@ it rejects malformed Ed25519 signature lengths and never handles private keys. T
 `operator.manage` actors in the same tenant to register or revoke keys.
 Registration is audited, key material and metadata are immutable in PostgreSQL,
 and revocation is one-way. The creator is also protected by a composite foreign key requiring an operator
-membership in the same tenant. The current maximum registered key lifetime is
-90 days, and registrations cannot be backdated beyond a 30-second tolerance.
+membership in the same tenant. Authenticated `operator.manage` API routes now
+register and revoke public keys; they accept only a 32-byte base64url public key,
+never private material, and do not return key bytes. The current maximum
+registered key lifetime is 90 days, and registrations cannot be backdated beyond
+a 30-second tolerance.
 
 Only raw Ed25519 public keys are stored. Private signing keys are never accepted
 by this registry and must remain in a separately administered KMS/HSM or
