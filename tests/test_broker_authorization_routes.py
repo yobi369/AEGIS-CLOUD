@@ -5,13 +5,13 @@ import os
 import secrets
 from datetime import UTC, datetime, timedelta
 
-import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
+from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
 from aegis_cloud.config import Settings
 from aegis_cloud.main import create_app
 from aegis_cloud.models import (
@@ -22,7 +22,6 @@ from aegis_cloud.models import (
     OrganizationMembership,
 )
 from aegis_cloud.security import hash_token
-from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
 
 
 @pytest.fixture
