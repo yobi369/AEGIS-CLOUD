@@ -151,6 +151,33 @@ class Ed25519AuthorizationVerifier:
             return False
         return True
 
+class BrokerRequestSigner(Protocol):
+    """External signer interface; private-key custody is never held by this module."""
+
+    def sign(self, key_id: str, message: bytes) -> bytes:
+        """Return a signature from an external KMS/HSM or separately held signer."""
+
+
+def sign_broker_request(
+    request: BrokerJobRequest,
+    *,
+    signer: BrokerRequestSigner,
+) -> BrokerJobRequest:
+    """Sign the complete canonical request and return a new immutable request."""
+    payload = canonical_broker_request_payload(request)
+    signature = signer.sign(request.envelope.key_id, payload)
+    if len(signature) != 64:
+        raise BrokerProtocolError("Ed25519 signer returned a malformed signature")
+    encoded = base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+    return request.model_copy(
+        update={
+            "envelope": request.envelope.model_copy(
+                update={"signature": encoded}
+            )
+        }
+    )
+
+
 class ReplayStore(Protocol):
     """Injected durable nonce store; implementations must provide atomic uniqueness."""
 
