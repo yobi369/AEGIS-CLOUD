@@ -9,6 +9,10 @@ from aegis_cloud.config import Settings, get_settings
 from aegis_cloud.db import build_engine
 from aegis_cloud.execution_gate import router as execution_gate_router
 from aegis_cloud.response_proposals import router as response_proposals_router
+from aegis_cloud.request_limits import (
+    DEFAULT_MAX_REQUEST_BODY_BYTES,
+    RequestBodyLimitMiddleware,
+)
 from aegis_cloud.routes import router
 from aegis_cloud.simulation import router as simulation_router
 
@@ -27,6 +31,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None if runtime.environment == "production" else "/redoc",
     )
     application.state.engine = build_engine(runtime.database_url)
+    application.add_middleware(
+        RequestBodyLimitMiddleware,
+        max_body_bytes=DEFAULT_MAX_REQUEST_BODY_BYTES,
+    )
     application.include_router(router)
     application.include_router(response_proposals_router)
     application.include_router(broker_authorization_router)
