@@ -1,8 +1,9 @@
 """PostgreSQL-backed atomic replay protection for broker authorization requests."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from sqlalchemy import delete, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -17,9 +18,8 @@ class SqlBrokerReplayStore:
     """Consume authorization nonces using a PostgreSQL uniqueness constraint.
 
     The caller owns the transaction and must commit the nonce before any
-    external side effect. A conflict is a replay. Expired rows may be pruned
-    operationally after their signed request expiry; pruning is not implemented
-    here and must not be performed before expiry.
+    external side effect. A conflict is a replay. Cleanup is bounded to rows
+    expired for at least 24 hours so the configured clock-skew window has elapsed.
     """
 
     def __init__(self, session: Session) -> None:
@@ -55,3 +55,52 @@ class SqlBrokerReplayStore:
         )
         inserted = self._session.execute(statement).scalar_one_or_none()
         return inserted is not None
+
+
+    def purge_expired(
+        self,
+        *,
+        now: datetime | None = None,
+        batch_size: int = 1000,
+    ) -> int:
+        """Delete at most batch_size nonces expired for 24 hours or longer.
+
+        The caller owns the transaction. SKIP LOCKED permits multiple cleanup
+        workers without selecting the same rows. The 24-hour grace is
+        intentionally much longer than the authorization clock-skew allowance.
+        """
+        if self._session.get_bind().dialect.name != "postgresql":
+            raise BrokerReplayStoreError(
+                "durable broker replay cleanup requires PostgreSQL"
+            )
+        if type(batch_size) is not int or not 1 <= batch_size <= 10_000:
+            raise BrokerReplayStoreError("nonce cleanup batch size is invalid")
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise BrokerReplayStoreError("nonce cleanup time must be timezone-aware")
+
+        cutoff = current.astimezone(UTC) - timedelta(hours=24)
+        expired_batch = (
+            select(
+                BrokerAuthorizationNonce.key_id,
+                BrokerAuthorizationNonce.nonce,
+            )
+            .where(BrokerAuthorizationNonce.expires_at < cutoff)
+            .order_by(BrokerAuthorizationNonce.expires_at)
+            .limit(batch_size)
+            .with_for_update(skip_locked=True)
+            .cte("expired_broker_nonce_batch")
+        )
+        statement = (
+            delete(BrokerAuthorizationNonce)
+            .where(
+                tuple_(
+                    BrokerAuthorizationNonce.key_id,
+                    BrokerAuthorizationNonce.nonce,
+                ).in_(
+                    select(expired_batch.c.key_id, expired_batch.c.nonce)
+                )
+            )
+            .returning(BrokerAuthorizationNonce.nonce)
+        )
+        return len(self._session.execute(statement).scalars().all())
