@@ -34,8 +34,8 @@ class MemoryReplayStore:
     def __init__(self):
         self.used = set()
 
-    def consume(self, *, key_id, nonce, expires_at):
-        identity = (key_id, nonce)
+    def consume(self, *, scope_id, key_id, nonce, expires_at):
+        identity = (scope_id, key_id, nonce)
         if identity in self.used:
             return False
         self.used.add(identity)
