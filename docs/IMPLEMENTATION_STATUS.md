@@ -119,3 +119,5 @@ Broker crash-recovery contract: [Broker crash recovery](BROKER_CRASH_RECOVERY_CO
 - [x] Linux `SO_PEERCRED` reader extracts PID/UID/GID from an already-connected Unix socket supplied by the caller; it does not create or accept sockets. Kernel credential and non-Unix rejection tests passed in Python 3.11 and 3.12 CI. No listener or broker server is implemented.
 
 - [x] Replay nonce namespace isolation; migration `0015_scoped_broker_nonces` changes uniqueness to `(scope_id, key_id, nonce)`. Broker authorization uses tenant scope; host preflight uses host-and-attestor scope. The migration preserves legacy nonce rows under a compatibility scope and rejects still-live legacy replays after upgrade. Cross-tenant reuse, same-tenant replay, host challenge replay, legacy replay, and PostgreSQL migration-object verification passed in Python 3.11 and 3.12 CI.
+
+- [x] Production HTTP surface hardening: disable Swagger, ReDoc, and the OpenAPI schema endpoint in production; add production-only HSTS and a restrictive API Content Security Policy, plus cross-domain policy headers. Production configuration and endpoint/header behavior passed Python 3.11 and 3.12 CI tests.
