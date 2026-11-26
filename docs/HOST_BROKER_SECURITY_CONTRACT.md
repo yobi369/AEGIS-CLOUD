@@ -157,3 +157,25 @@ This contract does not implement or claim:
 - production response execution, rollback, or independent verification.
 
 The next implementation step should be a non-privileged protocol/schema package and deterministic tests. Host-mutating code must wait for a dedicated Linux/KVM environment and reviewed privilege design.
+
+### Implemented non-privileged protocol primitives
+
+The current protocol package validates the typed request envelope, audience,
+tenant/request/action/target/policy bindings, bounded authorization lifetime,
+clock skew, signature, and nonce consumption through injected interfaces.
+Ed25519 verification is available through
+`Ed25519AuthorizationVerifier`, which accepts a caller-provisioned map of
+trusted public-key IDs to raw public keys. It does not load or persist private
+keys.
+
+The verified signature covers the canonical **complete request**, including
+all sandbox job fields (pinned image digest, resource limits, timeout and
+deny-egress setting) and the idempotency key, in addition to the authorization
+claims. Signing only the envelope claims would leave job resource parameters
+mutable after approval; that weaker construction is not accepted by the
+request validator.
+
+The replay interface remains only a protocol. A durable, atomic PostgreSQL
+implementation and key lifecycle/rotation/revocation service are separate
+gates. Unit-test replay fixtures are not production replay protection. No
+Unix socket, peer-credential check, broker daemon, or host operation exists.
