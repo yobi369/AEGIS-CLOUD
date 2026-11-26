@@ -129,7 +129,8 @@ def test_tampered_host_observation_and_unknown_attestor_fail_closed():
             attestation,
             expected_host_ref=snapshot.host_ref,
             expected_challenge=attestation.challenge,
-            now=now
+            replay_store=MemoryChallengeStore(),
+            now=now,
         )
 
 
@@ -251,6 +252,23 @@ def test_host_attestation_rejects_replayed_challenge():
     attestation = create_attestation(snapshot, private_key, issued_at=now)
     public_key = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     verifier = Ed25519HostPreflightVerifier({"host-attestor-01": public_key})
+    challenge_store = MemoryChallengeStore()
+
+    verifier.verify(
+        attestation,
+        expected_host_ref=snapshot.host_ref,
+        expected_challenge=attestation.challenge,
+        replay_store=challenge_store,
+        now=now,
+    )
+    with pytest.raises(HostPreflightAttestationError, match="already been consumed"):
+        verifier.verify(
+            attestation,
+            expected_host_ref=snapshot.host_ref,
+            expected_challenge=attestation.challenge,
+            replay_store=challenge_store,
+            now=now,
+        )
 
     with pytest.raises(HostPreflightAttestationError, match="challenge does not match"):
         verifier.verify(
