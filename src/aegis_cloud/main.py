@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from aegis_cloud import __version__
 from aegis_cloud.broker_authorization_api import router as broker_authorization_router
@@ -43,6 +44,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if runtime.environment == "production" else "/openapi.json",
     )
     application.state.engine = build_engine(runtime.database_url)
+    if runtime.allowed_hosts:
+        application.add_middleware(
+            TrustedHostMiddleware,
+            allowed_hosts=runtime.allowed_hosts,
+        )
     application.add_middleware(
         RequestBodyLimitMiddleware,
         max_body_bytes=DEFAULT_MAX_REQUEST_BODY_BYTES,
