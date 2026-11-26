@@ -101,7 +101,9 @@ def register_broker_authorization_key(
         session.commit()
     except AuthorizationDenied as exc:
         session.rollback()
-        raise HTTPException(status_code=403, detail="Current operator permission is required.") from exc
+        raise HTTPException(
+            status_code=403, detail="Current operator permission is required."
+        ) from exc
     except BrokerAuthorizationKeyError as exc:
         session.rollback()
         status_code = (
