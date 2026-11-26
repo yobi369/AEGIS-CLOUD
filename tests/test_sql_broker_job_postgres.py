@@ -29,6 +29,12 @@ from aegis_cloud.broker_job_state import (
 )
 from aegis_cloud.broker_recovery_evidence_model import BrokerRecoveryEvidence
 from aegis_cloud.broker_recovery_lease_model import BrokerRecoveryLease
+from aegis_cloud.host_preflight import HostPreflightSnapshot
+from aegis_cloud.host_preflight_attestation import (
+    Ed25519HostPreflightVerifier,
+    HostPreflightAttestationError,
+    create_host_preflight_attestation,
+)
 from aegis_cloud.host_broker_protocol import (
     BrokerAuthorizationEnvelope,
     BrokerJobRequest,
@@ -1136,4 +1142,72 @@ def test_postgres_full_broker_admission_uses_real_key_proposal_and_replay_stores
     )
     with pytest.raises(ValueError, match="signature is invalid"):
         admit_broker_request(tampered, **dependencies)
+    db_session.rollback()
+
+
+
+def test_postgres_host_preflight_attestation_consumes_one_time_challenge(db_session):
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    now = datetime.now(UTC)
+    challenge = uuid4()
+    snapshot = HostPreflightSnapshot(
+        host_ref="integration-linux-host",
+        observed_at=now - timedelta(seconds=5),
+        linux_host=True,
+        kvm_device_present=True,
+        kvm_device_accessible=True,
+        firecracker_binary_verified=True,
+        jailer_binary_verified=True,
+        runtime_identity_unprivileged=True,
+        cgroup_v2_available=True,
+        seccomp_available=True,
+        network_namespace_available=True,
+        tap_device_support_available=True,
+        guest_artifacts_verified=True,
+        clock_offset_ms=10,
+        available_cpu_millis=4000,
+        available_memory_mb=8192,
+        available_disk_mb=50_000,
+    )
+
+    class HostAttestor:
+        def sign(self, *, key_id: str, payload: bytes) -> bytes:
+            assert key_id == "integration-host-attestor"
+            return private_key.sign(payload)
+
+    attestation = create_host_preflight_attestation(
+        snapshot=snapshot,
+        key_id="integration-host-attestor",
+        signer=HostAttestor(),
+        challenge=challenge,
+        issued_at=now,
+        expires_at=now + timedelta(minutes=2),
+    )
+    verifier = Ed25519HostPreflightVerifier(
+        {"integration-host-attestor": public_key}
+    )
+    replay_store = SqlBrokerReplayStore(db_session)
+
+    report = verifier.verify(
+        attestation,
+        expected_host_ref=snapshot.host_ref,
+        expected_challenge=challenge,
+        replay_store=replay_store,
+        now=now,
+    )
+    assert report.attested is True
+    assert report.eligible is True
+    db_session.commit()
+
+    with pytest.raises(
+        HostPreflightAttestationError, match="challenge has already been consumed"
+    ):
+        verifier.verify(
+            attestation,
+            expected_host_ref=snapshot.host_ref,
+            expected_challenge=challenge,
+            replay_store=replay_store,
+            now=now,
+        )
     db_session.rollback()
