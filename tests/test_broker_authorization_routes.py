@@ -197,6 +197,20 @@ def test_broker_key_routes_reject_invalid_key_material_and_lifetime(
     )
     assert response.status_code == 422
 
+    invalid_proof = key_payload(values["org_one_id"], "invalid-proof")
+    invalid_proof["proof_signature_base64url"] = "A" * 86
+    response = client.post(
+        "/v1/broker/authorization-keys", json=invalid_proof, headers=auth
+    )
+    assert response.status_code == 422
+
+    tampered_claims = key_payload(values["org_one_id"], "tampered-claims")
+    tampered_claims["audience"] = "other-audience"
+    response = client.post(
+        "/v1/broker/authorization-keys", json=tampered_claims, headers=auth
+    )
+    assert response.status_code == 422
+
     long_lifetime = key_payload(values["org_one_id"], "too-long")
     long_lifetime["valid_until"] = (
         datetime.now(UTC) + timedelta(days=91)
