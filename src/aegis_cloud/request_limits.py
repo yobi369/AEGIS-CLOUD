@@ -43,7 +43,7 @@ class RequestBodyLimitMiddleware:
             value for name, value in scope.get("headers", []) if name.lower() == b"content-length"
         ]
         if len(content_lengths) > 1:
-            response = starlette.responses.starlette.responses.JSONResponse(
+            response = starlette.responses.starlette.responses.starlette_responses.JSONResponse(
                 {"detail": "Invalid Content-Length header"}, status_code=400
             )
             await response(scope, receive, send)
