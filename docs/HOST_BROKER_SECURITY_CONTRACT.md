@@ -179,3 +179,20 @@ The replay interface remains only a protocol. A durable, atomic PostgreSQL
 implementation and key lifecycle/rotation/revocation service are separate
 gates. Unit-test replay fixtures are not production replay protection. No
 Unix socket, peer-credential check, broker daemon, or host operation exists.
+
+### Durable replay-store implementation
+
+Migration `0012_broker_authorization_nonces` adds a PostgreSQL nonce table keyed
+by signing key ID and nonce. `SqlBrokerReplayStore` uses a single
+`INSERT ... ON CONFLICT DO NOTHING RETURNING` operation, so concurrent
+consumers have at most one winner. It rejects non-PostgreSQL backends, naive
+expiry timestamps, and already-expired records. The caller owns the transaction
+and must commit the nonce before any external side effect.
+
+Nonce rows are retained after expiry until a separately operated cleanup policy
+prunes them; the cleanup process is not yet implemented. A cleanup job must
+never delete unexpired rows and should run only after expiry plus the configured
+clock-skew allowance. The database remains a trusted component: administrators
+can alter records, and this store is not externally anchored. No production
+key provisioning, rotation, revocation, peer authentication, or host broker is
+implemented.
