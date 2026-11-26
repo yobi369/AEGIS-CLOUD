@@ -20,6 +20,14 @@ def main() -> int:
         "authorization_nonce_table": """
             SELECT to_regclass('public.broker_authorization_nonces') IS NOT NULL
         """,
+        "authorization_nonce_primary_key": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'broker_authorization_nonces_pkey'
+                  AND conrelid = 'public.broker_authorization_nonces'::regclass
+                  AND contype = 'p'
+            )
+        """,
         "authorization_nonce_expiry_index": """
             SELECT EXISTS (
                 SELECT 1 FROM pg_indexes
