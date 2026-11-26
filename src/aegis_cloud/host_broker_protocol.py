@@ -10,6 +10,8 @@ import base64
 import binascii
 import hashlib
 import json
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
@@ -81,31 +83,73 @@ class BrokerRequestReceipt(BaseModel):
         return value
 
 
-class AuthorizationVerifier(Protocol):
-    """Injected cryptographic verifier; key custody is outside this package."""
+@dataclass(frozen=True)
+class TrustedAuthorizationKey:
+    """Public-key trust metadata bound to one tenant and audience."""
 
-    def verify(self, key_id: str, message: bytes, signature: str) -> bool:
-        """Return true only for a valid signature under an active trusted key."""
+    tenant_id: UUID
+    audience: str
+    public_key: bytes
+    valid_from: datetime
+    valid_until: datetime
+    revoked_at: datetime | None = None
+
+
+class AuthorizationVerifier(Protocol):
+    """Injected verifier; trusted public keys are scoped to tenant and audience."""
+
+    def verify(
+        self,
+        key_id: str,
+        message: bytes,
+        signature: str,
+        *,
+        tenant_id: UUID,
+        audience: str,
+        issued_at: datetime,
+        expires_at: datetime,
+    ) -> bool:
+        """Verify signature and key scope, validity interval, and revocation state."""
 
 
 class Ed25519AuthorizationVerifier:
-    """Verify request signatures using an independently provisioned public-key map."""
+    """Verify Ed25519 requests using a caller-provisioned tenant-scoped keyring."""
 
-    def __init__(self, trusted_public_keys: dict[str, bytes]) -> None:
+    def __init__(
+        self,
+        trusted_public_keys: Mapping[tuple[UUID, str], TrustedAuthorizationKey],
+    ) -> None:
         self._trusted_public_keys = dict(trusted_public_keys)
 
-    def verify(self, key_id: str, message: bytes, signature: str) -> bool:
-        public_key_bytes = self._trusted_public_keys.get(key_id)
-        if public_key_bytes is None:
+    def verify(
+        self,
+        key_id: str,
+        message: bytes,
+        signature: str,
+        *,
+        tenant_id: UUID,
+        audience: str,
+        issued_at: datetime,
+        expires_at: datetime,
+    ) -> bool:
+        trusted_key = self._trusted_public_keys.get((tenant_id, key_id))
+        if trusted_key is None:
+            return False
+        if trusted_key.tenant_id != tenant_id or trusted_key.audience != audience:
+            return False
+        if trusted_key.revoked_at is not None:
+            return False
+        if issued_at < trusted_key.valid_from or expires_at > trusted_key.valid_until:
+            return False
+        if len(trusted_key.public_key) != 32:
             return False
         try:
-            public_key = Ed25519PublicKey.from_public_bytes(public_key_bytes)
+            public_key = Ed25519PublicKey.from_public_bytes(trusted_key.public_key)
             signature_bytes = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
             public_key.verify(signature_bytes, message)
         except (InvalidSignature, ValueError, binascii.Error):
             return False
         return True
-
 
 class ReplayStore(Protocol):
     """Injected durable nonce store; implementations must provide atomic uniqueness."""
@@ -203,7 +247,15 @@ def validate_broker_request(
         raise BrokerProtocolError("authorization has expired")
 
     signed_payload = canonical_broker_request_payload(request)
-    if not verifier.verify(envelope.key_id, signed_payload, envelope.signature):
+    if not verifier.verify(
+        envelope.key_id,
+        signed_payload,
+        envelope.signature,
+        tenant_id=envelope.tenant_id,
+        audience=envelope.audience,
+        issued_at=envelope.issued_at,
+        expires_at=envelope.expires_at,
+    ):
         raise BrokerProtocolError("authorization signature is invalid")
     if not replay_store.consume(
         key_id=envelope.key_id,
