@@ -59,6 +59,13 @@ class RequestBodyLimitMiddleware:
                 return
 
         received_bytes = 0
+        response_started = False
+
+        async def tracked_send(message):
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
 
         async def limited_receive():
             nonlocal received_bytes
@@ -70,13 +77,17 @@ class RequestBodyLimitMiddleware:
             return message
 
         try:
-            await self.app(scope, limited_receive, send)
+            await self.app(scope, limited_receive, tracked_send)
         except _RequestBodyTooLarge:
+            if response_started:
+                raise RuntimeError(
+                    "request body exceeded limit after response headers were sent"
+                )
             response = JSONResponse(
                 {"detail": "Request body exceeds the configured limit"},
                 status_code=413,
             )
-            await response(scope, receive, send)
+            await response(scope, receive, tracked_send)
 
 
 class _RequestBodyTooLarge(Exception):
