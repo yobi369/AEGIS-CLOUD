@@ -6,11 +6,15 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from sqlalchemy import delete, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
 from aegis_cloud.broker_admission import BrokerAdmissionError, admit_broker_request
+from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
 from aegis_cloud.broker_job_event_model import BrokerJobEvent
 from aegis_cloud.broker_job_state import (
     BrokerIdempotencyConflict,
@@ -24,8 +28,10 @@ from aegis_cloud.host_broker_protocol import (
     BrokerAuthorizationEnvelope,
     BrokerJobRequest,
 )
-from aegis_cloud.models import Organization
+from aegis_cloud.models import Operator, Organization
 from aegis_cloud.sandbox_runtime import SandboxJobSpec
+from aegis_cloud.security import AuthenticatedOperator
+from aegis_cloud.sql_broker_authorization import SqlBrokerAuthorizationKeyStore
 from aegis_cloud.sql_broker_job_store import SqlBrokerJobStore
 from aegis_cloud.sql_broker_recovery_evidence_store import (
     GENESIS_HASH,
@@ -808,3 +814,62 @@ def test_postgres_admission_rejects_replay_after_committed_reservation(db_sessio
     assert SqlBrokerJobStore(db_session).get(
         tenant_id=tenant_id, job_id=reservation.job_id
     ) is not None
+
+
+
+def test_postgres_broker_authorization_key_material_is_immutable_and_revocation_one_way(
+    db_session,
+):
+    tenant_id = create_tenant(db_session)
+    operator = Operator(
+        email=f"{uuid4()}@example.test",
+        display_name="Broker key administrator",
+        token_hash="c" * 64,
+    )
+    db_session.add(operator)
+    db_session.commit()
+    actor = AuthenticatedOperator(operator.id, tenant_id, "admin")
+
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    now = datetime.now(UTC)
+    store = SqlBrokerAuthorizationKeyStore(db_session)
+    registered = store.register(
+        tenant_id=tenant_id,
+        key_id="immutable-key",
+        audience="aegis-host-broker",
+        public_key=public_key,
+        valid_from=now - timedelta(minutes=1),
+        valid_until=now + timedelta(days=30),
+        actor=actor,
+    )
+    db_session.commit()
+
+    with pytest.raises(DBAPIError, match="key material is immutable"):
+        db_session.execute(
+            update(BrokerAuthorizationKey)
+            .where(BrokerAuthorizationKey.id == registered.id)
+            .values(public_key=b"z" * 32)
+        )
+    db_session.rollback()
+
+    with pytest.raises(DBAPIError, match="cannot be deleted"):
+        db_session.execute(
+            delete(BrokerAuthorizationKey).where(
+                BrokerAuthorizationKey.id == registered.id
+            )
+        )
+    db_session.rollback()
+
+    assert store.revoke(
+        tenant_id=tenant_id, key_id="immutable-key", actor=actor
+    ) is True
+    db_session.commit()
+
+    with pytest.raises(DBAPIError, match="revocation is irreversible"):
+        db_session.execute(
+            update(BrokerAuthorizationKey)
+            .where(BrokerAuthorizationKey.id == registered.id)
+            .values(revoked_at=None)
+        )
+    db_session.rollback()
