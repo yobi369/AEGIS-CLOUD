@@ -1,6 +1,6 @@
 """Streaming ASGI request-body limits for the public API boundary."""
 
-from starlette.responses import JSONResponse
+import starlette.responses
 
 
 DEFAULT_MAX_REQUEST_BODY_BYTES = 1_048_576
@@ -28,7 +28,7 @@ class RequestBodyLimitMiddleware:
             value for name, value in scope.get("headers", []) if name.lower() == b"content-length"
         ]
         if len(content_lengths) > 1:
-            response = JSONResponse(
+            response = starlette.responses.JSONResponse(
                 {"detail": "Invalid Content-Length header"}, status_code=400
             )
             await response(scope, receive, send)
