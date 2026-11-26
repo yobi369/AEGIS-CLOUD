@@ -3,6 +3,7 @@ from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.pool import StaticPool
 
 import aegis_cloud.main as main_module
 from aegis_cloud.config import Settings
@@ -170,7 +171,11 @@ def _production_settings():
 
 
 def _readiness_engine(migration_revision):
-    engine = create_engine("sqlite://")
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     with engine.begin() as connection:
         connection.execute(
             text(
