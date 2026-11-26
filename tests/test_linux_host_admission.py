@@ -60,7 +60,7 @@ def _config(root: Path, *, complete: bool) -> HostProbeConfig:
     )
 
 
-def test_integrated_admission_passes_when_fixture_reports_all_requirements(tmp_path):
+def test_integrated_admission_stays_closed_without_policy_evidence(tmp_path):
     report = evaluate_linux_host_admission(
         _config(tmp_path, complete=True),
         clock_offset_ms=20,
@@ -68,8 +68,14 @@ def test_integrated_admission_passes_when_fixture_reports_all_requirements(tmp_p
     )
 
     assert report.host_ref == "integration-host"
-    assert report.eligible is True
-    assert all(check.passed for check in report.checks)
+    assert report.eligible is False
+    failed = {check.name for check in report.checks if not check.passed}
+    assert failed == {
+        "seccomp",
+        "network_isolation",
+        "guest_artifacts",
+        "teardown_policy",
+    }
 
 
 def test_integrated_admission_fails_closed_when_host_controls_are_missing(tmp_path):
