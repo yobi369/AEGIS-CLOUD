@@ -239,9 +239,14 @@ def rotate_broker_authorization_key(
         ) from exc
     except BrokerAuthorizationKeyError as exc:
         session.rollback()
-        status_code = (
-            403 if "inactive" in str(exc) or "stale" in str(exc) else 422
-        )
+        if "not found" in str(exc):
+            status_code = status.HTTP_404_NOT_FOUND
+        elif "already revoked" in str(exc):
+            status_code = status.HTTP_409_CONFLICT
+        elif "inactive" in str(exc) or "stale" in str(exc):
+            status_code = status.HTTP_403_FORBIDDEN
+        else:
+            status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     except IntegrityError as exc:
         session.rollback()
