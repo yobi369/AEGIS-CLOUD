@@ -701,11 +701,31 @@ def test_postgres_replay_store_scopes_nonce_by_tenant_and_key(db_session):
     expiry = datetime.now(UTC) + timedelta(minutes=3)
     store = SqlBrokerReplayStore(db_session)
 
-    assert store.consume(scope_id="tenant:one", key_id="broker-key-a", nonce=nonce, expires_at=expiry) is True
+    assert store.consume(
+        scope_id="tenant:one",
+        key_id="broker-key-a",
+        nonce=nonce,
+        expires_at=expiry,
+    ) is True
     db_session.commit()
-    assert store.consume(scope_id="tenant:one", key_id="broker-key-a", nonce=nonce, expires_at=expiry) is False
-    assert store.consume(scope_id="tenant:two", key_id="broker-key-a", nonce=nonce, expires_at=expiry) is True
-    assert store.consume(scope_id="tenant:one", key_id="broker-key-b", nonce=nonce, expires_at=expiry) is True
+    assert store.consume(
+        scope_id="tenant:one",
+        key_id="broker-key-a",
+        nonce=nonce,
+        expires_at=expiry,
+    ) is False
+    assert store.consume(
+        scope_id="tenant:two",
+        key_id="broker-key-a",
+        nonce=nonce,
+        expires_at=expiry,
+    ) is True
+    assert store.consume(
+        scope_id="tenant:one",
+        key_id="broker-key-b",
+        nonce=nonce,
+        expires_at=expiry,
+    ) is True
     db_session.rollback()
 
 
