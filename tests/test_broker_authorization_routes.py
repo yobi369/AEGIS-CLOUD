@@ -130,6 +130,11 @@ def test_admin_can_register_and_revoke_public_key_with_audit(
     assert "public_key" not in created.text
     assert "private_key" not in created.text
 
+    inventory = client.get("/v1/broker/authorization-keys", headers=auth)
+    assert inventory.status_code == 200
+    assert inventory.json()["total"] == 1
+    assert inventory.json()["items"][0]["key_id"] == payload["key_id"]
+
     with factory() as session:
         registered = session.scalar(
             select(BrokerAuthorizationKey).where(
@@ -158,6 +163,14 @@ def test_admin_can_register_and_revoke_public_key_with_audit(
     )
     assert repeated.status_code == 200
     assert repeated.json()["revoked"] is False
+
+    active_inventory = client.get("/v1/broker/authorization-keys", headers=auth)
+    all_inventory = client.get(
+        "/v1/broker/authorization-keys?include_revoked=true", headers=auth
+    )
+    assert active_inventory.json()["total"] == 0
+    assert all_inventory.json()["total"] == 1
+    assert all_inventory.json()["items"][0]["key_id"] == payload["key_id"]
 
 
 def test_broker_key_routes_enforce_operator_permissions_and_tenant_scope(
