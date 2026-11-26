@@ -244,3 +244,17 @@ equivalent signing service. A signer implementation, automated rotation
 workflow, recovery procedure, and production deployment of external key
 custody remain outstanding. The PostgreSQL trigger protects against ordinary
 database roles; database owners/superusers can still bypass it.
+
+### Bounded local IPC protocol primitives
+
+The non-privileged `broker_ipc_protocol` module now defines a 4-byte
+big-endian length-prefixed JSON frame with a 64 KiB maximum, strict UTF-8,
+duplicate-key and non-finite-number rejection, exact frame-length checks, and
+typed `BrokerJobRequest` validation. It also provides a pure peer-credential
+policy that requires the exact configured UID and optional GID allowlist.
+
+These are parser and policy primitives only. They do not open a Unix socket,
+read `SO_PEERCRED`, authenticate a real process, apply filesystem socket
+permissions, or provide request/response lifecycle management. A future
+adapter must obtain peer credentials directly from the kernel before accepting
+a frame; it must never trust UID/GID/PID values sent inside JSON.
