@@ -142,7 +142,7 @@ def main() -> int:
     if failures:
         print("Migration verification failed: " + ", ".join(failures), file=sys.stderr)
         return 1
-    print("Broker recovery evidence migration verified.")
+    print("AEGIS PostgreSQL migration head and security objects verified.")
     return 0
 
 
