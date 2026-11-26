@@ -7,6 +7,7 @@ collect host state, prove that reported controls are enforced, or launch a runti
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
@@ -26,6 +27,19 @@ from aegis_cloud.host_preflight import (
 
 class HostPreflightAttestationError(ValueError):
     """Raised when host evidence cannot be independently authenticated."""
+
+
+class HostPreflightChallengeStore(Protocol):
+    """One-time challenge consumer; production implementations must be durable."""
+
+    def consume(
+        self,
+        *,
+        key_id: str,
+        nonce: UUID,
+        expires_at: datetime,
+    ) -> bool:
+        """Atomically consume a challenge once, scoped to an attestor and host."""
 
 
 class HostPreflightSigner(Protocol):
@@ -166,6 +180,7 @@ class Ed25519HostPreflightVerifier:
         *,
         expected_host_ref: str,
         expected_challenge: UUID,
+        replay_store: HostPreflightChallengeStore,
         now: datetime | None = None,
         maximum_snapshot_age: timedelta = timedelta(minutes=5),
         maximum_future_skew: timedelta = timedelta(seconds=30),
@@ -217,6 +232,24 @@ class Ed25519HostPreflightVerifier:
             raise HostPreflightAttestationError(
                 "host attestation signature is invalid"
             ) from exc
+
+        challenge_scope = hashlib.sha256(
+            f"{attestation.snapshot.host_ref}:{attestation.key_id}".encode("utf-8")
+        ).hexdigest()
+        try:
+            consumed = replay_store.consume(
+                key_id=f"host-preflight:{challenge_scope}",
+                nonce=attestation.challenge,
+                expires_at=attestation.expires_at,
+            )
+        except Exception as exc:
+            raise HostPreflightAttestationError(
+                "host attestation challenge store is unavailable"
+            ) from exc
+        if not consumed:
+            raise HostPreflightAttestationError(
+                "host attestation challenge has already been consumed"
+            )
 
         report = evaluate_host_preflight(attestation.snapshot)
         return AttestedHostPreflightReport(
