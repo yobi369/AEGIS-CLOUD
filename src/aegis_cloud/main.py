@@ -29,6 +29,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ),
         docs_url=None if runtime.environment == "production" else "/docs",
         redoc_url=None if runtime.environment == "production" else "/redoc",
+        openapi_url=None if runtime.environment == "production" else "/openapi.json",
     )
     application.state.engine = build_engine(runtime.database_url)
     application.add_middleware(
@@ -51,6 +52,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers.setdefault(
             "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
         )
+        response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+        if runtime.environment == "production":
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains",
+            )
+            response.headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+            )
         return response
 
     @application.get("/health", tags=["operations"])
