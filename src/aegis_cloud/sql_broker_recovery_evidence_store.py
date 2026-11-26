@@ -1,4 +1,5 @@
 """PostgreSQL append-only hash-chained broker recovery evidence ledger."""
+
 import hashlib
 import json
 from datetime import UTC, datetime
