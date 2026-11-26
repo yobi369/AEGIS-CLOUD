@@ -1,15 +1,20 @@
 """Tests for non-privileged host-broker protocol contracts."""
+import base64
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from pydantic import ValidationError
 
 from aegis_cloud.host_broker_protocol import (
     BrokerAuthorizationEnvelope,
     BrokerJobRequest,
     BrokerProtocolError,
+    Ed25519AuthorizationVerifier,
     canonical_authorization_payload,
+    canonical_broker_request_payload,
     validate_broker_request,
 )
 from aegis_cloud.sandbox_runtime import SandboxJobSpec
@@ -198,3 +203,66 @@ def test_naive_validation_clock_is_rejected():
             expected_audience="aegis-host-broker",
             now=datetime(2026, 11, 25, 17, 0),
         )
+
+
+
+def test_ed25519_signature_binds_complete_job_spec_and_idempotency_key():
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        Encoding.Raw, PublicFormat.Raw
+    )
+    request, now = make_request()
+    payload = canonical_broker_request_payload(request)
+    signature = base64.urlsafe_b64encode(private_key.sign(payload)).decode().rstrip("=")
+    signed_request = request.model_copy(
+        update={
+            "envelope": request.envelope.model_copy(
+                update={"signature": signature}
+            )
+        }
+    )
+    verifier = Ed25519AuthorizationVerifier({"test-key": public_key})
+
+    fingerprint = validate_broker_request(
+        signed_request,
+        verifier=verifier,
+        replay_store=MemoryReplayStore(),
+        expected_audience="aegis-host-broker",
+        now=now,
+    )
+    assert len(fingerprint) == 64
+
+    altered_job = signed_request.model_copy(
+        update={
+            "job": signed_request.job.model_copy(
+                update={"cpu_millis": signed_request.job.cpu_millis + 100}
+            )
+        }
+    )
+    with pytest.raises(BrokerProtocolError, match="signature is invalid"):
+        validate_broker_request(
+            altered_job,
+            verifier=verifier,
+            replay_store=MemoryReplayStore(),
+            expected_audience="aegis-host-broker",
+            now=now,
+        )
+
+    altered_idempotency = signed_request.model_copy(
+        update={"idempotency_key": uuid4()}
+    )
+    with pytest.raises(BrokerProtocolError, match="signature is invalid"):
+        validate_broker_request(
+            altered_idempotency,
+            verifier=verifier,
+            replay_store=MemoryReplayStore(),
+            expected_audience="aegis-host-broker",
+            now=now,
+        )
+
+
+def test_ed25519_authorization_verifier_rejects_unknown_key_and_bad_signature():
+    verifier = Ed25519AuthorizationVerifier({})
+    assert verifier.verify("missing", b"payload", "A" * 86) is False
+    verifier = Ed25519AuthorizationVerifier({"test-key": b"\x00" * 32})
+    assert verifier.verify("test-key", b"payload", "A" * 86) is False
