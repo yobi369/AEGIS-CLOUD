@@ -171,6 +171,7 @@ def test_admin_can_register_and_revoke_public_key_with_audit(
     assert active_inventory.json()["total"] == 0
     assert all_inventory.json()["total"] == 1
     assert all_inventory.json()["items"][0]["key_id"] == payload["key_id"]
+    assert all_inventory.json()["items"][0]["revoked_at"] is not None
 
 
 def test_broker_key_routes_enforce_operator_permissions_and_tenant_scope(
@@ -324,6 +325,14 @@ def test_broker_key_rotation_is_atomic_and_preserves_one_active_key(
     active = client.get("/v1/broker/authorization-keys", headers=auth)
     assert active.json()["total"] == 1
     assert active.json()["items"][0]["key_id"] == "rotation-new"
+    assert active.json()["items"][0]["revoked_at"] is None
+    all_keys = client.get(
+        "/v1/broker/authorization-keys?include_revoked=true", headers=auth
+    )
+    revoked_item = next(
+        item for item in all_keys.json()["items"] if item["key_id"] == "rotation-old"
+    )
+    assert revoked_item["revoked_at"] is not None
 
     with factory() as session:
         old_key = session.scalar(
