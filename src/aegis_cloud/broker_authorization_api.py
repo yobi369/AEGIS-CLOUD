@@ -124,7 +124,9 @@ def register_broker_authorization_key(
     response_model=BrokerAuthorizationKeyRevocation,
 )
 def revoke_broker_authorization_key(
-    key_id: str = Path(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9._:-]+$"),
+    key_id: str = Path(
+        min_length=1, max_length=120, pattern=r"^[A-Za-z0-9._:-]+$"
+    ),
     session: Session = Depends(get_db),  # noqa: B008
     operator: AuthenticatedOperator = Depends(  # noqa: B008
         require_operator_permission(Permission.OPERATOR_MANAGE)  # noqa: B008
