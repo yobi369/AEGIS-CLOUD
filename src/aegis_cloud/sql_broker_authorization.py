@@ -131,6 +131,60 @@ class SqlBrokerAuthorizationKeyStore:
         self._session.flush()
         return row
 
+    def rotate(
+        self,
+        *,
+        tenant_id: UUID,
+        old_key_id: str,
+        key_id: str,
+        audience: str,
+        public_key: bytes,
+        valid_from: datetime,
+        valid_until: datetime,
+        actor: AuthenticatedOperator,
+    ) -> BrokerAuthorizationKey:
+        """Register a replacement and revoke its predecessor atomically."""
+        self._authorize_actor(actor, tenant_id)
+        with self._session.begin_nested():
+            replacement = self.register(
+                tenant_id=tenant_id,
+                key_id=key_id,
+                audience=audience,
+                public_key=public_key,
+                valid_from=valid_from,
+                valid_until=valid_until,
+                actor=actor,
+            )
+            predecessor = self._session.scalar(
+                select(BrokerAuthorizationKey)
+                .where(
+                    BrokerAuthorizationKey.tenant_id == tenant_id,
+                    BrokerAuthorizationKey.key_id == old_key_id,
+                )
+                .with_for_update()
+            )
+            if predecessor is None:
+                raise BrokerAuthorizationKeyError(
+                    "previous broker authorization key was not found"
+                )
+            if predecessor.revoked_at is not None:
+                raise BrokerAuthorizationKeyError(
+                    "previous broker authorization key is already revoked"
+                )
+            if predecessor.audience != audience:
+                raise BrokerAuthorizationKeyError(
+                    "replacement key audience must match previous key"
+                )
+            if not self.revoke(
+                tenant_id=tenant_id,
+                key_id=old_key_id,
+                actor=actor,
+            ):
+                raise BrokerAuthorizationKeyError(
+                    "previous broker authorization key could not be revoked"
+                )
+            return replacement
+
     def revoke(
         self,
         *,
