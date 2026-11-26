@@ -1,7 +1,6 @@
 """Tests for signed and freshness-bounded host preflight attestations."""
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
