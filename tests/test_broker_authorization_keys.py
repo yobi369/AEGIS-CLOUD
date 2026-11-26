@@ -54,7 +54,7 @@ def test_tenant_scoped_ed25519_key_verification_and_revocation(db_session):
         key_id="broker-key-2026-01",
         audience="aegis-host-broker",
         public_key=public_key,
-        valid_from=now - timedelta(minutes=1),
+        valid_from=now - timedelta(seconds=5),
         valid_until=now + timedelta(days=30),
         actor=actor,
     )
