@@ -2,6 +2,9 @@
 
 from contextlib import asynccontextmanager
 
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -44,6 +47,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if runtime.environment == "production" else "/openapi.json",
     )
     application.state.engine = build_engine(runtime.database_url)
+    if runtime.environment == "production":
+        migration_config = Config("alembic.ini")
+        application.state.expected_migration_heads = frozenset(
+            ScriptDirectory.from_config(migration_config).get_heads()
+        )
     if runtime.allowed_hosts:
         application.add_middleware(
             TrustedHostMiddleware,
@@ -92,7 +100,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             with application.state.engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
-        except SQLAlchemyError as exc:
+                if runtime.environment == "production":
+                    current_heads = frozenset(
+                        MigrationContext.configure(connection).get_current_heads()
+                    )
+                    if current_heads != application.state.expected_migration_heads:
+                        raise RuntimeError("database schema is not at the expected migration head")
+        except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Persistence dependency unavailable",
