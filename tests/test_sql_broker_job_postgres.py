@@ -28,7 +28,7 @@ from aegis_cloud.host_broker_protocol import (
     BrokerAuthorizationEnvelope,
     BrokerJobRequest,
 )
-from aegis_cloud.models import Operator, Organization
+from aegis_cloud.models import Operator, Organization, OrganizationMembership
 from aegis_cloud.sandbox_runtime import SandboxJobSpec
 from aegis_cloud.security import AuthenticatedOperator
 from aegis_cloud.sql_broker_authorization import SqlBrokerAuthorizationKeyStore
@@ -827,6 +827,15 @@ def test_postgres_broker_authorization_key_material_is_immutable_and_revocation_
         token_hash="c" * 64,
     )
     db_session.add(operator)
+    db_session.flush()
+    db_session.add(
+        OrganizationMembership(
+            organization_id=tenant_id,
+            operator_id=operator.id,
+            role="admin",
+            is_active=True,
+        )
+    )
     db_session.commit()
     actor = AuthenticatedOperator(operator.id, tenant_id, "admin")
 
