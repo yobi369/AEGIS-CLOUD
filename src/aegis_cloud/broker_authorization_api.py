@@ -2,9 +2,13 @@
 
 import base64
 import binascii
-from datetime import datetime
+import hashlib
+import json
+from datetime import UTC, datetime
 from uuid import UUID
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import APIRouter, Depends, HTTPException, Path, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import IntegrityError
@@ -30,6 +34,9 @@ class BrokerAuthorizationKeyCreate(BaseModel):
     )
     public_key_base64url: str = Field(
         min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]{43}$"
+    )
+    proof_signature_base64url: str = Field(
+        min_length=86, max_length=86, pattern=r"^[A-Za-z0-9_-]{86}$"
     )
     valid_from: datetime
     valid_until: datetime
@@ -57,6 +64,60 @@ class BrokerAuthorizationKeyRevocation(BaseModel):
 
 
 router = APIRouter(prefix="/v1/broker/authorization-keys", tags=["broker authorization keys"])
+
+
+def canonical_key_registration_proof_payload(
+    *,
+    tenant_id: UUID,
+    key_id: str,
+    audience: str,
+    public_key: bytes,
+    valid_from: datetime,
+    valid_until: datetime,
+) -> bytes:
+    """Bind key proof-of-possession to the exact tenant registration claims."""
+    payload = {
+        "format_version": "v1",
+        "tenant_id": str(tenant_id),
+        "key_id": key_id,
+        "audience": audience,
+        "public_key_sha256": hashlib.sha256(public_key).hexdigest(),
+        "valid_from": valid_from.astimezone(UTC).isoformat(),
+        "valid_until": valid_until.astimezone(UTC).isoformat(),
+    }
+    return json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    ).encode("ascii")
+
+
+def _verify_key_registration_proof(
+    *,
+    tenant_id: UUID,
+    request: BrokerAuthorizationKeyCreate,
+    public_key: bytes,
+) -> None:
+    try:
+        signature = base64.b64decode(
+            request.proof_signature_base64url + "=",
+            altchars=b"-_",
+            validate=True,
+        )
+        Ed25519PublicKey.from_public_bytes(public_key).verify(
+            signature,
+            canonical_key_registration_proof_payload(
+                tenant_id=tenant_id,
+                key_id=request.key_id,
+                audience=request.audience,
+                public_key=public_key,
+                valid_from=request.valid_from,
+                valid_until=request.valid_until,
+            ),
+        )
+    except (InvalidSignature, ValueError, binascii.Error) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Ed25519 key registration proof is invalid.",
+        ) from exc
 
 
 def _decode_public_key(encoded: str) -> bytes:
@@ -89,11 +150,17 @@ def register_broker_authorization_key(
 ) -> BrokerAuthorizationKeyRead:
     """Register a public key; private signing material is never accepted."""
     try:
+        public_key = _decode_public_key(request.public_key_base64url)
+        _verify_key_registration_proof(
+            tenant_id=operator.organization_id,
+            request=request,
+            public_key=public_key,
+        )
         row = SqlBrokerAuthorizationKeyStore(session).register(
             tenant_id=operator.organization_id,
             key_id=request.key_id,
             audience=request.audience,
-            public_key=_decode_public_key(request.public_key_base64url),
+            public_key=public_key,
             valid_from=request.valid_from,
             valid_until=request.valid_until,
             actor=operator,
