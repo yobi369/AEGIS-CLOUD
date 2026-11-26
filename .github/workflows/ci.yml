@@ -45,5 +45,7 @@ jobs:
         run: ruff check .
       - name: Verify PostgreSQL migration
         run: alembic upgrade head
+      - name: Verify broker recovery evidence migration objects
+        run: python scripts/verify_broker_recovery_evidence_migration.py
       - name: Test
         run: pytest
