@@ -269,8 +269,9 @@ it must never trust UID/GID/PID values sent inside JSON.
 
 `host_preflight_attestation` adds a signed envelope around the read-only
 `HostPreflightSnapshot`. An injected Ed25519 attestor signs the canonical
-snapshot, host reference, key ID, issue time, and expiry. Verification requires
-an independently provisioned trusted public key, the expected host identity,
+snapshot, host reference, caller-generated challenge, key ID, issue time, and
+expiry. Verification requires an independently provisioned trusted public key,
+the expected host identity and exact outstanding challenge,
 a fresh snapshot (five-minute maximum age), an unexpired attestation, and a
 short validity window (five minutes maximum). A valid signature and fresh
 snapshot are necessary but not sufficient: `eligible` remains false whenever
