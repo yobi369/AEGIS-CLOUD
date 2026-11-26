@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from aegis_cloud.authorization import Permission
+from aegis_cloud.authorization import AuthorizationDenied, Permission
 from aegis_cloud.db import get_db
 from aegis_cloud.security import AuthenticatedOperator, require_operator_permission
 from aegis_cloud.sql_broker_authorization import (
@@ -99,9 +99,15 @@ def register_broker_authorization_key(
             actor=operator,
         )
         session.commit()
+    except AuthorizationDenied as exc:
+        session.rollback()
+        raise HTTPException(status_code=403, detail="Current operator permission is required.") from exc
     except BrokerAuthorizationKeyError as exc:
         session.rollback()
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        status_code = (
+            403 if "inactive" in str(exc) or "stale" in str(exc) else 422
+        )
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     except IntegrityError as exc:
         session.rollback()
         raise HTTPException(
@@ -140,12 +146,16 @@ def revoke_broker_authorization_key(
             actor=operator,
         )
         session.commit()
+    except AuthorizationDenied as exc:
+        session.rollback()
+        raise HTTPException(status_code=403, detail="Current operator permission is required.") from exc
     except BrokerAuthorizationKeyError as exc:
         session.rollback()
-        status_code = (
-            status.HTTP_404_NOT_FOUND
-            if "not found" in str(exc)
-            else status.HTTP_403_FORBIDDEN
-        )
+        if "not found" in str(exc):
+            status_code = status.HTTP_404_NOT_FOUND
+        elif "inactive" in str(exc) or "stale" in str(exc):
+            status_code = status.HTTP_403_FORBIDDEN
+        else:
+            status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     return BrokerAuthorizationKeyRevocation(key_id=key_id, revoked=revoked)
