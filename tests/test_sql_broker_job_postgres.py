@@ -725,7 +725,7 @@ def test_postgres_replay_store_rejects_non_postgres(db_session):
 
 
 class _AdmissionTestVerifier:
-    def verify(self, key_id: str, message: bytes, signature: str) -> bool:
+    def verify(self, key_id: str, message: bytes, signature: str, **_context) -> bool:
         return key_id == "postgres-test-key" and signature == "A" * 43 and bool(message)
 
 
