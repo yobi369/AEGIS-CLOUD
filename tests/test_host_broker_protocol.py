@@ -273,7 +273,27 @@ def test_ed25519_signature_binds_complete_job_spec_and_idempotency_key():
 
 
 def test_ed25519_authorization_verifier_rejects_unknown_key_and_bad_signature():
+    tenant_id = uuid4()
+    now = datetime(2026, 11, 25, 17, 0, tzinfo=UTC)
+    context = {
+        "tenant_id": tenant_id,
+        "audience": "aegis-host-broker",
+        "issued_at": now,
+        "expires_at": now + timedelta(minutes=2),
+    }
     verifier = Ed25519AuthorizationVerifier({})
-    assert verifier.verify("missing", b"payload", "A" * 86) is False
-    verifier = Ed25519AuthorizationVerifier({"test-key": b"\x00" * 32})
-    assert verifier.verify("test-key", b"payload", "A" * 86) is False
+    assert verifier.verify("missing", b"payload", "A" * 86, **context) is False
+    verifier = Ed25519AuthorizationVerifier(
+        {
+            (tenant_id, "test-key"): TrustedAuthorizationKey(
+                tenant_id=tenant_id,
+                audience="aegis-host-broker",
+                public_key=b"\\x00" * 32,
+                valid_from=now - timedelta(minutes=1),
+                valid_until=now + timedelta(minutes=3),
+            )
+        }
+    )
+    assert verifier.verify(
+        "test-key", b"payload", "A" * 86, **context
+    ) is False
