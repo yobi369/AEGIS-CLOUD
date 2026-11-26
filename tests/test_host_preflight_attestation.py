@@ -305,3 +305,33 @@ def test_host_attestation_fails_closed_when_challenge_store_is_unavailable():
             replay_store=UnavailableChallengeStore(),
             now=now,
         )
+
+@pytest.mark.parametrize(
+    ("maximum_snapshot_age", "maximum_future_skew"),
+    [
+        (timedelta(minutes=6), timedelta(seconds=30)),
+        (timedelta(minutes=5), timedelta(seconds=31)),
+        (timedelta(0), timedelta(seconds=30)),
+        (timedelta(minutes=5), timedelta(seconds=-1)),
+    ],
+)
+def test_host_attestation_freshness_bounds_cannot_be_relaxed(
+    maximum_snapshot_age, maximum_future_skew
+):
+    private_key = Ed25519PrivateKey.generate()
+    snapshot = make_snapshot()
+    now = datetime.now(UTC)
+    attestation = create_attestation(snapshot, private_key, issued_at=now)
+    public_key = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    verifier = Ed25519HostPreflightVerifier({"host-attestor-01": public_key})
+
+    with pytest.raises(HostPreflightAttestationError, match="may be tightened"):
+        verifier.verify(
+            attestation,
+            expected_host_ref=snapshot.host_ref,
+            expected_challenge=attestation.challenge,
+            replay_store=MemoryChallengeStore(),
+            now=now,
+            maximum_snapshot_age=maximum_snapshot_age,
+            maximum_future_skew=maximum_future_skew,
+        )
