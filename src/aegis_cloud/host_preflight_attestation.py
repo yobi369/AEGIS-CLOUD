@@ -11,6 +11,7 @@ import json
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
+from uuid import UUID, uuid4
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -41,6 +42,7 @@ class HostPreflightAttestation(BaseModel):
 
     snapshot: HostPreflightSnapshot
     key_id: str = Field(min_length=1, max_length=120)
+    challenge: UUID
     issued_at: datetime
     expires_at: datetime
     signature: str = Field(pattern=r"^[A-Za-z0-9_-]{86}$")
@@ -70,6 +72,7 @@ def canonical_host_preflight_payload(
     *,
     snapshot: HostPreflightSnapshot,
     key_id: str,
+    challenge: UUID,
     issued_at: datetime,
     expires_at: datetime,
 ) -> bytes:
@@ -86,6 +89,7 @@ def canonical_host_preflight_payload(
     payload = {
         "format_version": "v1",
         "key_id": key_id,
+        "challenge": str(challenge),
         "issued_at": issued_at.astimezone(UTC).isoformat(),
         "expires_at": expires_at.astimezone(UTC).isoformat(),
         "snapshot": snapshot.model_dump(mode="json"),
@@ -100,6 +104,7 @@ def create_host_preflight_attestation(
     snapshot: HostPreflightSnapshot,
     key_id: str,
     signer: HostPreflightSigner,
+    challenge: UUID | None = None,
     issued_at: datetime | None = None,
     expires_at: datetime | None = None,
 ) -> HostPreflightAttestation:
@@ -125,9 +130,11 @@ def create_host_preflight_attestation(
         raise HostPreflightAttestationError(
             "host snapshot cannot be observed after attestation issuance"
         )
+    challenge_value = challenge or uuid4()
     payload = canonical_host_preflight_payload(
         snapshot=snapshot,
         key_id=key_id,
+        challenge=challenge_value,
         issued_at=issued,
         expires_at=expires,
     )
@@ -140,6 +147,7 @@ def create_host_preflight_attestation(
     return HostPreflightAttestation(
         snapshot=snapshot,
         key_id=key_id,
+        challenge=challenge_value,
         issued_at=issued,
         expires_at=expires,
         signature=encoded,
@@ -157,6 +165,7 @@ class Ed25519HostPreflightVerifier:
         attestation: HostPreflightAttestation,
         *,
         expected_host_ref: str,
+        expected_challenge: UUID,
         now: datetime | None = None,
         maximum_snapshot_age: timedelta = timedelta(minutes=5),
         maximum_future_skew: timedelta = timedelta(seconds=30),
@@ -172,6 +181,8 @@ class Ed25519HostPreflightVerifier:
 
         if attestation.snapshot.host_ref != expected_host_ref:
             raise HostPreflightAttestationError("host reference does not match")
+        if attestation.challenge != expected_challenge:
+            raise HostPreflightAttestationError("host attestation challenge does not match")
         if attestation.issued_at > current + maximum_future_skew:
             raise HostPreflightAttestationError("host attestation is issued in the future")
         if attestation.expires_at <= current:
@@ -195,6 +206,7 @@ class Ed25519HostPreflightVerifier:
             payload = canonical_host_preflight_payload(
                 snapshot=attestation.snapshot,
                 key_id=attestation.key_id,
+                challenge=attestation.challenge,
                 issued_at=attestation.issued_at,
                 expires_at=attestation.expires_at,
             )
