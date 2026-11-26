@@ -63,3 +63,28 @@ def test_production_accepts_tls_protected_postgresql():
         ),
     )
     assert settings.environment == "production"
+
+
+def test_production_disables_openapi_docs_and_sets_strict_browser_headers():
+    settings = Settings(
+        environment="production",
+        database_url=(
+            "postgresql+psycopg://aegis:secret@db.example/aegis"
+            "?sslmode=verify-full"
+        ),
+    )
+    client = TestClient(create_app(settings))
+
+    for path in ("/openapi.json", "/docs", "/redoc"):
+        response = client.get(path)
+        assert response.status_code == 404
+
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.headers["strict-transport-security"] == (
+        "max-age=31536000; includeSubDomains"
+    )
+    assert response.headers["content-security-policy"] == (
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    )
+    assert response.headers["x-permitted-cross-domain-policies"] == "none"
