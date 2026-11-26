@@ -45,13 +45,14 @@
 - [x] PostgreSQL one-time broker nonce persistence using an atomic unique insert; concurrent consumption, replay rejection, expiry validation, and non-PostgreSQL rejection tests. Migration `0012_broker_authorization_nonces` and migration-object verification passed in Python 3.11 and 3.12 CI on PR #14.
 - [x] Non-privileged broker admission orchestration requiring an injected exact-proposal approval verifier before signature/nonce validation and tenant-scoped reservation; nonce and reservation share a savepoint, with caller-owned commit before any side effect. PostgreSQL rollback, approval-gate, and replay tests passed in Python 3.11 and 3.12 CI on PR #14. The SQL proposal verifier is implemented and tested; production signing-key custody and IPC remain unimplemented.
 - [x] SQL-backed approved-proposal verifier and migration `0013_proposal_req_binding`: proposals now bind a unique broker request ID and policy version; admission checks exact tenant/proposal/request/action/target/policy claims, approval and expiry, issuance after approval, envelope expiry no later than proposal expiry, active requester/approver/agent/organization/incident, separation of duties, and current approver `remediation.approve` membership. Verified in Python 3.11 and 3.12 CI on PR #14.
+- [x] Tenant-scoped Ed25519 public-key registry and SQL verifier; migration `0014_broker_auth_keys`. Keys are scoped to tenant/audience and validity window, limited to 90-day registrations, immutable after registration, and revocable only once; registration/revocation are operator-attributed audit events. PostgreSQL migration and trigger tests are pending CI on the latest PR head. Private signing keys are never stored.
 
 ## Not implemented or not yet verified
 
 - [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.
 - [ ] A production response executor, external sandbox runtime, rollback, and independent post-action verification. The in-memory simulator is not a security isolation boundary.
 - [ ] Host-level verification that KVM, cgroups, seccomp, network controls, and resource limits are actually enforced; current probe output is diagnostic evidence, not attestation.
-- [ ] A privileged host broker, Firecracker VMM lifecycle, per-job namespaces/TAP devices, network policy enforcement, artifact quarantine, and verified teardown. The protocol package includes an Ed25519 verifier for caller-provisioned public keys and a PostgreSQL nonce store, but does not implement production key custody, signing-key provisioning/rotation/revocation, a production key-issuance and signing service, OS peer authentication, Unix-domain IPC, daemon lifecycle, privileged helpers, or host mutation.
+- [ ] A privileged host broker, Firecracker VMM lifecycle, per-job namespaces/TAP devices, network policy enforcement, artifact quarantine, and verified teardown. The protocol package includes an Ed25519 verifier for caller-provisioned public keys and a PostgreSQL nonce store, but does not implement private signing-key custody, a production key-issuance/signing service, automated key rotation/recovery, OS peer authentication, Unix-domain IPC, daemon lifecycle, privileged helpers, or host mutation.
 - [ ] Alert retention controls, concurrent duplicate-detection hardening, and a dedicated alert evidence-retention policy.
 - [ ] Broader multi-signal correlation rules and calibrated severity/confidence.
 - [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
@@ -86,7 +87,7 @@ Do not deploy this foundation as a production security service until deployment 
 
 Host broker security contract (design only): [Host runtime broker security contract](HOST_BROKER_SECURITY_CONTRACT.md).
 
-Non-privileged broker protocol contracts: `aegis_cloud.host_broker_protocol` (schemas and validation only; cryptographic verifier and durable replay store are injected).
+Non-privileged broker protocol and SQL authorization components: `aegis_cloud.host_broker_protocol`, `aegis_cloud.sql_broker_authorization`, and `aegis_cloud.sql_broker_replay_store`; no broker daemon or host operations exist.
 
 Broker job-state and idempotency contract: [Broker job-state and idempotency](BROKER_JOB_STATE_IDEMPOTENCY.md).
 
