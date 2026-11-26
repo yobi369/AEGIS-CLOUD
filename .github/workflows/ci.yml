@@ -54,6 +54,7 @@ jobs:
             --security-opt=no-new-privileges \
             --publish 127.0.0.1:18000:8000 \
             --env AEGIS_ENVIRONMENT=production \
+            --env 'AEGIS_ALLOWED_HOSTS=["127.0.0.1"]' \
             --env 'AEGIS_DATABASE_URL=postgresql+psycopg://aegis:ci-only@127.0.0.1:5432/aegis?sslmode=verify-full' \
             aegis-cloud-api:ci
           for attempt in $(seq 1 20); do
