@@ -56,3 +56,23 @@ true. Evidence remains untrusted input until independently authenticated and
 evaluated by policy.
 
 No host operation or automatic retry is enabled by this ledger.
+
+## Signed external checkpoints
+
+The companion `aegis_cloud.broker_recovery_checkpoint` module can create a
+portable Ed25519-signed checkpoint only from a successful full-chain verification
+whose record count matches the claimed sequence. The signature binds the tenant,
+job, sequence, terminal hash, checkpoint time, format version, and signing key ID.
+Verification uses an independently supplied trusted public-key map and rejects
+unknown key IDs, modified claims, and invalid signatures. The JSON envelope can
+be exported for retention outside the evidence database.
+
+The signer accepts caller-owned Ed25519 key objects through an injected interface;
+the module does not load, generate, rotate, persist, or escrow private keys. A
+production deployment must use independently administered key custody, a
+documented key-rotation/revocation process, and an external append-only or WORM
+checkpoint destination. The current implementation supplies signing and
+verification primitives only: it does not upload, schedule, timestamp through
+a trusted authority, or independently retain checkpoints. A valid signature
+proves that the holder of the corresponding private key signed these claims; it
+does not prove that the underlying host evidence is truthful.
