@@ -236,7 +236,7 @@ it rejects malformed Ed25519 signature lengths and never handles private keys. T
 Registration is audited, key material and metadata are immutable in PostgreSQL,
 and revocation is one-way. The creator is also protected by a composite foreign key requiring an operator
 membership in the same tenant. Authenticated `operator.manage` API routes now
-register and revoke public keys. Registration requires a proof-of-possession
+list, register, revoke, and atomically rotate public keys. Registration requires a proof-of-possession
 signature over the exact tenant, key ID, audience, public-key hash, and validity
 window. The API accepts only a 32-byte base64url public key, never private
 material, and does not return key bytes. The current maximum
@@ -246,8 +246,8 @@ a 30-second tolerance.
 Only raw Ed25519 public keys are stored. Private signing keys are never accepted
 by this registry and must remain in a separately administered KMS/HSM or
 equivalent signing service. A signer implementation, automated rotation
-workflow, recovery procedure, and production deployment of external key
-custody remain outstanding. The PostgreSQL trigger protects against ordinary
+automated scheduled rotation, recovery procedure, and production deployment
+of external key custody remain outstanding. The PostgreSQL trigger protects against ordinary
 database roles; database owners/superusers can still bypass it.
 
 ### Bounded local IPC protocol primitives
