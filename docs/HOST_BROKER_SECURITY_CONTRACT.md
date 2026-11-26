@@ -189,10 +189,10 @@ consumers have at most one winner. It rejects non-PostgreSQL backends, naive
 expiry timestamps, and already-expired records. The caller owns the transaction
 and must commit the nonce before any external side effect.
 
-Nonce rows are retained after expiry until a separately operated cleanup policy
-prunes them; the cleanup process is not yet implemented. A cleanup job must
-never delete unexpired rows and should run only after expiry plus the configured
-clock-skew allowance. The database remains a trusted component: administrators
+Nonce rows can be pruned through a bounded PostgreSQL cleanup operation that
+uses row locks with SKIP LOCKED, deletes at most 10,000 rows per batch, and
+retains a 24-hour grace period after expiry. Cleanup is caller-triggered and
+transaction-owned; no scheduler or operational retention job is deployed. The database remains a trusted component: administrators
 can alter records, and this store is not externally anchored. No production
 key provisioning, rotation, revocation, peer authentication, or host broker is
 implemented.
