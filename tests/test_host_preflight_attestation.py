@@ -278,3 +278,26 @@ def test_host_attestation_rejects_replayed_challenge():
             replay_store=MemoryChallengeStore(),
             now=now,
         )
+
+
+
+def test_host_attestation_fails_closed_when_challenge_store_is_unavailable():
+    private_key = Ed25519PrivateKey.generate()
+    snapshot = make_snapshot()
+    now = datetime.now(UTC)
+    attestation = create_attestation(snapshot, private_key, issued_at=now)
+    public_key = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    verifier = Ed25519HostPreflightVerifier({"host-attestor-01": public_key})
+
+    class UnavailableChallengeStore:
+        def consume(self, **kwargs):
+            raise RuntimeError("database unavailable")
+
+    with pytest.raises(HostPreflightAttestationError, match="store is unavailable"):
+        verifier.verify(
+            attestation,
+            expected_host_ref=snapshot.host_ref,
+            expected_challenge=attestation.challenge,
+            replay_store=UnavailableChallengeStore(),
+            now=now,
+        )
