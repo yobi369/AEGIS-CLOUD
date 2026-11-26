@@ -13,9 +13,8 @@ from aegis_cloud.host_broker_protocol import (
     BrokerProtocolError,
     Ed25519AuthorizationVerifier,
     TrustedAuthorizationKey,
-    sign_broker_request,
     canonical_authorization_payload,
-    canonical_broker_request_payload,
+    sign_broker_request,
     validate_broker_request,
 )
 from aegis_cloud.sandbox_runtime import SandboxJobSpec
