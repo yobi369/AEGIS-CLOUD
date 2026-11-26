@@ -6,7 +6,7 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -562,3 +562,95 @@ def test_postgres_recovery_evidence_rejects_unknown_job_and_non_postgres(db_sess
             evidence=make_recovery_evidence(),
         )
     db_session.rollback()
+
+def test_postgres_recovery_evidence_append_rolls_back_atomically(db_session):
+    tenant_id = create_tenant(db_session)
+    job = make_indeterminate_job(db_session, tenant_id)
+    store = SqlBrokerRecoveryEvidenceStore(db_session)
+    record = store.append(
+        tenant_id=tenant_id,
+        job_id=job.job_id,
+        evidence=make_recovery_evidence(),
+    )
+    assert record.sequence == 1
+
+    db_session.rollback()
+
+    assert (
+        db_session.query(BrokerRecoveryEvidence)
+        .filter_by(tenant_id=tenant_id, job_id=job.job_id)
+        .count()
+        == 0
+    )
+    verification = store.verify(tenant_id=tenant_id, job_id=job.job_id)
+    assert verification.valid is True
+    assert verification.records_checked == 0
+    assert verification.terminal_hash == GENESIS_HASH
+
+
+def test_postgres_recovery_evidence_trigger_rejects_update_and_delete(db_session):
+    from sqlalchemy.exc import DBAPIError
+
+    tenant_id = create_tenant(db_session)
+    job = make_indeterminate_job(db_session, tenant_id)
+    store = SqlBrokerRecoveryEvidenceStore(db_session)
+    record = store.append(
+        tenant_id=tenant_id,
+        job_id=job.job_id,
+        evidence=make_recovery_evidence(),
+    )
+    db_session.commit()
+
+    with pytest.raises(DBAPIError, match="append-only"):
+        db_session.execute(
+            update(BrokerRecoveryEvidence)
+            .where(BrokerRecoveryEvidence.id == record.id)
+            .values(source_ref="tampered:update")
+        )
+    db_session.rollback()
+
+    with pytest.raises(DBAPIError, match="append-only"):
+        db_session.execute(
+            delete(BrokerRecoveryEvidence).where(BrokerRecoveryEvidence.id == record.id)
+        )
+    db_session.rollback()
+
+    persisted = db_session.get(BrokerRecoveryEvidence, record.id)
+    assert persisted is not None
+    assert persisted.source_ref == record.source_ref
+    assert store.verify(tenant_id=tenant_id, job_id=job.job_id).valid is True
+
+
+def test_postgres_concurrent_recovery_evidence_appends_are_sequenced(db_session):
+    tenant_id = create_tenant(db_session)
+    job = make_indeterminate_job(db_session, tenant_id)
+    factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
+    barrier = Barrier(2)
+
+    def append_once(evidence):
+        with factory() as session:
+            barrier.wait(timeout=10)
+            result = SqlBrokerRecoveryEvidenceStore(session).append(
+                tenant_id=tenant_id,
+                job_id=job.job_id,
+                evidence=evidence,
+            )
+            session.commit()
+            return result
+
+    inputs = [make_recovery_evidence(), make_recovery_evidence()]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        records = list(pool.map(append_once, inputs))
+
+    assert sorted(record.sequence for record in records) == [1, 2]
+    with factory() as session:
+        verification = SqlBrokerRecoveryEvidenceStore(session).verify(
+            tenant_id=tenant_id, job_id=job.job_id
+        )
+        assert verification.valid is True
+        assert verification.records_checked == 2
+        persisted = session.query(BrokerRecoveryEvidence).filter_by(
+            tenant_id=tenant_id, job_id=job.job_id
+        ).all()
+        assert len({row.evidence_key for row in persisted}) == 2
+
