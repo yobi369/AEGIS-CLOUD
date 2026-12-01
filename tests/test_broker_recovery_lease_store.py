@@ -139,6 +139,12 @@ def test_expired_lease_can_be_taken_over_with_higher_fencing_token(db_session):
     assert successor is not None
     assert successor.fencing_token == first.fencing_token + 1
     assert successor.owner_id == owner_b
+    db_session.commit()
+    durable = db_session.query(BrokerRecoveryLease).filter_by(
+        tenant_id=tenant_id, job_id=job_id
+    ).one()
+    assert durable.fencing_token == first.fencing_token + 1
+    assert durable.owner_id == owner_b
 
 
 def test_recovery_lease_rejects_non_indeterminate_job_and_invalid_tenant(db_session):
