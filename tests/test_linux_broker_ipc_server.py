@@ -259,3 +259,35 @@ def test_serve_once_requires_unix_stream_listener():
             )
     finally:
         listener.close()
+
+
+def test_lost_acknowledgement_does_not_claim_reservation_was_rolled_back(monkeypatch):
+    import aegis_cloud.linux_broker_ipc_server as server_module
+
+    request = make_request()
+    client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    session = FakeSession()
+    reservation = SimpleNamespace(
+        job_id=uuid4(),
+        disposition=SimpleNamespace(value="created"),
+    )
+    monkeypatch.setattr(
+        server_module, "admit_broker_request", lambda *args, **kwargs: reservation
+    )
+    client.sendall(encode_broker_request_frame(request))
+    client.close()
+    try:
+        accepted = handle_linux_broker_connection(
+            server,
+            expected_uid=os.getuid(),
+            allowed_gids={os.getgid()},
+            session_factory=lambda: session,
+            admission_dependencies=lambda db: {},
+            expected_audience="aegis-host-broker",
+        )
+        assert accepted is False
+        assert session.committed is True
+        assert session.rolled_back is False
+        assert session.closed is True
+    finally:
+        server.close()
