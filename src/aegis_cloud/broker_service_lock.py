@@ -1,7 +1,4 @@
 """PostgreSQL session advisory lock for a single active broker admission service."""
-
-from __future__ import annotations
-
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
