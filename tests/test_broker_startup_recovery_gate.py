@@ -96,6 +96,44 @@ def test_startup_gate_blocks_queued_job_with_dispatch_intent(db_session):
     assert report.blocked_jobs[0].state == BrokerJobState.QUEUED.value
 
 
+@pytest.mark.parametrize(
+    "state",
+    [
+        BrokerJobState.SUCCEEDED,
+        BrokerJobState.FAILED,
+        BrokerJobState.TIMED_OUT,
+        BrokerJobState.TERMINATED,
+    ],
+)
+def test_startup_gate_blocks_terminal_dispatch_without_external_reconciliation(
+    db_session, state
+):
+    tenant = Organization(name=f"startup gate terminal {uuid4()}")
+    db_session.add(tenant)
+    db_session.flush()
+    job = make_job(db_session, tenant.id, state)
+    db_session.add(
+        BrokerJobEvent(
+            tenant_id=tenant.id,
+            job_id=job.id,
+            sequence=1,
+            event_key=uuid4(),
+            event_type="dispatch_intent_recorded",
+            job_revision=1,
+            launch_attempt_id=uuid4(),
+        )
+    )
+    db_session.flush()
+
+    report = inspect_broker_startup_recovery(db_session)
+    assert report.ready is False
+    assert len(report.blocked_jobs) == 1
+    assert (
+        report.blocked_jobs[0].reason
+        == "dispatch_intent_requires_external_reconciliation"
+    )
+
+
 def test_startup_gate_is_read_only(db_session):
     tenant = Organization(name=f"startup gate {uuid4()}")
     db_session.add(tenant)
