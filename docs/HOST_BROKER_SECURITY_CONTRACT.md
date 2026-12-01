@@ -105,7 +105,7 @@ Broker restart recovery is a gated reconciliation protocol, not a retry loop:
 7. Only a separately authorized reconciliation path may release quarantine after independent evidence establishes the actual runtime outcome and cleanup state. Generic state-transition APIs must not move an indeterminate job.
 8. Resume admission only after every owned resource is accounted for, stale dispatch intents are resolved, and an auditable recovery report is committed.
 
-The current code deliberately freezes `indeterminate` jobs. It does not yet implement a reconciliation-evidence ledger, restart scanner, host quarantine controller, or recovery daemon.
+The current code deliberately freezes `indeterminate` jobs. A PostgreSQL hash-chained recovery-evidence ledger, fenced recovery leases, signed inventory verification, and a read-only startup gate exist. A local systemd-credential signer is available for recovery-observer attestations. A production host inventory collector, durable host-quarantine controller, restart scanner/recovery worker, and evidence-authorized state reconciliation are not implemented.
 
 ## 8. Audit and observability
 
@@ -149,7 +149,7 @@ Before any production-impacting action is enabled, independently test on a dedic
 ## 11. Explicit non-goals
 
 This contract does not implement or claim:
-- a deployable managed broker daemon or privileged executor;
+- a privileged host executor or recovery worker;
 - privileged operations, namespace or cgroup creation;
 - Firecracker or jailer process execution;
 - network isolation or enforced quotas;
@@ -178,8 +178,7 @@ request validator.
 The replay interface has a durable, atomic PostgreSQL implementation;
 unit-test replay fixtures are not production replay protection. The Linux
 Unix-socket adapter and kernel peer-credential checks are implemented as
-non-privileged admission infrastructure, but production signing-key custody,
-a deployable managed broker daemon, and host operations remain separate gates.
+non-privileged admission infrastructure. The admission daemon and systemd service template exist. Broker request-signing private-key custody through a KMS/HSM and all host-mutating operations remain separate gates.
 
 ### Durable replay-store implementation
 
@@ -194,9 +193,10 @@ Nonce rows can be pruned through a bounded PostgreSQL cleanup operation that
 uses row locks with SKIP LOCKED, deletes at most 10,000 rows per batch, and
 retains a 24-hour grace period after expiry. Cleanup is caller-triggered and
 transaction-owned; no scheduler or operational retention job is deployed. The database remains a trusted component: administrators
-can alter records, and this store is not externally anchored. No production
-key provisioning, rotation, revocation, peer authentication, or host broker is
-implemented.
+can alter records, and this store is not externally anchored. Tenant-scoped public-key
+registration/revocation, OS peer authentication, the admission-only broker daemon,
+and its singleton lock are implemented. Private-key custody for broker request
+signing and independent external anchoring remain deployment gates.
 
 ### Atomic request admission boundary
 
@@ -222,8 +222,8 @@ version deliberately when policy changes.
 
 This database verifier is still a non-execution admission component. It does
 not issue or sign authorization envelopes, manage private keys, or enable a
-host broker. The end-to-end admission path remains gated on the production
-key-custody design, IPC peer authentication, and independent security review.
+host broker. The end-to-end admission path remains gated on production broker-request signing-key
+custody and independent security review; IPC peer authentication is implemented.
 
 ### Tenant-scoped trusted public-key registry
 
@@ -246,9 +246,10 @@ a 30-second tolerance.
 
 Only raw Ed25519 public keys are stored. Private signing keys are never accepted
 by this registry and must remain in a separately administered KMS/HSM or
-equivalent signing service. A signer implementation, automated rotation
-automated scheduled rotation, recovery procedure, and production deployment
-of external key custody remain outstanding. The PostgreSQL trigger protects against ordinary
+equivalent signing service. Automated scheduled rotation, a recovery procedure,
+and production deployment of broker-request signing-key custody remain outstanding.
+The separate recovery-observer signer adapter uses systemd credentials and does
+not replace a KMS/HSM. The PostgreSQL trigger protects against ordinary
 database roles; database owners/superusers can still bypass it.
 
 ### Bounded local IPC protocol primitives
@@ -279,9 +280,9 @@ handlers. The process holds a PostgreSQL session-level advisory singleton lock
 and checks its pinned backend PID during the accept loop; a lost/reconnected
 lock session stops the service. A systemd template applies a dedicated non-root
 identity, an empty capability set, filesystem/kernel hardening, and a restricted
-address-family policy. Operational health/metrics integration, host quarantine, resource
-inventory, restart reconciliation, and privileged resource setup remain
-unimplemented. A lost response after a successful commit is an
+address-family policy. Operational health/metrics integration, a production host inventory collector,
+durable host quarantine, restart reconciliation, and privileged resource setup
+remain unimplemented. A lost response after a successful commit is an
 uncertain-delivery case. The API-side `linux_broker_ipc_client.submit_broker_request`
 helper authenticates the broker's kernel-reported UID before sending, validates
 the bounded acknowledgement, and, after any uncertain write/read outcome, opens
@@ -294,7 +295,10 @@ another nonce. A timeout is not permission to resubmit a host action.
 
 ### Signed recovery resource inventory evidence
 
-`broker_recovery_inventory_attestation` verifies short-lived Ed25519 attestations from an independently trusted host observer. The signature covers tenant, job, launch-attempt, host, observer, challenge, timestamps, all required resource probes, and each resource ownership claim. Verification requires the exact outstanding identity and one-time challenge, a fresh inventory, all six required probe namespaces, and a trusted public key explicitly bound to the expected observer identity. `SqlBrokerRecoveryInventoryChallengeStore` commits challenge consumption through the existing PostgreSQL replay-nonce table using a dedicated session. Incomplete probes or resources without exact ownership remain ambiguous; a complete empty inventory can report resource absence, but it does not authorize state transition or resource cleanup. No production collector, observer key custody service, or recovery worker is included.
+`broker_recovery_inventory_attestation` verifies short-lived Ed25519 attestations from an independently trusted host observer. The signature covers tenant, job, launch-attempt, host, observer, challenge, timestamps, all required resource probes, and each resource ownership claim. Verification requires the exact outstanding identity and one-time challenge, a fresh inventory, all six required probe namespaces, and a trusted public key explicitly bound to the expected observer identity. `SqlBrokerRecoveryInventoryChallengeStore` commits challenge consumption through the existing PostgreSQL replay-nonce table using a dedicated session. Incomplete probes or resources without exact ownership remain ambiguous; a complete empty inventory can report resource absence, but it does not authorize state transition or resource cleanup. A local SystemdCredentialEd25519Signer can sign with read-only systemd runtime
+credentials selected by key ID; it rejects symlinks, unsafe ownership/permissions,
+non-regular files, and keys not exactly 32 bytes. It is a host-local credential
+adapter, not a KMS/HSM/TPM, remote signing service, collector, or recovery worker.
 
 ### Signed host preflight evidence
 
