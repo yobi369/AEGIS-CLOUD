@@ -72,6 +72,7 @@ def test_service_bounds_concurrency_and_drains_accepted_clients(monkeypatch, tmp
     )
     results = []
     failures = []
+    liveness_checks = []
 
     def run():
         try:
@@ -81,6 +82,7 @@ def test_service_bounds_concurrency_and_drains_accepted_clients(monkeypatch, tmp
                     stop_event=stop_event,
                     session_factory=lambda: pytest.fail("mock handler must not open a DB session"),
                     admission_dependencies=lambda _session: {},
+                    liveness_check=lambda: liveness_checks.append(True),
                 )
             )
         except Exception as exc:  # surfaced in the test thread
@@ -119,6 +121,7 @@ def test_service_bounds_concurrency_and_drains_accepted_clients(monkeypatch, tmp
         assert results[0].admitted_requests == 2
         assert results[0].rejected_connections == 0
         assert maximum_active <= config.max_workers
+        assert liveness_checks
     finally:
         stop_event.set()
         release_workers.set()
