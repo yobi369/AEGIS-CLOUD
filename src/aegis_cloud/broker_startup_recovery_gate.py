@@ -85,9 +85,9 @@ def inspect_broker_startup_recovery(session: Session) -> BrokerStartupRecoveryRe
             if state == BrokerJobState.QUEUED.value
             else "dispatch_intent_requires_external_reconciliation"
         )
-        blocked[(tenant_id, job_id)] = BrokerStartupRecoveryBlock(
-            tenant_id=tenant_id,
-            job_id=job_id,
+        blocked[(str(tenant_id), str(job_id))] = BrokerStartupRecoveryBlock(
+            tenant_id=str(tenant_id),
+            job_id=str(job_id),
             state=state,
             reason=reason,
         )
