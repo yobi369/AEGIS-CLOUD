@@ -53,6 +53,8 @@ See:
 - [Threat model](docs/THREAT_MODEL.md)
 - [Development plan](docs/DEVELOPMENT_PLAN.md)
 - [Production deployment boundary](docs/PRODUCTION_DEPLOYMENT.md)
+- [Broker signing-key custody contract](docs/BROKER_KEY_CUSTODY.md)
+- [Broker recovery and quarantine operator runbook](docs/BROKER_RECOVERY_OPERATOR_RUNBOOK.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 
@@ -60,7 +62,7 @@ See:
 
 **Stage:** v0.1 secure foundation in progress.
 
-The current working line extends the FastAPI control plane with tenant-scoped operator authorization, PostgreSQL broker admission and replay protection, recovery leases and evidence ledgers, signed checkpoints, bounded IPC parsing, request-body limits, and production API hardening. CI verifies PostgreSQL 16 migrations and tests on Python 3.11 and 3.12, and builds and smoke-tests a restricted non-root API container. These controls are still a foundation, not a production security certification. No broker daemon, Firecracker process lifecycle, host resource mutation, recovery worker, production KMS/HSM adapter, or provider-backed WORM archive is deployed; real host execution remains disabled. See [implementation status](docs/IMPLEMENTATION_STATUS.md) and the [production deployment boundary](docs/PRODUCTION_DEPLOYMENT.md) for verified scope and remaining gates.
+The current working line extends the FastAPI control plane with tenant-scoped operator authorization, PostgreSQL broker admission and replay protection, recovery leases and evidence ledgers, signed checkpoints, bounded IPC parsing, request-body limits, and production API hardening. CI verifies PostgreSQL 16 migrations and tests on Python 3.11 and 3.12, and builds and smoke-tests a restricted non-root API container. These controls are still a foundation, not a production security certification. No broker daemon, Firecracker process lifecycle, host resource mutation, recovery worker, production KMS/HSM adapter, or provider-backed WORM archive is deployed; real host execution remains disabled. See [implementation status](docs/IMPLEMENTATION_STATUS.md), the [production deployment boundary](docs/PRODUCTION_DEPLOYMENT.md), the [broker signing-key custody contract](docs/BROKER_KEY_CUSTODY.md), and the [broker recovery and quarantine operator runbook](docs/BROKER_RECOVERY_OPERATOR_RUNBOOK.md) for verified scope and remaining gates.
 
 ## License
 
