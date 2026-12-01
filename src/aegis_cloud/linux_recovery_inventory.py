@@ -18,13 +18,13 @@ from pathlib import Path
 from uuid import UUID
 
 from aegis_cloud.broker_recovery_inventory_attestation import (
-    MAX_RECOVERY_INVENTORY_RESOURCES_PER_PROBE,
     BrokerRecoveryInventoryAttestation,
-    RecoveryInventorySigner,
-    create_broker_recovery_inventory_attestation,
+    MAX_RECOVERY_INVENTORY_RESOURCES_PER_PROBE,
     RecoveryInventoryProbe,
     RecoveryInventoryResource,
+    RecoveryInventorySigner,
     RecoveryProbeKind,
+    create_broker_recovery_inventory_attestation,
 )
 
 _OWNER_METADATA = ".aegis-owner.json"
