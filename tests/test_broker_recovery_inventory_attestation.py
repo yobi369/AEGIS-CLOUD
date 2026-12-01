@@ -1,6 +1,8 @@
 """Tests for signed broker recovery resource inventory attestations."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
@@ -280,6 +282,30 @@ def test_sql_challenge_store_commits_one_time_consumption(db_session):
     assert store.consume(
         **{**arguments, "scope_id": "broker-recovery:" + "c" * 64}
     ) is True
+
+
+def test_sql_challenge_store_allows_only_one_concurrent_consumer(db_session):
+    engine = db_session.get_bind()
+    if engine.dialect.name != "postgresql":
+        pytest.skip("atomic recovery challenge consumption requires PostgreSQL")
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    store = SqlBrokerRecoveryInventoryChallengeStore(factory)
+    arguments = {
+        "scope_id": "broker-recovery:" + "d" * 64,
+        "key_id": "broker-recovery-inventory:" + "e" * 64,
+        "nonce": uuid4(),
+        "expires_at": datetime.now(UTC) + timedelta(minutes=2),
+    }
+    start = Barrier(2)
+
+    def consume_once():
+        start.wait(timeout=5)
+        return store.consume(**arguments)
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        outcomes = list(workers.map(lambda _index: consume_once(), range(2)))
+
+    assert sorted(outcomes) == [False, True]
 
 
 def test_naive_timestamps_are_rejected_before_signing(recovery_context):
