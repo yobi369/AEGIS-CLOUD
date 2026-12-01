@@ -63,8 +63,8 @@ def test_startup_gate_blocks_uncertain_execution_states(db_session, state):
     report = inspect_broker_startup_recovery(db_session)
     assert report.ready is False
     assert len(report.blocked_jobs) == 1
-    assert report.blocked_jobs[0].tenant_id == tenant.id
-    assert report.blocked_jobs[0].job_id == job.id
+    assert report.blocked_jobs[0].tenant_id == str(tenant.id)
+    assert report.blocked_jobs[0].job_id == str(job.id)
     assert report.blocked_jobs[0].reason == "job_state_requires_recovery"
 
     with pytest.raises(BrokerStartupRecoveryGateError, match="require recovery review"):
