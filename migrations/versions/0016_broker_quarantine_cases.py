@@ -87,13 +87,6 @@ def upgrade() -> None:
             "authorization_id", name="uq_broker_quarantine_authorization_id"
         ),
     )
-    op.create_foreign_key(
-        "fk_broker_quarantine_case_release_authorization",
-        "broker_quarantine_cases",
-        "broker_quarantine_release_authorizations",
-        ["release_authorization_id"],
-        ["authorization_id"],
-    )
     op.create_index(
         "ix_broker_quarantine_authorization_expiry",
         "broker_quarantine_release_authorizations",
@@ -102,11 +95,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_constraint(
-        "fk_broker_quarantine_case_release_authorization",
-        "broker_quarantine_cases",
-        type_="foreignkey",
-    )
     op.drop_index(
         "ix_broker_quarantine_authorization_expiry",
         table_name="broker_quarantine_release_authorizations",
