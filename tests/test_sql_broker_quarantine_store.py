@@ -69,8 +69,8 @@ def make_quarantine_context(session):
         "job_id": job_id,
         "attempt_id": attempt_id,
         "owner_id": owner_id,
-        "evidence_id": evidence_id,
-        "evidence_hash": evidence_hash,
+        "evidence_id": evidence.id,
+        "evidence_hash": evidence.record_hash,
         "now": now,
     }
 
