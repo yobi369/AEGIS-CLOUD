@@ -143,6 +143,25 @@ class SqlBrokerQuarantineStore:
         if job.state != BrokerJobState.INDETERMINATE.value:
             raise BrokerQuarantineError("quarantine recommendation requires an indeterminate job")
 
+        existing = self._session.scalar(
+            select(BrokerQuarantineCase).where(
+                BrokerQuarantineCase.tenant_id == tenant_id,
+                BrokerQuarantineCase.idempotency_key == idempotency_key,
+            )
+        )
+        if existing is not None:
+            expected = (
+                existing.job_id == job_id
+                and existing.launch_attempt_id == launch_attempt_id
+                and existing.host_ref == host_ref
+                and existing.evidence_record_id == evidence_record_id
+                and existing.evidence_hash == evidence_hash
+                and existing.reason_code == reason_code
+            )
+            if not expected:
+                raise BrokerQuarantineError("quarantine idempotency key conflicts with request")
+            return _case_receipt(existing)
+
         verification = SqlBrokerRecoveryEvidenceStore(self._session).verify(
             tenant_id=tenant_id, job_id=job_id
         )
@@ -186,25 +205,6 @@ class SqlBrokerQuarantineStore:
             raise BrokerQuarantineError(
                 "inventory does not contain a quarantine-relevant uncertainty"
             )
-
-        existing = self._session.scalar(
-            select(BrokerQuarantineCase).where(
-                BrokerQuarantineCase.tenant_id == tenant_id,
-                BrokerQuarantineCase.idempotency_key == idempotency_key,
-            )
-        )
-        if existing is not None:
-            expected = (
-                existing.job_id == job_id
-                and existing.launch_attempt_id == launch_attempt_id
-                and existing.host_ref == host_ref
-                and existing.evidence_record_id == evidence_record_id
-                and existing.evidence_hash == evidence_hash
-                and existing.reason_code == reason_code
-            )
-            if not expected:
-                raise BrokerQuarantineError("quarantine idempotency key conflicts with request")
-            return _case_receipt(existing)
 
         existing_attempt = self._session.scalar(
             select(BrokerQuarantineCase).where(
