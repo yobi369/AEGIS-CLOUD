@@ -7,6 +7,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import ValidationError
+from sqlalchemy.orm import sessionmaker
 
 from aegis_cloud.broker_recovery_inventory_attestation import (
     BrokerRecoveryAttestationError,
@@ -14,6 +15,7 @@ from aegis_cloud.broker_recovery_inventory_attestation import (
     RecoveryInventoryProbe,
     RecoveryInventoryResource,
     RecoveryProbeKind,
+    SqlBrokerRecoveryInventoryChallengeStore,
     create_broker_recovery_inventory_attestation,
 )
 
@@ -248,6 +250,30 @@ def test_stale_inventory_is_rejected(recovery_context):
     )
     with pytest.raises(BrokerRecoveryAttestationError, match="stale"):
         verify(context, attestation)
+
+
+def test_sql_challenge_store_commits_one_time_consumption(db_session):
+    engine = db_session.get_bind()
+    if engine.dialect.name != "postgresql":
+        pytest.skip("durable recovery challenge storage requires PostgreSQL")
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    store = SqlBrokerRecoveryInventoryChallengeStore(factory)
+    expires_at = datetime.now(UTC) + timedelta(minutes=2)
+    challenge = uuid4()
+    arguments = {
+        "scope_id": "broker-recovery:" + "a" * 64,
+        "key_id": "broker-recovery-inventory:" + "b" * 64,
+        "nonce": challenge,
+        "expires_at": expires_at,
+    }
+
+    assert store.consume(**arguments) is True
+    # A fresh database session must observe the committed one-time use.
+    assert SqlBrokerRecoveryInventoryChallengeStore(factory).consume(**arguments) is False
+    # Scope separation prevents a nonce in one host/job context blocking another.
+    assert store.consume(
+        **{**arguments, "scope_id": "broker-recovery:" + "c" * 64}
+    ) is True
 
 
 def test_naive_timestamps_are_rejected_before_signing(recovery_context):
