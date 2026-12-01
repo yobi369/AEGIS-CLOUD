@@ -53,6 +53,22 @@ def test_identical_retry_returns_same_job_and_current_state():
     assert retry.revision == 1
 
 
+def test_uncertain_delivery_can_be_reconciled_by_tenant_scoped_idempotency_key():
+    store = InMemoryBrokerJobStore()
+    request = make_request()
+    accepted = store.reserve(request)
+    current = store.get_by_idempotency_key(
+        tenant_id=request.envelope.tenant_id,
+        idempotency_key=request.idempotency_key,
+    )
+    assert current is not None
+    assert current.job_id == accepted.job_id
+    assert current.request_fingerprint == accepted.request_fingerprint
+    assert store.get_by_idempotency_key(
+        tenant_id=uuid4(), idempotency_key=request.idempotency_key
+    ) is None
+
+
 def test_same_key_with_different_request_fingerprint_is_rejected():
     store = InMemoryBrokerJobStore()
     key = uuid4()
