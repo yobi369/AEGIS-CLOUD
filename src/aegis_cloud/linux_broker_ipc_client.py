@@ -23,8 +23,8 @@ from aegis_cloud.broker_job_state import (
     BrokerJobState,
 )
 from aegis_cloud.host_broker_protocol import BrokerJobRequest, broker_request_fingerprint
-from aegis_cloud.sql_broker_job_store import SqlBrokerJobStore
 from aegis_cloud.linux_broker_peer_credentials import read_linux_unix_peer_credentials
+from aegis_cloud.sql_broker_job_store import SqlBrokerJobStore
 
 MAX_BROKER_RESPONSE_BYTES = 4_096
 SessionFactory = Callable[[], Session]
