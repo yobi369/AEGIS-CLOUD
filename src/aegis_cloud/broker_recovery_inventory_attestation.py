@@ -8,7 +8,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Protocol
@@ -17,6 +17,9 @@ from uuid import UUID
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy.orm import Session
+
+from aegis_cloud.sql_broker_replay_store import SqlBrokerReplayStore
 
 
 class BrokerRecoveryAttestationError(ValueError):
@@ -121,6 +124,37 @@ class RecoveryInventoryChallengeStore(Protocol):
         expires_at: datetime,
     ) -> bool:
         """Atomically consume a challenge once for this host/job/attempt/observer."""
+
+
+class SqlBrokerRecoveryInventoryChallengeStore:
+    """Durably consume recovery challenges using the PostgreSQL replay-nonce table.
+
+    A dedicated session commits the nonce before verification returns. This
+    prevents a caller's surrounding transaction rollback from making a
+    successfully verified challenge reusable.
+    """
+
+    def __init__(self, session_factory: Callable[[], Session]) -> None:
+        self._session_factory = session_factory
+
+    def consume(
+        self,
+        *,
+        scope_id: str,
+        key_id: str,
+        nonce: UUID,
+        expires_at: datetime,
+    ) -> bool:
+        with self._session_factory() as session:
+            consumed = SqlBrokerReplayStore(session).consume(
+                scope_id=scope_id,
+                key_id=key_id,
+                nonce=nonce,
+                expires_at=expires_at,
+            )
+            if consumed:
+                session.commit()
+            return consumed
 
 
 class RecoveryInventorySigner(Protocol):
