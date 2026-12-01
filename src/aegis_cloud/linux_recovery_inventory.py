@@ -76,6 +76,10 @@ class _Owner:
 _UNKNOWN_OWNER = _Owner(None, None, None, None)
 
 
+class _InventoryLimitExceeded(ValueError):
+    """Raised when a directory or file exceeds the configured inventory bound."""
+
+
 class LinuxRecoveryInventoryCollector:
     """Collect six bounded namespaces without invoking commands or mutating state."""
 
@@ -144,7 +148,20 @@ class LinuxRecoveryInventoryCollector:
 
     def _entries(self, root: Path):
         self._check_root(root)
-        return sorted(root.iterdir(), key=lambda item: item.name)
+        entries = []
+        for entry in root.iterdir():
+            entries.append(entry)
+            if len(entries) > self._limit:
+                raise _InventoryLimitExceeded("inventory directory exceeds resource limit")
+        return sorted(entries, key=lambda item: item.name)
+
+    @staticmethod
+    def _read_bounded_ascii(path: Path, maximum_bytes: int) -> str:
+        with path.open("rb") as stream:
+            raw = stream.read(maximum_bytes + 1)
+        if len(raw) > maximum_bytes:
+            raise _InventoryLimitExceeded("inventory metadata exceeds read bound")
+        return raw.decode("ascii")
 
     def _resource_name(self, value: str) -> str:
         if _RESOURCE_NAME.fullmatch(value) is None:
@@ -228,6 +245,8 @@ class LinuxRecoveryInventoryCollector:
                 if len(resources) > self._limit:
                     return resources[: self._limit], owners, "resource_limit_exceeded"
             return resources, owners, None
+        except _InventoryLimitExceeded:
+            return resources[: self._limit], owners, "resource_limit_exceeded"
         except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
             return resources[: self._limit], owners, "cgroup_inventory_incomplete"
 
@@ -235,7 +254,9 @@ class LinuxRecoveryInventoryCollector:
         if not pid.isdigit() or len(pid) > 10:
             raise ValueError("cgroup process ID is invalid")
         process_root = self._paths.proc_root / pid
-        cgroup_lines = (process_root / "cgroup").read_text(encoding="ascii").splitlines()
+        cgroup_lines = self._read_bounded_ascii(
+            process_root / "cgroup", 4096
+        ).splitlines()
         memberships = [
             line.split(":", 2)[2]
             for line in cgroup_lines
@@ -244,7 +265,7 @@ class LinuxRecoveryInventoryCollector:
         if memberships != [expected_cgroup]:
             raise ValueError("process cgroup membership changed during inventory")
         stat_path = process_root / "stat"
-        raw = stat_path.read_text(encoding="ascii")
+        raw = self._read_bounded_ascii(stat_path, 4096)
         closing = raw.rfind(")")
         if closing < 0:
             raise ValueError("process stat record is malformed")
@@ -262,7 +283,9 @@ class LinuxRecoveryInventoryCollector:
             prefix = self._paths.cgroup_procfs_prefix.rstrip("/")
             for relative, (owner, procs_file) in cgroup_owners.items():
                 expected_cgroup = f"{prefix}/{relative}" if prefix else f"/{relative}"
-                pids = procs_file.read_text(encoding="ascii").splitlines()
+                pids = self._read_bounded_ascii(
+                    procs_file, self._limit * 12
+                ).splitlines()
                 for raw_pid in pids:
                     pid = raw_pid.strip()
                     if not pid:
@@ -277,6 +300,8 @@ class LinuxRecoveryInventoryCollector:
                     if len(resources) > self._limit:
                         return resources[: self._limit], "resource_limit_exceeded"
             return resources, None
+        except _InventoryLimitExceeded:
+            return resources[: self._limit], "resource_limit_exceeded"
         except (OSError, UnicodeError, ValueError):
             return resources[: self._limit], "process_inventory_incomplete"
 
@@ -292,6 +317,8 @@ class LinuxRecoveryInventoryCollector:
                 if len(resources) > self._limit:
                     return resources[: self._limit], "resource_limit_exceeded"
             return resources, None
+        except _InventoryLimitExceeded:
+            return resources[: self._limit], "resource_limit_exceeded"
         except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
             return resources[: self._limit], missing_code
 
@@ -310,6 +337,8 @@ class LinuxRecoveryInventoryCollector:
                 if len(resources) > self._limit:
                     return resources[: self._limit], "resource_limit_exceeded"
             return resources, None
+        except _InventoryLimitExceeded:
+            return resources[: self._limit], "resource_limit_exceeded"
         except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
             return resources[: self._limit], "tap_inventory_incomplete"
 
@@ -345,5 +374,7 @@ class LinuxRecoveryInventoryCollector:
                 if len(resources) > self._limit:
                     return resources[: self._limit], "resource_limit_exceeded"
             return resources, None
+        except _InventoryLimitExceeded:
+            return resources[: self._limit], "resource_limit_exceeded"
         except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
             return resources[: self._limit], "overlay_inventory_incomplete"
