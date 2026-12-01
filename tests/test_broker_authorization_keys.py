@@ -346,3 +346,71 @@ def test_key_rotation_rolls_back_when_audience_changes(db_session):
     assert db_session.query(BrokerAuthorizationKey).filter_by(
         tenant_id=tenant_id, key_id="broker-key-new"
     ).one_or_none() is None
+
+
+def test_concurrent_key_rotations_cannot_both_replace_the_same_predecessor(db_session):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from sqlalchemy.orm import sessionmaker
+
+    engine = db_session.get_bind()
+    if engine.dialect.name != "postgresql":
+        pytest.skip("concurrent key-rotation locking is verified against PostgreSQL")
+    tenant_id, actor = create_actor(db_session)
+    now = datetime.now(UTC)
+    old_private = Ed25519PrivateKey.generate()
+    old_public = old_private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    SqlBrokerAuthorizationKeyStore(db_session).register(
+        tenant_id=tenant_id,
+        key_id="broker-key-single-predecessor",
+        audience="aegis-host-broker",
+        public_key=old_public,
+        valid_from=now - timedelta(seconds=5),
+        valid_until=now + timedelta(days=30),
+        actor=actor,
+    )
+    db_session.commit()
+
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    barrier = Barrier(2)
+
+    def rotate(replacement_id):
+        private_key = Ed25519PrivateKey.generate()
+        public_key = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        with factory() as session:
+            barrier.wait(timeout=10)
+            try:
+                SqlBrokerAuthorizationKeyStore(session).rotate(
+                    tenant_id=tenant_id,
+                    old_key_id="broker-key-single-predecessor",
+                    key_id=replacement_id,
+                    audience="aegis-host-broker",
+                    public_key=public_key,
+                    valid_from=now,
+                    valid_until=now + timedelta(days=30),
+                    actor=actor,
+                )
+                session.commit()
+                return "committed"
+            except BrokerAuthorizationKeyError:
+                session.rollback()
+                return "rejected"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(
+            pool.map(rotate, ["broker-key-replacement-a", "broker-key-replacement-b"])
+        )
+
+    assert outcomes.count("committed") == 1
+    assert outcomes.count("rejected") == 1
+    active_keys = db_session.query(BrokerAuthorizationKey).filter_by(
+        tenant_id=tenant_id,
+        audience="aegis-host-broker",
+        revoked_at=None,
+    ).all()
+    assert len(active_keys) == 1
+    assert active_keys[0].key_id in {
+        "broker-key-replacement-a",
+        "broker-key-replacement-b",
+    }
