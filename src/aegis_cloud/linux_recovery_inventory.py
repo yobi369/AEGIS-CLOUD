@@ -7,6 +7,7 @@ incomplete probes; they are never converted into a complete empty inventory.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -200,6 +201,16 @@ class LinuxRecoveryInventoryCollector:
             raise ValueError("resource name is not a safe bounded identifier")
         return value
 
+    def _stable_resource_id(self, name: str, path: Path) -> str:
+        """Bind a readable resource label to its observed filesystem identity."""
+        metadata = path.stat(follow_symlinks=False)
+        identity = (
+            f"{name}\0{metadata.st_dev}\0{metadata.st_ino}\0"
+            f"{stat.S_IFMT(metadata.st_mode)}"
+        ).encode("utf-8")
+        digest = hashlib.sha256(identity).hexdigest()[:24]
+        return f"{name[:160]}@{digest}"
+
     def _resource_path(self, value: str) -> str:
         parts = value.split("/")
         if (
@@ -285,7 +296,11 @@ class LinuxRecoveryInventoryCollector:
                 if not procs_file.is_file() or procs_file.is_symlink():
                     raise OSError("cgroup process membership is unavailable")
                 owners[relative] = (owner, procs_file)
-                resources.append(owner.resource(resource_id=resource_id))
+                resources.append(
+                    owner.resource(
+                        resource_id=self._stable_resource_id(resource_id, directory)
+                    )
+                )
                 pending.extend(
                     self._entries(directory, expected_owner_uid=self._broker_uid)
                 )
@@ -364,7 +379,9 @@ class LinuxRecoveryInventoryCollector:
                 self._check_owned_path(entry, expected_owner_uid=self._broker_uid)
                 name = self._resource_name(entry.name)
                 owner = self._owner_or_unknown(metadata_root / f"{name}.json")
-                resources.append(owner.resource(resource_id=name))
+                resources.append(
+                    owner.resource(resource_id=self._stable_resource_id(name, entry))
+                )
                 if len(resources) > self._limit:
                     return resources[: self._limit], "resource_limit_exceeded"
             return resources, None
@@ -396,7 +413,9 @@ class LinuxRecoveryInventoryCollector:
                 owner = self._owner_or_unknown(
                     self._paths.tap_metadata_root / f"{name}.json"
                 )
-                resources.append(owner.resource(resource_id=name))
+                resources.append(
+                    owner.resource(resource_id=self._stable_resource_id(name, target))
+                )
                 if len(resources) > self._limit:
                     return resources[: self._limit], "resource_limit_exceeded"
             return resources, None
@@ -414,7 +433,9 @@ class LinuxRecoveryInventoryCollector:
                 self._check_root(entry, expected_owner_uid=self._broker_uid)
                 name = self._resource_name(entry.name)
                 owner = self._owner_or_unknown(entry / _OWNER_METADATA)
-                resources.append(owner.resource(resource_id=name))
+                resources.append(
+                    owner.resource(resource_id=self._stable_resource_id(name, entry))
+                )
                 if len(resources) > self._limit:
                     return resources[: self._limit], "resource_limit_exceeded"
             return resources, None
@@ -440,7 +461,9 @@ class LinuxRecoveryInventoryCollector:
                     else self._paths.writable_overlay_root / f"{name}.aegis-owner.json"
                 )
                 owner = self._owner_or_unknown(metadata)
-                resources.append(owner.resource(resource_id=name))
+                resources.append(
+                    owner.resource(resource_id=self._stable_resource_id(name, entry))
+                )
                 if len(resources) > self._limit:
                     return resources[: self._limit], "resource_limit_exceeded"
             return resources, None
