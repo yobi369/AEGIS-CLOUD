@@ -24,7 +24,7 @@ The PostgreSQL recovery evidence ledger stores tenant/job-scoped descriptive evi
 - `queued` with no dispatch intent and no launch-attempt identity is classified as certainly undispatched.
 - `queued` with a dispatch intent and `starting` are classified as indeterminate.
 - `running` without an available host observation is indeterminate; an observed active resource is reported as active, never terminal.
-- Terminal states require independently observed, integrity-verified evidence bound to the exact tenant, job, launch-attempt, expected host identity from durable dispatch intent, and terminal state. A terminal claim without dispatch intent, expected host identity, or an exact host-reference match remains review-required.
+- Terminal states require independently observed, integrity-verified evidence bound to the exact tenant, job, launch-attempt, expected host identity from durable dispatch intent, and terminal state. A terminal claim without dispatch intent, expected host identity, or an exact host-reference match remains review-required. Evidence timestamps must be timezone-aware, no more than 60 seconds old at evaluation, and not in the future; stale or clock-inconsistent observations remain review-required.
 - `terminated` additionally requires positive resource-absence confirmation.
 - Missing, mismatched, or untrusted evidence requires review; it never authorizes a state change.
 
