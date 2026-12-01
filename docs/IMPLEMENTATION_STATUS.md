@@ -133,3 +133,13 @@ Recovery observer: [Systemd credential-backed signing](RECOVERY_OBSERVER_KEY_CUS
 - [x] Production readiness now requires both a successful database query and exact equality between the deployed Alembic revision heads and the repository migration heads. Missing, stale, or unreadable schema state returns a generic 503 and does not disclose database details; current/stale schema tests passed in Python 3.11 and 3.12 CI.
 
 - [x] PostgreSQL-backed broker IPC end-to-end coverage now drives the actual Linux Unix-socket service and client together. It verifies normal committed acknowledgement, acknowledgement loss after commit, ambiguous database commit acknowledgement, and fresh-session idempotency reconciliation. The suite also covers bounded signed inventory payloads, atomic one-time recovery challenge consumption under concurrent callers, and tenant/job/attempt/host ownership binding. These tests passed on Python 3.11 and 3.12 in the end-to-end PR validation; no host dispatch or privileged execution is performed.
+
+
+## Durable quarantine records and release authorization (software-only)
+
+- [x] Added PostgreSQL models and migration `0016_broker_quarantine_cases` for tenant/job/launch-attempt-bound quarantine cases and single-use release authorization receipts.
+- [x] Case creation is idempotent and rejects a second case for the same launch attempt. It requires an indeterminate job, the exact host/attempt-bound latest resource-inventory evidence, and a valid complete per-job evidence hash chain.
+- [x] Release authorization receipts bind an approver identity, external authorization-evidence reference, proof hash, exact quarantine evidence hash, and short expiry. The store requires the caller to authenticate the approver and verify the proof before recording the receipt.
+- [x] Recording a release requires a current PostgreSQL recovery lease with the exact owner/fencing token, a locked job row, a re-verified evidence chain, unchanged latest evidence, and an unexpired unused approval. The approval is consumed atomically with the case status update.
+- [ ] A database release record is not host unisolation. No firewall, process, namespace, cgroup, guest, file, or hypervisor mutation is performed. No quarantine enforcement controller or production recovery worker exists.
+- [ ] PostgreSQL integration tests were added for idempotency, host identity, stale fencing, approval replay, and newer evidence. They have not yet been demonstrated as passing because the current Actions jobs are failing before runner assignment (runner ID 0, zero executed steps).
