@@ -181,12 +181,7 @@ def _reconcile_uncertain_delivery(
     session_factory: SessionFactory,
 ) -> BrokerIPCSubmissionResult:
     """Resolve uncertain delivery from durable state; never re-admit or retry."""
-    try:
-        record = _lookup_matching_record(request, session_factory=session_factory)
-    except BrokerDeliveryUnknown as exc:
-        raise BrokerDeliveryUnknown(
-            "broker acknowledgement was lost and durable reconciliation is unavailable"
-        ) from exc
+    record = _lookup_matching_record(request, session_factory=session_factory)
     return BrokerIPCSubmissionResult(
         tenant_id=record.tenant_id,
         request_id=record.request_id,
