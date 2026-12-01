@@ -192,6 +192,7 @@ def test_inventory_identity_and_challenge_are_bound(recovery_context):
             expected_job_id=recovery_context["job_id"],
             expected_launch_attempt_id=recovery_context["attempt_id"],
             expected_host_ref=recovery_context["host_ref"],
+            expected_observer_id="independent-host-observer",
             expected_challenge=recovery_context["challenge"],
             challenge_store=recovery_context["challenge_store"],
             now=recovery_context["now"],
