@@ -53,7 +53,6 @@ See:
 - [Threat model](docs/THREAT_MODEL.md)
 - [Development plan](docs/DEVELOPMENT_PLAN.md)
 - [Production deployment boundary](docs/PRODUCTION_DEPLOYMENT.md)
-- [Broker recovery planning policy](docs/BROKER_RECOVERY_PLANNING_POLICY.md)
 - [Broker quarantine and release authorization](docs/BROKER_QUARANTINE_AUTHORIZATION.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
