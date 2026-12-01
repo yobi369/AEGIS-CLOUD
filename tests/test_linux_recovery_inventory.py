@@ -1,13 +1,18 @@
 """Tests for read-only Linux recovery inventory collection."""
 
+import base64
 import json
 import os
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import pytest
 
-from aegis_cloud.broker_recovery_inventory_attestation import RecoveryProbeKind
+from aegis_cloud.broker_recovery_inventory_attestation import (
+    RecoveryProbeKind,
+    canonical_recovery_inventory_payload,
+)
 from aegis_cloud.linux_recovery_inventory import (
     LinuxRecoveryInventoryCollector,
     LinuxRecoveryInventoryPaths,
