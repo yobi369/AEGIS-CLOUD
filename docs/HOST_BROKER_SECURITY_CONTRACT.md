@@ -105,7 +105,7 @@ Broker restart recovery is a gated reconciliation protocol, not a retry loop:
 7. Only a separately authorized reconciliation path may release quarantine after independent evidence establishes the actual runtime outcome and cleanup state. Generic state-transition APIs must not move an indeterminate job.
 8. Resume admission only after every owned resource is accounted for, stale dispatch intents are resolved, and an auditable recovery report is committed.
 
-The current code deliberately freezes `indeterminate` jobs. A PostgreSQL hash-chained recovery-evidence ledger, fenced recovery leases, signed inventory verification, and a read-only startup gate exist. A local systemd-credential signer is available for recovery-observer attestations. A production host inventory collector, durable host-quarantine controller, restart scanner/recovery worker, and evidence-authorized state reconciliation are not implemented.
+The current code deliberately freezes `indeterminate` jobs. A PostgreSQL hash-chained recovery-evidence ledger, fenced recovery leases, signed inventory verification, and a read-only startup gate exist. A local systemd-credential signer is available for recovery-observer attestations. A read-only Linux inventory collector library now exists, but no independently deployed observer service, real-host validation, durable host-quarantine controller, restart scanner/recovery worker, or evidence-authorized state reconciliation is implemented.
 
 ## 8. Audit and observability
 
@@ -280,9 +280,9 @@ handlers. The process holds a PostgreSQL session-level advisory singleton lock
 and checks its pinned backend PID during the accept loop; a lost/reconnected
 lock session stops the service. A systemd template applies a dedicated non-root
 identity, an empty capability set, filesystem/kernel hardening, and a restricted
-address-family policy. Operational health/metrics integration, a production host inventory collector,
-durable host quarantine, restart reconciliation, and privileged resource setup
-remain unimplemented. A lost response after a successful commit is an
+address-family policy. Operational health/metrics integration, independent observer service deployment,
+real-host collector validation, durable host quarantine, restart reconciliation,
+and privileged resource setup remain unimplemented. A lost response after a successful commit is an
 uncertain-delivery case. The API-side `linux_broker_ipc_client.submit_broker_request`
 helper authenticates the broker's kernel-reported UID before sending, validates
 the bounded acknowledgement, and, after any uncertain write/read outcome, opens
@@ -298,7 +298,9 @@ another nonce. A timeout is not permission to resubmit a host action.
 `broker_recovery_inventory_attestation` verifies short-lived Ed25519 attestations from an independently trusted host observer. The signature covers tenant, job, launch-attempt, host, observer, challenge, timestamps, all required resource probes, and each resource ownership claim. Verification requires the exact outstanding identity and one-time challenge, a fresh inventory, all six required probe namespaces, and a trusted public key explicitly bound to the expected observer identity. `SqlBrokerRecoveryInventoryChallengeStore` commits challenge consumption through the existing PostgreSQL replay-nonce table using a dedicated session. Incomplete probes or resources without exact ownership remain ambiguous; a complete empty inventory can report resource absence, but it does not authorize state transition or resource cleanup. A local SystemdCredentialEd25519Signer can sign with read-only systemd runtime
 credentials selected by key ID; it rejects symlinks, unsafe ownership/permissions,
 non-regular files, and keys not exactly 32 bytes. It is a host-local credential
-adapter, not a KMS/HSM/TPM, remote signing service, collector, or recovery worker.
+adapter, not a KMS/HSM/TPM or remote signing service. The read-only
+LinuxRecoveryInventoryCollector scans configured broker-owned roots but is not
+independently deployed or host-validated and does not authorize cleanup or recovery.
 
 ### Signed host preflight evidence
 
