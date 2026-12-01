@@ -149,12 +149,12 @@ def _accepted_result(
     )
 
 
-def _lookup_matching_record(
+def _lookup_record(
     request: BrokerJobRequest,
     *,
     session_factory: SessionFactory,
 ):
-    """Read and fingerprint-check the tenant-scoped reservation in a fresh session."""
+    """Read and fingerprint-check a tenant-scoped reservation in a fresh session."""
     try:
         with session_factory() as session:
             record = SqlBrokerJobStore(session).get_by_idempotency_key(
@@ -166,13 +166,43 @@ def _lookup_matching_record(
             "durable broker reservation lookup is unavailable"
         ) from exc
 
-    if record is None:
-        raise BrokerDeliveryUnknown("no committed broker reservation is currently visible")
-    if record.request_fingerprint != broker_request_fingerprint(request):
+    if (
+        record is not None
+        and record.request_fingerprint != broker_request_fingerprint(request)
+    ):
         raise BrokerIdempotencyConflict(
             "broker idempotency key is already bound to a different request"
         )
     return record
+
+
+def _lookup_matching_record(
+    request: BrokerJobRequest,
+    *,
+    session_factory: SessionFactory,
+):
+    record = _lookup_record(request, session_factory=session_factory)
+    if record is None:
+        raise BrokerDeliveryUnknown("no committed broker reservation is currently visible")
+    return record
+
+
+def _result_from_record(
+    record,
+    *,
+    disposition: BrokerIPCDisposition,
+    reconciled: bool,
+) -> BrokerIPCSubmissionResult:
+    return BrokerIPCSubmissionResult(
+        tenant_id=record.tenant_id,
+        request_id=record.request_id,
+        idempotency_key=record.idempotency_key,
+        job_id=record.job_id,
+        state=record.state,
+        revision=record.revision,
+        disposition=disposition,
+        reconciled_after_lost_ack=reconciled,
+    )
 
 
 def _reconcile_uncertain_delivery(
@@ -187,15 +217,10 @@ def _reconcile_uncertain_delivery(
         raise BrokerDeliveryUnknown(
             "broker acknowledgement was lost and durable reconciliation is unavailable"
         ) from exc
-    return BrokerIPCSubmissionResult(
-        tenant_id=record.tenant_id,
-        request_id=record.request_id,
-        idempotency_key=record.idempotency_key,
-        job_id=record.job_id,
-        state=record.state,
-        revision=record.revision,
+    return _result_from_record(
+        record,
         disposition=BrokerIPCDisposition.RECONCILED,
-        reconciled_after_lost_ack=True,
+        reconciled=True,
     )
 
 
@@ -216,16 +241,32 @@ def _verify_acknowledged_delivery(
         raise BrokerDeliveryUnknown(
             "broker acknowledgement does not match the committed reservation"
         )
-    return BrokerIPCSubmissionResult(
-        tenant_id=record.tenant_id,
-        request_id=record.request_id,
-        idempotency_key=record.idempotency_key,
-        job_id=record.job_id,
-        state=record.state,
-        revision=record.revision,
+    return _result_from_record(
+        record,
         disposition=acknowledgement.disposition,
-        reconciled_after_lost_ack=False,
+        reconciled=False,
     )
+
+
+def _resolve_broker_rejection(
+    response: dict[str, Any],
+    request: BrokerJobRequest,
+    *,
+    session_factory: SessionFactory,
+) -> BrokerIPCSubmissionResult:
+    """Treat rejection as definitive only when no matching commit exists."""
+    if set(response) != {"status", "code"} or not isinstance(response.get("code"), str):
+        raise BrokerIPCProtocolError("broker rejection response schema is invalid")
+    record = _lookup_record(request, session_factory=session_factory)
+    if record is not None:
+        # A commit may have succeeded even if the broker's commit call lost its
+        # connection before it could observe the outcome and sent a rejection.
+        return _result_from_record(
+            record,
+            disposition=BrokerIPCDisposition.RECONCILED,
+            reconciled=True,
+        )
+    raise BrokerIPCRejected(response["code"])
 
 
 def submit_broker_request(
@@ -284,11 +325,9 @@ def submit_broker_request(
             connection.sendall(frame)
             response = _decode_response(connection)
             if response.get("status") == "rejected":
-                if set(response) != {"status", "code"} or not isinstance(
-                    response.get("code"), str
-                ):
-                    raise BrokerIPCProtocolError("broker rejection response schema is invalid")
-                raise BrokerIPCRejected(response["code"])
+                return _resolve_broker_rejection(
+                    response, request, session_factory=session_factory
+                )
             return _verify_acknowledged_delivery(
                 response, request, session_factory=session_factory
             )
