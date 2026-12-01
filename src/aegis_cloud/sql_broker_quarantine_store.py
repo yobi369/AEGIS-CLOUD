@@ -326,7 +326,11 @@ class SqlBrokerQuarantineStore:
         or execute any cleanup operation.
         """
         self._require_postgres()
-        if isinstance(fencing_token, bool) or not isinstance(fencing_token, int) or fencing_token <= 0:
+        if (
+            isinstance(fencing_token, bool)
+            or not isinstance(fencing_token, int)
+            or fencing_token <= 0
+        ):
             raise BrokerQuarantineError("recovery fencing token must be a positive integer")
         case = self._session.scalar(
             select(BrokerQuarantineCase)
