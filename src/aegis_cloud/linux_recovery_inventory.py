@@ -39,9 +39,14 @@ class LinuxRecoveryInventoryPaths:
     tap_metadata_root: Path
     job_directory_root: Path
     writable_overlay_root: Path
+    cgroup_procfs_prefix: str = "/aegis.slice"
 
     def __post_init__(self) -> None:
         for name, path in vars(self).items():
+            if name == "cgroup_procfs_prefix":
+                if not isinstance(path, str) or not path.startswith("/") or ".." in path.split("/"):
+                    raise ValueError("cgroup_procfs_prefix must be a safe absolute cgroup path")
+                continue
             if not isinstance(path, Path) or not path.is_absolute():
                 raise ValueError(f"{name} must be an absolute path")
 
@@ -88,7 +93,7 @@ class LinuxRecoveryInventoryCollector:
     def collect(self) -> tuple[RecoveryInventoryProbe, ...]:
         """Return exactly one probe for every required resource namespace."""
         cgroups, cgroup_owners, cgroup_error = self._collect_cgroups()
-        processes, process_error = self._collect_processes(cgroups, cgroup_owners)
+        processes, process_error = self._collect_processes(cgroup_owners)
         network_namespaces, network_error = self._collect_named_root(
             self._paths.network_namespace_root,
             self._paths.network_namespace_metadata_root,
@@ -177,10 +182,10 @@ class LinuxRecoveryInventoryCollector:
             raise ValueError("ownership metadata identity is invalid") from exc
 
     def _owner_or_unknown(self, path: Path):
-        if not path.exists():
-            return _UNKNOWN_OWNER
         if path.is_symlink():
             raise ValueError("ownership metadata may not be a symlink")
+        if not path.exists():
+            return _UNKNOWN_OWNER
         return self._read_owner(path)
 
     def _collect_cgroups(self):
@@ -210,10 +215,15 @@ class LinuxRecoveryInventoryCollector:
         except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
             return resources[: self._limit], owners, "cgroup_inventory_incomplete"
 
-    def _process_start_identity(self, pid: str) -> str:
+    def _process_start_identity(self, pid: str, expected_cgroup: str) -> str:
         if not pid.isdigit() or len(pid) > 10:
             raise ValueError("cgroup process ID is invalid")
-        stat_path = self._paths.proc_root / pid / "stat"
+        process_root = self._paths.proc_root / pid
+        cgroup_lines = (process_root / "cgroup").read_text(encoding="ascii").splitlines()
+        memberships = [line.split(":", 2)[2] for line in cgroup_lines if line.startswith("0::") and line.count(":") >= 2]
+        if memberships != [expected_cgroup]:
+            raise ValueError("process cgroup membership changed during inventory")
+        stat_path = process_root / "stat"
         raw = stat_path.read_text(encoding="ascii")
         closing = raw.rfind(")")
         if closing < 0:
@@ -226,13 +236,15 @@ class LinuxRecoveryInventoryCollector:
             raise ValueError("process start identity is invalid")
         return f"pid:{pid}:start:{start_ticks}"
 
-    def _collect_processes(self, cgroups, cgroup_owners):
+    def _collect_processes(self, cgroup_owners):
         resources = []
         try:
+            prefix = self._paths.cgroup_procfs_prefix.rstrip("/")
             for relative, (owner, procs_file) in cgroup_owners.items():
+                expected_cgroup = f"{prefix}/{relative}" if prefix else f"/{relative}"
                 pids = procs_file.read_text(encoding="ascii").splitlines()
                 for pid in pids:
-                    start_identity = self._process_start_identity(pid.strip())
+                    start_identity = self._process_start_identity(pid.strip(), expected_cgroup)
                     resources.append(
                         owner.resource(
                             resource_id=self._resource_name(f"pid-{pid.strip()}"),
