@@ -164,7 +164,7 @@ def test_resource_limit_overflow_is_not_silently_truncated(tmp_path):
     probe = probes[RecoveryProbeKind.NETWORK_NAMESPACES]
     assert not probe.complete
     assert probe.error_code == "resource_limit_exceeded"
-    assert len(probe.resources) == 2
+    assert probe.resources == ()
 
 
 def test_missing_process_stat_makes_process_probe_incomplete(tmp_path):
