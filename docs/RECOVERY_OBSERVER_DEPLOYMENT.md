@@ -32,6 +32,8 @@ The default cgroup path prefix is /aegis.slice. Configure it to match the actual
 
 ## Ownership metadata format
 
+Filesystem-backed resource IDs include a readable name plus a digest of the observed device, inode, and file type, so a path/name reused for a different filesystem object does not silently retain the same identity. Process records additionally bind PID to the kernel start-time value and exact cgroup membership. These identities are evidence identifiers, not authorization to mutate or delete the resource.
+
 Each ownership metadata file must contain exactly these JSON fields:
 
     {
