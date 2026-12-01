@@ -152,13 +152,31 @@ class LinuxRecoveryInventoryCollector:
             error_code=error_code,
         )
 
+    def _check_owned_path(
+        self, path: Path, *, expected_owner_uid: int, require_directory: bool = False
+    ) -> None:
+        if path.is_symlink():
+            raise OSError("broker-owned inventory resource may not be a symlink")
+        metadata = path.stat(follow_symlinks=False)
+        valid_type = (
+            stat.S_ISDIR(metadata.st_mode)
+            if require_directory
+            else stat.S_ISREG(metadata.st_mode) or stat.S_ISDIR(metadata.st_mode)
+        )
+        if (
+            not valid_type
+            or metadata.st_uid != expected_owner_uid
+            or metadata.st_mode & 0o022
+        ):
+            raise OSError("broker-owned inventory resource ownership or permissions are unsafe")
+
     def _check_root(self, root: Path, *, expected_owner_uid: int | None = None) -> None:
         if root.is_symlink() or not root.is_dir():
             raise OSError("configured inventory root is missing or unsafe")
         if expected_owner_uid is not None:
-            metadata = root.stat(follow_symlinks=False)
-            if metadata.st_uid != expected_owner_uid or metadata.st_mode & 0o022:
-                raise OSError("broker-owned inventory root ownership or permissions are unsafe")
+            self._check_owned_path(
+                root, expected_owner_uid=expected_owner_uid, require_directory=True
+            )
 
     def _entries(self, root: Path, *, expected_owner_uid: int | None = None):
         self._check_root(root, expected_owner_uid=expected_owner_uid)
@@ -259,6 +277,7 @@ class LinuxRecoveryInventoryCollector:
                     raise ValueError("cgroup resource may not be a symlink")
                 if not directory.is_dir():
                     continue
+                self._check_root(directory, expected_owner_uid=self._broker_uid)
                 relative = directory.relative_to(self._paths.cgroup_root).as_posix()
                 resource_id = self._resource_path(relative)
                 owner = self._owner_or_unknown(directory / _OWNER_METADATA)
@@ -342,6 +361,7 @@ class LinuxRecoveryInventoryCollector:
             for entry in self._entries(root, expected_owner_uid=self._broker_uid):
                 if entry.is_symlink():
                     raise ValueError("network namespace entry may not be a symlink")
+                self._check_owned_path(entry, expected_owner_uid=self._broker_uid)
                 name = self._resource_name(entry.name)
                 owner = self._owner_or_unknown(metadata_root / f"{name}.json")
                 resources.append(owner.resource(resource_id=name))
@@ -391,6 +411,7 @@ class LinuxRecoveryInventoryCollector:
             for entry in self._entries(root, expected_owner_uid=self._broker_uid):
                 if entry.is_symlink() or not entry.is_dir():
                     raise ValueError("job directory entry is not a safe directory")
+                self._check_root(entry, expected_owner_uid=self._broker_uid)
                 name = self._resource_name(entry.name)
                 owner = self._owner_or_unknown(entry / _OWNER_METADATA)
                 resources.append(owner.resource(resource_id=name))
@@ -411,6 +432,7 @@ class LinuxRecoveryInventoryCollector:
             ):
                 if entry.is_symlink() or not (entry.is_file() or entry.is_dir()):
                     raise ValueError("overlay entry is not a safe file or directory")
+                self._check_owned_path(entry, expected_owner_uid=self._broker_uid)
                 name = self._resource_name(entry.name)
                 metadata = (
                     entry / _OWNER_METADATA
