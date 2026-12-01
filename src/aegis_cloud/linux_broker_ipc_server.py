@@ -142,6 +142,8 @@ def handle_linux_broker_connection(
                     "request_id": str(request.envelope.request_id),
                     "job_id": str(reservation.job_id),
                     "disposition": reservation.disposition.value,
+                    "state": reservation.state.value,
+                    "revision": reservation.revision,
                 },
             )
             return True
