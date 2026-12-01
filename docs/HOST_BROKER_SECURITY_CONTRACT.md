@@ -156,7 +156,7 @@ This contract does not implement or claim:
 - artifact collection or quarantine;
 - production response execution, rollback, or independent verification.
 
-The next implementation step is to add a supervised service lifecycle, durable request-status reconciliation for uncertain IPC delivery, and stronger concurrency tests. Host-mutating code must wait for a dedicated Linux/KVM environment and reviewed privilege design.
+The next implementation step is a supervised service lifecycle and stronger database concurrency/recovery tests. Host-mutating code must wait for a dedicated Linux/KVM environment and reviewed privilege design.
 
 ### Implemented non-privileged protocol primitives
 
