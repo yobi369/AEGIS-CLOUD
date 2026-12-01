@@ -173,10 +173,13 @@ After an uncertain write/read outcome, it checks the durable tenant-scoped
 idempotency key in a fresh database session and compares the canonical request
 fingerprint. A matching record returns the existing job receipt; a missing
 record or unavailable database raises `BrokerDeliveryUnknown`. The helper
-never retries admission or consumes another nonce. Explicit rejection and
-connection failure before sending are reported separately. A timeout is not
-permission to resubmit a host action. No host execution is performed by this
-service.
+never retries admission or consumes another nonce. Even an explicit broker
+rejection is checked against PostgreSQL first, because the database may have
+committed even if the broker lost its commit acknowledgement; only a missing
+matching reservation is treated as a definitive rejection. Database lookup
+failure leaves the delivery outcome unknown. Connection failure before sending
+is reported separately. A timeout is not permission to resubmit a host action.
+No host execution is performed by this service.
 
 A systemd example is provided at
 `deploy/systemd/aegis-host-broker.service`. It is a deployment template, not
