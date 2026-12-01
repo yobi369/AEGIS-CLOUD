@@ -1,0 +1,314 @@
+"""Read-only Linux collection for signed broker recovery inventories.
+
+The collector scans only explicitly configured broker-owned roots. It never
+creates, removes, signals, or changes host resources. Missing roots, permission
+errors, races, malformed ownership metadata, and resource-limit overflow produce
+incomplete probes; they are never converted into a complete empty inventory.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import stat
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import UUID
+
+from aegis_cloud.broker_recovery_inventory_attestation import (
+    MAX_RECOVERY_INVENTORY_RESOURCES_PER_PROBE,
+    RecoveryInventoryProbe,
+    RecoveryInventoryResource,
+    RecoveryProbeKind,
+)
+
+_OWNER_METADATA = ".aegis-owner.json"
+_MAX_OWNER_METADATA_BYTES = 4096
+_RESOURCE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$")
+
+
+@dataclass(frozen=True)
+class LinuxRecoveryInventoryPaths:
+    """Explicit broker-owned roots and read-only kernel views."""
+
+    cgroup_root: Path
+    proc_root: Path
+    network_namespace_root: Path
+    network_namespace_metadata_root: Path
+    tap_device_root: Path
+    tap_metadata_root: Path
+    job_directory_root: Path
+    writable_overlay_root: Path
+
+    def __post_init__(self) -> None:
+        for name, path in vars(self).items():
+            if not isinstance(path, Path) or not path.is_absolute():
+                raise ValueError(f"{name} must be an absolute path")
+
+
+@dataclass(frozen=True)
+class _Owner:
+    tenant_id: UUID | None
+    job_id: UUID | None
+    launch_attempt_id: UUID | None
+    host_ref: str | None
+
+    def resource(self, *, resource_id: str, process_start_identity: str | None = None):
+        return RecoveryInventoryResource(
+            resource_id=resource_id,
+            owner_tenant_id=self.tenant_id,
+            owner_job_id=self.job_id,
+            owner_launch_attempt_id=self.launch_attempt_id,
+            owner_host_ref=self.host_ref,
+            process_start_identity=process_start_identity,
+        )
+
+
+_UNKNOWN_OWNER = _Owner(None, None, None, None)
+
+
+class LinuxRecoveryInventoryCollector:
+    """Collect six bounded namespaces without invoking commands or mutating state."""
+
+    def __init__(
+        self,
+        paths: LinuxRecoveryInventoryPaths,
+        *,
+        max_resources_per_probe: int = MAX_RECOVERY_INVENTORY_RESOURCES_PER_PROBE,
+    ) -> None:
+        if (
+            isinstance(max_resources_per_probe, bool)
+            or not isinstance(max_resources_per_probe, int)
+            or not 1 <= max_resources_per_probe <= MAX_RECOVERY_INVENTORY_RESOURCES_PER_PROBE
+        ):
+            raise ValueError("max_resources_per_probe is outside the supported bound")
+        self._paths = paths
+        self._limit = max_resources_per_probe
+
+    def collect(self) -> tuple[RecoveryInventoryProbe, ...]:
+        """Return exactly one probe for every required resource namespace."""
+        cgroups, cgroup_owners, cgroup_error = self._collect_cgroups()
+        processes, process_error = self._collect_processes(cgroups, cgroup_owners)
+        network_namespaces, network_error = self._collect_named_root(
+            self._paths.network_namespace_root,
+            self._paths.network_namespace_metadata_root,
+            "network_namespace_root_unavailable",
+        )
+        tap_devices, tap_error = self._collect_tap_devices()
+        job_directories, job_error = self._collect_directory_root(
+            self._paths.job_directory_root, "job_directory_root_unavailable"
+        )
+        overlays, overlay_error = self._collect_overlay_root()
+
+        return (
+            self._probe(RecoveryProbeKind.PROCESSES, processes, process_error),
+            self._probe(RecoveryProbeKind.CGROUPS, cgroups, cgroup_error),
+            self._probe(
+                RecoveryProbeKind.NETWORK_NAMESPACES, network_namespaces, network_error
+            ),
+            self._probe(RecoveryProbeKind.TAP_DEVICES, tap_devices, tap_error),
+            self._probe(RecoveryProbeKind.JOB_DIRECTORIES, job_directories, job_error),
+            self._probe(RecoveryProbeKind.WRITABLE_OVERLAYS, overlays, overlay_error),
+        )
+
+    def _probe(self, kind, resources, error_code):
+        return RecoveryInventoryProbe(
+            kind=kind,
+            complete=error_code is None,
+            resources=tuple(resources[: self._limit]),
+            error_code=error_code,
+        )
+
+    def _check_root(self, root: Path) -> None:
+        if root.is_symlink() or not root.is_dir():
+            raise OSError("configured inventory root is missing or unsafe")
+
+    def _entries(self, root: Path):
+        self._check_root(root)
+        return sorted(root.iterdir(), key=lambda item: item.name)
+
+    def _resource_name(self, value: str) -> str:
+        if _RESOURCE_NAME.fullmatch(value) is None:
+            raise ValueError("resource name is not a safe bounded identifier")
+        return value
+
+    def _read_owner(self, metadata_path: Path) -> _Owner:
+        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(metadata_path, flags)
+        try:
+            metadata = os.fstat(descriptor)
+            if (
+                not stat.S_ISREG(metadata.st_mode)
+                or metadata.st_size < 2
+                or metadata.st_size > _MAX_OWNER_METADATA_BYTES
+            ):
+                raise ValueError("ownership metadata file is not bounded regular data")
+            raw = bytearray()
+            while len(raw) <= _MAX_OWNER_METADATA_BYTES:
+                chunk = os.read(descriptor, _MAX_OWNER_METADATA_BYTES + 1 - len(raw))
+                if not chunk:
+                    break
+                raw.extend(chunk)
+            if len(raw) > _MAX_OWNER_METADATA_BYTES:
+                raise ValueError("ownership metadata exceeds the size limit")
+            payload = json.loads(raw.decode("utf-8"))
+        finally:
+            os.close(descriptor)
+
+        if not isinstance(payload, dict) or set(payload) != {
+            "tenant_id",
+            "job_id",
+            "launch_attempt_id",
+            "host_ref",
+        }:
+            raise ValueError("ownership metadata has an invalid schema")
+        host_ref = payload["host_ref"]
+        if not isinstance(host_ref, str) or not host_ref or len(host_ref) > 160:
+            raise ValueError("ownership metadata host identity is invalid")
+        try:
+            return _Owner(
+                tenant_id=UUID(payload["tenant_id"]),
+                job_id=UUID(payload["job_id"]),
+                launch_attempt_id=UUID(payload["launch_attempt_id"]),
+                host_ref=host_ref,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("ownership metadata identity is invalid") from exc
+
+    def _owner_or_unknown(self, path: Path):
+        if not path.exists():
+            return _UNKNOWN_OWNER
+        if path.is_symlink():
+            raise ValueError("ownership metadata may not be a symlink")
+        return self._read_owner(path)
+
+    def _collect_cgroups(self):
+        resources = []
+        owners = {}
+        try:
+            root_entries = self._entries(self._paths.cgroup_root)
+            pending = list(root_entries)
+            while pending:
+                directory = pending.pop(0)
+                if directory.is_symlink():
+                    raise ValueError("cgroup resource may not be a symlink")
+                if not directory.is_dir():
+                    continue
+                relative = directory.relative_to(self._paths.cgroup_root).as_posix()
+                resource_id = self._resource_name(relative)
+                owner = self._owner_or_unknown(directory / _OWNER_METADATA)
+                procs_file = directory / "cgroup.procs"
+                if not procs_file.is_file() or procs_file.is_symlink():
+                    raise OSError("cgroup process membership is unavailable")
+                owners[relative] = (owner, procs_file)
+                resources.append(owner.resource(resource_id=resource_id))
+                pending.extend(sorted(directory.iterdir(), key=lambda item: item.name))
+                if len(resources) > self._limit:
+                    return resources[: self._limit], owners, "resource_limit_exceeded"
+            return resources, owners, None
+        except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
+            return resources[: self._limit], owners, "cgroup_inventory_incomplete"
+
+    def _process_start_identity(self, pid: str) -> str:
+        if not pid.isdigit() or len(pid) > 10:
+            raise ValueError("cgroup process ID is invalid")
+        stat_path = self._paths.proc_root / pid / "stat"
+        raw = stat_path.read_text(encoding="ascii")
+        closing = raw.rfind(")")
+        if closing < 0:
+            raise ValueError("process stat record is malformed")
+        fields_after_comm = raw[closing + 1 :].split()
+        if len(fields_after_comm) <= 19:
+            raise ValueError("process stat record is incomplete")
+        start_ticks = fields_after_comm[19]
+        if not start_ticks.isdigit():
+            raise ValueError("process start identity is invalid")
+        return f"pid:{pid}:start:{start_ticks}"
+
+    def _collect_processes(self, cgroups, cgroup_owners):
+        resources = []
+        try:
+            for relative, (owner, procs_file) in cgroup_owners.items():
+                pids = procs_file.read_text(encoding="ascii").splitlines()
+                for pid in pids:
+                    start_identity = self._process_start_identity(pid.strip())
+                    resources.append(
+                        owner.resource(
+                            resource_id=self._resource_name(f"pid-{pid.strip()}"),
+                            process_start_identity=start_identity,
+                        )
+                    )
+                    if len(resources) > self._limit:
+                        return resources[: self._limit], "resource_limit_exceeded"
+            return resources, None
+        except (OSError, UnicodeError, ValueError):
+            return resources[: self._limit], "process_inventory_incomplete"
+
+    def _collect_named_root(self, root, metadata_root, missing_code):
+        resources = []
+        try:
+            for entry in self._entries(root):
+                if entry.is_symlink():
+                    raise ValueError("network namespace entry may not be a symlink")
+                name = self._resource_name(entry.name)
+                owner = self._owner_or_unknown(metadata_root / f"{name}.json")
+                resources.append(owner.resource(resource_id=name))
+                if len(resources) > self._limit:
+                    return resources[: self._limit], "resource_limit_exceeded"
+            return resources, None
+        except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
+            return resources[: self._limit], missing_code
+
+    def _collect_tap_devices(self):
+        resources = []
+        try:
+            for entry in self._entries(self._paths.tap_device_root):
+                if entry.is_symlink() or not entry.is_dir():
+                    continue
+                tun_flags = entry / "tun_flags"
+                if not tun_flags.is_file():
+                    continue
+                name = self._resource_name(entry.name)
+                owner = self._owner_or_unknown(self._paths.tap_metadata_root / f"{name}.json")
+                resources.append(owner.resource(resource_id=name))
+                if len(resources) > self._limit:
+                    return resources[: self._limit], "resource_limit_exceeded"
+            return resources, None
+        except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
+            return resources[: self._limit], "tap_inventory_incomplete"
+
+    def _collect_directory_root(self, root, missing_code):
+        resources = []
+        try:
+            for entry in self._entries(root):
+                if entry.is_symlink() or not entry.is_dir():
+                    raise ValueError("job directory entry is not a safe directory")
+                name = self._resource_name(entry.name)
+                owner = self._owner_or_unknown(entry / _OWNER_METADATA)
+                resources.append(owner.resource(resource_id=name))
+                if len(resources) > self._limit:
+                    return resources[: self._limit], "resource_limit_exceeded"
+            return resources, None
+        except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
+            return resources[: self._limit], missing_code
+
+    def _collect_overlay_root(self):
+        resources = []
+        try:
+            for entry in self._entries(self._paths.writable_overlay_root):
+                if entry.is_symlink() or not (entry.is_file() or entry.is_dir()):
+                    raise ValueError("overlay entry is not a safe file or directory")
+                name = self._resource_name(entry.name)
+                metadata = (
+                    entry / _OWNER_METADATA
+                    if entry.is_dir()
+                    else self._paths.writable_overlay_root / f"{name}.aegis-owner.json"
+                )
+                owner = self._owner_or_unknown(metadata)
+                resources.append(owner.resource(resource_id=name))
+                if len(resources) > self._limit:
+                    return resources[: self._limit], "resource_limit_exceeded"
+            return resources, None
+        except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
+            return resources[: self._limit], "overlay_inventory_incomplete"
