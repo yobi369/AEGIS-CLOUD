@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from sqlalchemy import Engine, text
@@ -32,7 +32,7 @@ def assert_broker_service_lock(connection: Connection, backend_pid: int) -> None
 
 
 @contextmanager
-def acquire_broker_service_lock(engine: Engine) -> Iterator[callable]:
+def acquire_broker_service_lock(engine: Engine) -> Iterator[Callable[[], None]]:
     """Hold one PostgreSQL session lock for the entire service lifetime.
 
     The backend PID is pinned and checked by the service accept loop. If the
