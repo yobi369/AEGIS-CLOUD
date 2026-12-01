@@ -51,7 +51,7 @@ class RecoveryObservation(BaseModel):
         pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$",
     )
     checked_at: datetime | None = None
-    evidence_max_age_seconds: int = Field(default=60, ge=1, le=3600, strict=True)
+    evidence_max_age_seconds: int = Field(default=60, ge=1, le=60, strict=True)
     host_observation_available: bool = False
     active_resource_observed: bool = False
     terminal_evidence: TerminalRecoveryEvidence | None = None
