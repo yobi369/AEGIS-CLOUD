@@ -13,6 +13,7 @@ from aegis_cloud.host_broker_protocol import (
     Ed25519AuthorizationVerifier,
     TrustedAuthorizationKey,
 )
+from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
 from aegis_cloud.models import AuditRecord, Operator, Organization, OrganizationMembership
 from aegis_cloud.security import AuthenticatedOperator
 from aegis_cloud.sql_broker_authorization import (
@@ -225,3 +226,123 @@ def test_static_ed25519_key_verifier_enforces_tenant_and_validity():
         issued_at=now,
         expires_at=now + timedelta(minutes=2),
     )
+
+
+
+def test_key_rotation_registers_replacement_and_revokes_predecessor_atomically(db_session):
+    tenant_id, actor = create_actor(db_session)
+    now = datetime.now(UTC)
+    old_private = Ed25519PrivateKey.generate()
+    new_private = Ed25519PrivateKey.generate()
+    old_public = old_private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    new_public = new_private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    store = SqlBrokerAuthorizationKeyStore(db_session)
+
+    store.register(
+        tenant_id=tenant_id,
+        key_id="broker-key-old",
+        audience="aegis-host-broker",
+        public_key=old_public,
+        valid_from=now - timedelta(seconds=5),
+        valid_until=now + timedelta(days=30),
+        actor=actor,
+    )
+    db_session.commit()
+
+    replacement = store.rotate(
+        tenant_id=tenant_id,
+        old_key_id="broker-key-old",
+        key_id="broker-key-new",
+        audience="aegis-host-broker",
+        public_key=new_public,
+        valid_from=now - timedelta(seconds=5),
+        valid_until=now + timedelta(days=30),
+        actor=actor,
+    )
+    db_session.commit()
+
+    predecessor = db_session.query(BrokerAuthorizationKey).filter_by(
+        tenant_id=tenant_id, key_id="broker-key-old"
+    ).one()
+    current = db_session.query(BrokerAuthorizationKey).filter_by(
+        tenant_id=tenant_id, key_id="broker-key-new"
+    ).one()
+    assert replacement.id == current.id
+    assert predecessor.revoked_at is not None
+    assert current.revoked_at is None
+
+    actions = [
+        row.action
+        for row in db_session.query(AuditRecord).filter(
+            AuditRecord.action.like("broker.authorization_key.%")
+        )
+    ]
+    assert actions.count("broker.authorization_key.registered") == 2
+    assert actions.count("broker.authorization_key.revoked") == 1
+
+
+def test_key_rotation_rolls_back_replacement_when_predecessor_is_missing(db_session):
+    tenant_id, actor = create_actor(db_session)
+    now = datetime.now(UTC)
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    store = SqlBrokerAuthorizationKeyStore(db_session)
+
+    with pytest.raises(BrokerAuthorizationKeyError, match="previous broker authorization key"):
+        store.rotate(
+            tenant_id=tenant_id,
+            old_key_id="missing-predecessor",
+            key_id="must-not-persist",
+            audience="aegis-host-broker",
+            public_key=public_key,
+            valid_from=now,
+            valid_until=now + timedelta(days=1),
+            actor=actor,
+        )
+
+    assert db_session.query(BrokerAuthorizationKey).filter_by(
+        tenant_id=tenant_id, key_id="must-not-persist"
+    ).one_or_none() is None
+    assert db_session.query(AuditRecord).filter(
+        AuditRecord.action == "broker.authorization_key.registered"
+    ).count() == 0
+
+
+def test_key_rotation_rolls_back_when_audience_changes(db_session):
+    tenant_id, actor = create_actor(db_session)
+    now = datetime.now(UTC)
+    old_private = Ed25519PrivateKey.generate()
+    new_private = Ed25519PrivateKey.generate()
+    old_public = old_private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    new_public = new_private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    store = SqlBrokerAuthorizationKeyStore(db_session)
+    store.register(
+        tenant_id=tenant_id,
+        key_id="broker-key-old",
+        audience="aegis-host-broker",
+        public_key=old_public,
+        valid_from=now - timedelta(seconds=5),
+        valid_until=now + timedelta(days=30),
+        actor=actor,
+    )
+    db_session.commit()
+
+    with pytest.raises(BrokerAuthorizationKeyError, match="audience must match"):
+        store.rotate(
+            tenant_id=tenant_id,
+            old_key_id="broker-key-old",
+            key_id="broker-key-new",
+            audience="different-audience",
+            public_key=new_public,
+            valid_from=now,
+            valid_until=now + timedelta(days=30),
+            actor=actor,
+        )
+
+    predecessor = db_session.query(BrokerAuthorizationKey).filter_by(
+        tenant_id=tenant_id, key_id="broker-key-old"
+    ).one()
+    assert predecessor.revoked_at is None
+    assert db_session.query(BrokerAuthorizationKey).filter_by(
+        tenant_id=tenant_id, key_id="broker-key-new"
+    ).one_or_none() is None
