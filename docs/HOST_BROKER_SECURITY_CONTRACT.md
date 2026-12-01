@@ -1,6 +1,6 @@
 # Host Runtime Broker Security Contract
 
-**Status:** Design contract only. No privileged broker, IPC server, Firecracker process manager, or host mutation is implemented by this document.
+**Status:** Partial non-privileged IPC admission adapter implemented. The Linux Unix-domain socket service authenticates local peers and durably admits approved jobs; it does not execute host actions. No privileged executor or Firecracker process manager is implemented.
 
 ## 1. Objective
 
@@ -149,14 +149,14 @@ Before any production-impacting action is enabled, independently test on a dedic
 ## 11. Explicit non-goals
 
 This contract does not implement or claim:
-- a broker daemon, Unix socket, signature system, or key store;
+- a deployable managed broker daemon or privileged executor;
 - privileged operations, namespace or cgroup creation;
 - Firecracker or jailer process execution;
 - network isolation or enforced quotas;
 - artifact collection or quarantine;
 - production response execution, rollback, or independent verification.
 
-The next implementation step should be a non-privileged protocol/schema package and deterministic tests. Host-mutating code must wait for a dedicated Linux/KVM environment and reviewed privilege design.
+The next implementation step is to add a supervised service lifecycle, durable request-status reconciliation for uncertain IPC delivery, and stronger concurrency tests. Host-mutating code must wait for a dedicated Linux/KVM environment and reviewed privilege design.
 
 ### Implemented non-privileged protocol primitives
 
@@ -258,12 +258,25 @@ duplicate-key and non-finite-number rejection, exact frame-length checks, and
 typed `BrokerJobRequest` validation. It also provides a pure peer-credential
 policy that requires the exact configured UID and optional GID allowlist.
 
-These are parser and policy primitives plus a small Linux `SO_PEERCRED` reader
-for an already-connected Unix socket. The reader does not create, bind, listen,
-or accept sockets. No broker listener, filesystem socket-permission setup,
-request/response lifecycle, or dispatch path exists. A future adapter must call
-the kernel reader and validate the returned UID/GID before accepting a frame;
-it must never trust UID/GID/PID values sent inside JSON.
+These parser and policy primitives are joined by `linux_broker_ipc_server`.
+The Linux adapter binds an absolute Unix socket path only beneath an existing
+root- or service-owned directory that is not group/world writable. It refuses
+to replace an existing path, applies socket mode `0660`, and removes only the
+socket inode it created. On connection, it reads `SO_PEERCRED` and validates
+the configured UID and optional GID allowlist before reading any request bytes.
+It then reads one bounded frame, calls the existing human-approval/signature/
+replay/job-reservation admission path, commits the transaction, and only then
+returns a bounded acceptance response. Admission or commit failure rolls back
+and returns a generic rejection; unauthenticated peers receive no response.
+The adapter never dispatches or executes a job.
+
+`serve_linux_broker_once` accepts one connection per call; a supervisor must
+provide the service loop, lifecycle, restart policy, health monitoring, and
+operational logging. The current adapter is sequential and does not implement
+concurrent worker management, systemd packaging, privileged resource setup,
+or a deployable broker daemon. A lost response after a successful commit is an
+uncertain-delivery case; the caller must reconcile the durable job record rather
+than assume that no reservation occurred.
 
 ### Signed host preflight evidence
 
