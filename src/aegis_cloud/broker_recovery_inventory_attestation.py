@@ -204,6 +204,11 @@ def create_broker_recovery_inventory_attestation(
     expires_at: datetime | None = None,
 ) -> BrokerRecoveryInventoryAttestation:
     """Ask an external signer to attest to the exact job-scoped inventory."""
+    for value in (issued_at, observed_at, expires_at):
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise BrokerRecoveryAttestationError(
+                "recovery inventory timestamps must be timezone-aware"
+            )
     issued = (issued_at or datetime.now(UTC)).astimezone(UTC)
     observed = (observed_at or issued).astimezone(UTC)
     expires = (expires_at or issued + timedelta(minutes=2)).astimezone(UTC)
@@ -300,6 +305,8 @@ class Ed25519BrokerRecoveryInventoryVerifier:
             raise BrokerRecoveryAttestationError("recovery inventory is issued in the future")
         if attestation.expires_at <= current:
             raise BrokerRecoveryAttestationError("recovery inventory attestation has expired")
+        if attestation.expires_at <= attestation.issued_at:
+            raise BrokerRecoveryAttestationError("recovery inventory validity is not positive")
         if attestation.expires_at > attestation.issued_at + timedelta(minutes=5):
             raise BrokerRecoveryAttestationError("recovery inventory validity exceeds five minutes")
         if attestation.observed_at > attestation.issued_at:
