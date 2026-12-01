@@ -210,7 +210,7 @@ def test_client_rejects_acceptance_without_durable_database_record(db_session, t
             },
         ),
     )
-    with pytest.raises(BrokerDeliveryUnknown, match="durable reconciliation is unavailable"):
+    with pytest.raises(BrokerDeliveryUnknown, match="no committed broker reservation"):
         submit_broker_request(
             request,
             socket_path=path,
@@ -228,7 +228,7 @@ def test_client_does_not_assume_missing_record_means_safe_retry(db_session, tmp_
     request = make_request()
     path = tmp_path / "broker.sock"
     thread, failures = start_fake_broker(path, lambda _connection, _request: None)
-    with pytest.raises(BrokerDeliveryUnknown, match="no committed broker reservation"):
+    with pytest.raises(BrokerDeliveryUnknown, match="durable reconciliation is unavailable"):
         submit_broker_request(
             request,
             socket_path=path,
