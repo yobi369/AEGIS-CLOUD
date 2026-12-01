@@ -175,10 +175,11 @@ claims. Signing only the envelope claims would leave job resource parameters
 mutable after approval; that weaker construction is not accepted by the
 request validator.
 
-The replay interface remains only a protocol. A durable, atomic PostgreSQL
-implementation and key lifecycle/rotation/revocation service are separate
-gates. Unit-test replay fixtures are not production replay protection. No
-Unix socket, peer-credential check, broker daemon, or host operation exists.
+The replay interface has a durable, atomic PostgreSQL implementation;
+unit-test replay fixtures are not production replay protection. The Linux
+Unix-socket adapter and kernel peer-credential checks are implemented as
+non-privileged admission infrastructure, but production signing-key custody,
+a deployable managed broker daemon, and host operations remain separate gates.
 
 ### Durable replay-store implementation
 
