@@ -1,0 +1,195 @@
+"""Tests for read-only Linux recovery inventory collection."""
+
+import json
+from pathlib import Path
+from uuid import uuid4
+
+from aegis_cloud.linux_recovery_inventory import (
+    LinuxRecoveryInventoryCollector,
+    LinuxRecoveryInventoryPaths,
+)
+from aegis_cloud.broker_recovery_inventory_attestation import RecoveryProbeKind
+
+
+def make_paths(tmp_path):
+    roots = {}
+    for name in (
+        "cgroups",
+        "proc",
+        "netns",
+        "netns-meta",
+        "sys-net",
+        "tap-meta",
+        "jobs",
+        "overlays",
+    ):
+        path = tmp_path / name
+        path.mkdir()
+        roots[name] = path
+    return LinuxRecoveryInventoryPaths(
+        cgroup_root=roots["cgroups"],
+        proc_root=roots["proc"],
+        network_namespace_root=roots["netns"],
+        network_namespace_metadata_root=roots["netns-meta"],
+        tap_device_root=roots["sys-net"],
+        tap_metadata_root=roots["tap-meta"],
+        job_directory_root=roots["jobs"],
+        writable_overlay_root=roots["overlays"],
+    ), roots
+
+
+def owner_payload():
+    return {
+        "tenant_id": str(uuid4()),
+        "job_id": str(uuid4()),
+        "launch_attempt_id": str(uuid4()),
+        "host_ref": "host-observer-01",
+    }
+
+
+def write_owner(path: Path, payload=None):
+    path.write_text(json.dumps(payload or owner_payload()), encoding="utf-8")
+
+
+def by_kind(probes):
+    return {probe.kind: probe for probe in probes}
+
+
+def test_empty_roots_produce_complete_empty_inventory(tmp_path):
+    paths, _ = make_paths(tmp_path)
+    probes = by_kind(LinuxRecoveryInventoryCollector(paths).collect())
+    assert set(probes) == set(RecoveryProbeKind)
+    assert all(probe.complete and not probe.resources for probe in probes.values())
+
+
+def test_collects_all_six_namespaces_and_process_start_identity(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    cgroup = roots["cgroups"] / "job-a"
+    cgroup.mkdir()
+    write_owner(cgroup / ".aegis-owner.json")
+    (cgroup / "cgroup.procs").write_text("4242\n", encoding="ascii")
+
+    process = roots["proc"] / "4242"
+    process.mkdir()
+    # /proc/PID/stat: fields after the final ')' start with field 3;
+    # starttime is field 22, i.e. offset 19 in that remainder.
+    (process / "stat").write_text("4242 (a process name) S " + " ".join(["0"] * 19 + ["9001"]), encoding="ascii")
+
+    (roots["netns"] / "ns-a").touch()
+    write_owner(roots["netns-meta"] / "ns-a.json")
+
+    tap = roots["sys-net"] / "tap-a"
+    tap.mkdir()
+    (tap / "tun_flags").write_text("0x1001", encoding="ascii")
+    write_owner(roots["tap-meta"] / "tap-a.json")
+
+    job_dir = roots["jobs"] / "job-a"
+    job_dir.mkdir()
+    write_owner(job_dir / ".aegis-owner.json")
+
+    overlay = roots["overlays"] / "overlay-a.raw"
+    overlay.write_bytes(b"overlay")
+    write_owner(roots["overlays"] / "overlay-a.raw.aegis-owner.json")
+
+    probes = by_kind(LinuxRecoveryInventoryCollector(paths).collect())
+    assert all(probe.complete for probe in probes.values())
+    assert probes[RecoveryProbeKind.CGROUPS].resources[0].resource_id == "job-a"
+    process_resource = probes[RecoveryProbeKind.PROCESSES].resources[0]
+    assert process_resource.resource_id == "pid-4242"
+    assert process_resource.process_start_identity == "pid:4242:start:9001"
+    assert probes[RecoveryProbeKind.NETWORK_NAMESPACES].resources[0].resource_id == "ns-a"
+    assert probes[RecoveryProbeKind.TAP_DEVICES].resources[0].resource_id == "tap-a"
+    assert probes[RecoveryProbeKind.JOB_DIRECTORIES].resources[0].resource_id == "job-a"
+    assert probes[RecoveryProbeKind.WRITABLE_OVERLAYS].resources[0].resource_id == "overlay-a.raw"
+
+
+def test_missing_owner_metadata_is_reported_as_unowned_not_absent(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    namespace = roots["netns"] / "orphan-ns"
+    namespace.touch()
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.NETWORK_NAMESPACES
+    ]
+    assert probe.complete
+    assert len(probe.resources) == 1
+    assert probe.resources[0].owner_job_id is None
+
+
+def test_missing_probe_root_is_incomplete_not_empty(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    roots["netns"].rmdir()
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.NETWORK_NAMESPACES
+    ]
+    assert not probe.complete
+    assert probe.error_code == "network_namespace_root_unavailable"
+
+
+def test_symlink_network_namespace_fails_closed(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    target = tmp_path / "target"
+    target.touch()
+    (roots["netns"] / "linked-ns").symlink_to(target)
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.NETWORK_NAMESPACES
+    ]
+    assert not probe.complete
+
+
+def test_invalid_owner_metadata_makes_namespace_probe_incomplete(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    (roots["netns"] / "ns-a").touch()
+    (roots["netns-meta"] / "ns-a.json").write_text('{"unexpected": true}', encoding="utf-8")
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.NETWORK_NAMESPACES
+    ]
+    assert not probe.complete
+
+
+def test_resource_limit_overflow_is_not_silently_truncated(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    for name in ("ns-a", "ns-b", "ns-c"):
+        (roots["netns"] / name).touch()
+    probes = by_kind(
+        LinuxRecoveryInventoryCollector(paths, max_resources_per_probe=2).collect()
+    )
+    probe = probes[RecoveryProbeKind.NETWORK_NAMESPACES]
+    assert not probe.complete
+    assert probe.error_code == "resource_limit_exceeded"
+    assert len(probe.resources) == 2
+
+
+def test_missing_process_stat_makes_process_probe_incomplete(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    cgroup = roots["cgroups"] / "job-a"
+    cgroup.mkdir()
+    write_owner(cgroup / ".aegis-owner.json")
+    (cgroup / "cgroup.procs").write_text("9876\n", encoding="ascii")
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.PROCESSES
+    ]
+    assert not probe.complete
+    assert probe.error_code == "process_inventory_incomplete"
+
+
+def test_tap_interfaces_are_filtered_by_tun_flags(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    ethernet = roots["sys-net"] / "eth0"
+    ethernet.mkdir()
+    (ethernet / "ifindex").write_text("2", encoding="ascii")
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.TAP_DEVICES
+    ]
+    assert probe.complete
+    assert probe.resources == ()
+
+
+def test_overlay_symlink_is_incomplete(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    target = roots["overlays"] / "real.raw"
+    target.write_bytes(b"overlay")
+    (roots["overlays"] / "alias.raw").symlink_to(target)
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.WRITABLE_OVERLAYS
+    ]
+    assert not probe.complete
