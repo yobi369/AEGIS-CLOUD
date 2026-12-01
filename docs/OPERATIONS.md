@@ -92,6 +92,55 @@ curl --fail-with-body http://127.0.0.1:8000/v1/events \
 
 Do not use real customer telemetry during this foundation stage.
 
+## Run the Linux broker admission service
+
+The optional `aegis-broker` process is a separate, unprivileged admission
+service. It authenticates the API peer with Linux `SO_PEERCRED`, validates the
+signed request and current human approval against PostgreSQL, commits the
+authorization nonce and job reservation, then acknowledges the durable job ID.
+It does not dispatch work, launch Firecracker, modify the host, or perform
+privileged operations.
+
+Install the project on a supported Linux host and configure the same
+`AEGIS_DATABASE_URL` production PostgreSQL connection requirements as the API.
+The service additionally requires:
+
+- `AEGIS_BROKER_SOCKET_PATH`: absolute Unix socket path under an existing,
+  root- or service-owned directory that is not group/world writable.
+- `AEGIS_BROKER_EXPECTED_UID`: exact numeric UID of the API process allowed to
+  submit broker requests.
+- `AEGIS_BROKER_ALLOWED_GIDS`: optional comma-separated peer GID allowlist.
+- `AEGIS_BROKER_EXPECTED_AUDIENCE`: defaults to `aegis-host-broker`.
+- `AEGIS_BROKER_POLICY_VERSION`: defaults to `policy-v1`; it must match the
+  currently enforced proposal policy.
+- `AEGIS_BROKER_MAX_WORKERS`: bounded concurrent handlers, default 4, maximum 32.
+- `AEGIS_BROKER_CLIENT_TIMEOUT_SECONDS`: per-client read/write bound, default 5.
+
+Run from a trusted service manager:
+
+```bash
+AEGIS_ENVIRONMENT=production \
+AEGIS_BROKER_SOCKET_PATH=/run/aegis-broker/broker.sock \
+AEGIS_BROKER_EXPECTED_UID=10002 \
+aegis-broker
+```
+
+The broker process must run as a dedicated non-root account with no Linux
+capabilities. Grant the API account access to the socket through a dedicated
+group; do not broaden socket permissions. SIGTERM/SIGINT stop new accepts and
+drain already accepted handlers. The bounded worker pool does not queue an
+unlimited number of application tasks.
+
+The API client must treat a lost acknowledgement as uncertain delivery and
+use the durable tenant-scoped idempotency lookup described in
+`HOST_BROKER_SECURITY_CONTRACT.md`. A timeout is not permission to resubmit a
+host action. No automatic retry or host execution is performed by this service.
+
+A systemd example is provided at
+`deploy/systemd/aegis-host-broker.service`. It is a deployment template, not
+evidence that a production host, database role, socket group, or systemd
+sandbox has been provisioned or verified.
+
 ## Operational caveats
 
 - The current agent issuance command is a local operator utility, not a remotely exposed enrollment API.
