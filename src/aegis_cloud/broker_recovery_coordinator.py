@@ -6,6 +6,7 @@ signal processes, delete resources, or clear host quarantine.
 """
 from datetime import UTC
 from enum import StrEnum
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
@@ -32,8 +33,8 @@ class RecoveryPlan(BaseModel):
 
     action: RecoveryPlanAction
     disposition: RecoveryDisposition
-    tenant_id: str
-    job_id: str
+    tenant_id: UUID
+    job_id: UUID
     host_ref: str | None
     reason_code: str
     may_dispatch: bool = False
@@ -120,8 +121,8 @@ def plan_broker_recovery(
     return RecoveryPlan(
         action=action,
         disposition=disposition,
-        tenant_id=str(observation.tenant_id),
-        job_id=str(observation.job_id),
+        tenant_id=observation.tenant_id,
+        job_id=observation.job_id,
         host_ref=observation.expected_host_ref,
         reason_code=reason,
     )
