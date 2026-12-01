@@ -92,7 +92,7 @@ class BrokerRecoveryInventoryAttestation(BaseModel):
     observed_at: datetime
     issued_at: datetime
     expires_at: datetime
-    probes: tuple[RecoveryInventoryProbe, ...]
+    probes: tuple[RecoveryInventoryProbe, ...] = Field(max_length=len(_REQUIRED_PROBES))
     signature: str = Field(pattern=r"^[A-Za-z0-9_-]{86}$")
 
     @field_validator("observed_at", "issued_at", "expires_at")
@@ -199,6 +199,11 @@ def canonical_recovery_inventory_payload(
     probes: tuple[RecoveryInventoryProbe, ...],
 ) -> bytes:
     """Serialize every identity, timestamp, probe and resource claim deterministically."""
+    probe_kinds = [probe.kind for probe in probes]
+    if len(probe_kinds) != len(_REQUIRED_PROBES) or set(probe_kinds) != _REQUIRED_PROBES:
+        raise BrokerRecoveryAttestationError(
+            "recovery inventory must include exactly one of each required probe kind"
+        )
     for value in (observed_at, issued_at, expires_at):
         if value.tzinfo is None or value.utcoffset() is None:
             raise BrokerRecoveryAttestationError(
