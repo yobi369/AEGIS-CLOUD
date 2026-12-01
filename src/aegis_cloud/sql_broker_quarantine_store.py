@@ -339,6 +339,14 @@ class SqlBrokerQuarantineStore:
         if case.status != "active":
             raise BrokerQuarantineError("quarantine case is not active")
 
+        job = self._session.scalar(
+            select(BrokerJob)
+            .where(BrokerJob.tenant_id == tenant_id, BrokerJob.id == case.job_id)
+            .with_for_update()
+        )
+        if job is None:
+            raise BrokerQuarantineError("quarantined broker job no longer exists")
+
         lease = self._session.scalar(
             select(BrokerRecoveryLease)
             .where(
