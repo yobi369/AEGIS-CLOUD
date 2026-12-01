@@ -3,7 +3,6 @@
 The gate reads PostgreSQL state only. It never probes, kills, adopts, launches,
 or cleans up host resources and never changes a job state.
 """
-
 from __future__ import annotations
 
 from dataclasses import dataclass
