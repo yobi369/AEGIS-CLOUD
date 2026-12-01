@@ -1,6 +1,6 @@
 # Broker crash-recovery contract
 
-**Status:** Fail-closed classification, PostgreSQL lease coordination, an admission-only IPC daemon, a read-only startup recovery gate, and a PostgreSQL singleton advisory lock exist. The gate refuses to start admission when durable jobs are in `starting`, `running`, `terminating`, or `indeterminate`, or when any job has a dispatch-intent event (including terminal jobs awaiting external reconciliation). The advisory lock prevents multiple admission daemons sharing the same PostgreSQL database; it is not a maintenance lock for independent executors. No restart scanner, production host inventory collector, durable host quarantine controller, or evidence-backed reconciliation worker exists. Signed inventory verification and a systemd-credential-backed observer signer are primitives only. The daemon never dispatches jobs or executes host operations.
+**Status:** Fail-closed classification, PostgreSQL lease coordination, an admission-only IPC daemon, a read-only startup recovery gate, and a PostgreSQL singleton advisory lock exist. The gate refuses to start admission when durable jobs are in `starting`, `running`, `terminating`, or `indeterminate`, or when any job has a dispatch-intent event (including terminal jobs awaiting external reconciliation). The advisory lock prevents multiple admission daemons sharing the same PostgreSQL database; it is not a maintenance lock for independent executors. No restart scanner, independently deployed observer service, durable host quarantine controller, or evidence-backed reconciliation worker exists. A read-only Linux inventory collector library, signed inventory verifier, and systemd-credential-backed observer signer are available as primitives; real-host collection and enforcement remain unvalidated. The daemon never dispatches jobs or executes host operations.
 
 ## Safety invariant
 
@@ -11,7 +11,7 @@ without a durable terminal result must be recorded as `indeterminate`.
 
 The current broker state graph freezes `indeterminate`: generic transitions cannot
 restart it, mark it successful, or claim termination. This is intentionally stricter
-than the future design. No automated recovery path currently releases this state. The `aegis-broker-recovery-check` CLI exposes blocked job IDs and reasons for operator review; it is read-only. A signed, freshness-bounded host inventory verifier now exists as a primitive, but no production collector, observer key service, or automated reconciliation worker is deployed.
+than the future design. No automated recovery path currently releases this state. The `aegis-broker-recovery-check` CLI exposes blocked job IDs and reasons for operator review; it is read-only. A signed, freshness-bounded host inventory verifier now exists as a primitive, A read-only collector library and a systemd-credential signer adapter now exist, but no independently deployed observer service or automated reconciliation worker is deployed.
 
 ## Implemented evidence ledger boundary
 
