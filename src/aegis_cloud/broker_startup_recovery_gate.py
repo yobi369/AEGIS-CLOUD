@@ -3,8 +3,6 @@
 The gate reads PostgreSQL state only. It never probes, kills, adopts, launches,
 or cleans up host resources and never changes a job state.
 """
-from uuid import UUID
-
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -26,8 +24,8 @@ class BrokerStartupRecoveryBlock(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     """One durable job that prevents the admission service from starting."""
 
-    tenant_id: UUID
-    job_id: UUID
+    tenant_id: str
+    job_id: str
     state: str
     reason: str
 
@@ -64,8 +62,8 @@ def inspect_broker_startup_recovery(session: Session) -> BrokerStartupRecoveryRe
     ).all()
     for tenant_id, job_id, state in uncertain_rows:
         blocked[(tenant_id, job_id)] = BrokerStartupRecoveryBlock(
-            tenant_id=tenant_id,
-            job_id=job_id,
+            tenant_id=str(tenant_id),
+            job_id=str(job_id),
             state=state,
             reason="job_state_requires_recovery",
         )
