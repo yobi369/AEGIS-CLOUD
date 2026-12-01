@@ -1,6 +1,6 @@
 # Broker crash-recovery contract
 
-**Status:** Fail-closed classification, PostgreSQL lease coordination, and a separate admission-only IPC daemon exist. No restart scanner, host quarantine controller, resource inventory, or evidence-backed reconciliation service exists. The daemon never dispatches jobs or executes host operations.
+**Status:** Fail-closed classification, PostgreSQL lease coordination, an admission-only IPC daemon, and a read-only startup recovery gate exist. The gate refuses to start admission when durable jobs are in `starting`, `running`, `terminating`, or `indeterminate`, or when a `queued` job has a dispatch-intent event. No restart scanner, host quarantine controller, resource inventory, or evidence-backed reconciliation service exists. The daemon never dispatches jobs or executes host operations.
 
 ## Safety invariant
 
@@ -32,8 +32,11 @@ The PostgreSQL recovery lease store coordinates exclusive ownership for already-
 
 ## Required future recovery sequence
 
-1. **Close admission.** A restarted broker begins in recovery-only mode. No new
-   high-assurance job is accepted until recovery is complete.
+1. **Close admission.** The current startup gate performs a read-only scan and
+   refuses to start the admission daemon while uncertain jobs exist. This is a
+   fail-closed stop, not a recovery-only worker or a cluster-wide maintenance
+   lock. A future executor must add an atomic distributed admission gate before
+   any host-side effect is enabled.
 2. **Load durable intent.** Read the last committed job revision, dispatch intent,
    host identity, and launch-attempt identity. If durable state is unavailable or
    inconsistent, keep admission closed.
