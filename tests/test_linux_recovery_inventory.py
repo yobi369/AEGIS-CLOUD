@@ -1,6 +1,7 @@
 """Tests for read-only Linux recovery inventory collection."""
 
 import base64
+import base64
 import json
 import os
 from pathlib import Path
