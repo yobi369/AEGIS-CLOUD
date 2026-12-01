@@ -16,8 +16,8 @@ def test_recovery_inspection_payload_is_stable_and_json_safe():
         jobs_checked=4,
         blocked_jobs=(
             BrokerStartupRecoveryBlock(
-                tenant_id=tenant_id,
-                job_id=job_id,
+                tenant_id=str(tenant_id),
+                job_id=str(job_id),
                 state="indeterminate",
                 reason="job_state_requires_recovery",
             ),
