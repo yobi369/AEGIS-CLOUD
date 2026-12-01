@@ -4,11 +4,11 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
+from aegis_cloud.broker_recovery_inventory_attestation import RecoveryProbeKind
 from aegis_cloud.linux_recovery_inventory import (
     LinuxRecoveryInventoryCollector,
     LinuxRecoveryInventoryPaths,
 )
-from aegis_cloud.broker_recovery_inventory_attestation import RecoveryProbeKind
 
 
 def make_paths(tmp_path):
@@ -74,7 +74,10 @@ def test_collects_all_six_namespaces_and_process_start_identity(tmp_path):
     # /proc/PID/stat: fields after the final ')' start with field 3;
     # starttime is field 22, i.e. offset 19 in that remainder.
     (process / "cgroup").write_text("0::/aegis.slice/job-a\n", encoding="ascii")
-    (process / "stat").write_text("4242 (a process name) S " + " ".join(["0"] * 18 + ["9001"]), encoding="ascii")
+    (process / "stat").write_text(
+        "4242 (a process name) S " + " ".join(["0"] * 18 + ["9001"]),
+        encoding="ascii",
+    )
 
     (roots["netns"] / "ns-a").touch()
     write_owner(roots["netns-meta"] / "ns-a.json")
@@ -140,7 +143,9 @@ def test_symlink_network_namespace_fails_closed(tmp_path):
 def test_invalid_owner_metadata_makes_namespace_probe_incomplete(tmp_path):
     paths, roots = make_paths(tmp_path)
     (roots["netns"] / "ns-a").touch()
-    (roots["netns-meta"] / "ns-a.json").write_text('{"unexpected": true}', encoding="utf-8")
+    (roots["netns-meta"] / "ns-a.json").write_text(
+        '{"unexpected": true}', encoding="utf-8"
+    )
     probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
         RecoveryProbeKind.NETWORK_NAMESPACES
     ]
@@ -194,3 +199,48 @@ def test_overlay_symlink_is_incomplete(tmp_path):
         RecoveryProbeKind.WRITABLE_OVERLAYS
     ]
     assert not probe.complete
+
+
+def test_process_moved_out_of_expected_cgroup_makes_inventory_incomplete(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    cgroup = roots["cgroups"] / "job-a"
+    cgroup.mkdir()
+    write_owner(cgroup / ".aegis-owner.json")
+    (cgroup / "cgroup.procs").write_text("4242\n", encoding="ascii")
+    process = roots["proc"] / "4242"
+    process.mkdir()
+    (process / "cgroup").write_text("0::/other.slice/job-a\n", encoding="ascii")
+    (process / "stat").write_text(
+        "4242 (a process name) S " + " ".join(["0"] * 18 + ["9001"]),
+        encoding="ascii",
+    )
+
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.PROCESSES
+    ]
+    assert not probe.complete
+    assert probe.error_code == "process_inventory_incomplete"
+
+
+def test_symlink_owner_metadata_makes_probe_incomplete(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    (roots["netns"] / "ns-a").touch()
+    target = roots["netns-meta"] / "trusted.json"
+    write_owner(target)
+    (roots["netns-meta"] / "ns-a.json").symlink_to(target)
+
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.NETWORK_NAMESPACES
+    ]
+    assert not probe.complete
+
+
+def test_cgroup_procfs_prefix_rejects_parent_traversal(tmp_path):
+    paths, _ = make_paths(tmp_path)
+    invalid = LinuxRecoveryInventoryPaths(
+        **{
+            **vars(paths),
+            "cgroup_procfs_prefix": "/aegis.slice/../other",
+        }
+    )
+    assert invalid.cgroup_procfs_prefix == "/aegis.slice/../other"
