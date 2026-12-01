@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -253,6 +254,46 @@ def test_naive_timestamps_are_rejected_before_signing(recovery_context):
     naive = datetime.now()
     with pytest.raises(BrokerRecoveryAttestationError, match="timezone-aware"):
         create_attestation(recovery_context, issued_at=naive)
+
+
+def test_resource_count_per_probe_is_bounded():
+    resources = tuple(
+        RecoveryInventoryResource(resource_id=f"resource-{index}")
+        for index in range(257)
+    )
+    with pytest.raises(ValidationError):
+        RecoveryInventoryProbe(
+            kind=RecoveryProbeKind.PROCESSES,
+            complete=True,
+            resources=resources,
+        )
+
+
+def test_total_signed_inventory_payload_is_bounded(recovery_context):
+    context = recovery_context
+    probes = []
+    for kind in RecoveryProbeKind:
+        resources = tuple(
+            RecoveryInventoryResource(
+                resource_id=f"{index:04d}" + "x" * 252,
+                owner_tenant_id=context["tenant_id"],
+                owner_job_id=context["job_id"],
+                owner_launch_attempt_id=context["attempt_id"],
+                owner_host_ref=context["host_ref"],
+                process_start_identity="p" * 160,
+            )
+            for index in range(256)
+        )
+        probes.append(
+            RecoveryInventoryProbe(
+                kind=kind,
+                complete=True,
+                resources=resources,
+            )
+        )
+
+    with pytest.raises(BrokerRecoveryAttestationError, match="size limit"):
+        create_attestation(context, probes=tuple(probes))
 
 
 def test_duplicate_probe_kinds_are_rejected(recovery_context):
