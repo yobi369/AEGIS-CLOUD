@@ -210,7 +210,7 @@ def test_client_rejects_acceptance_without_durable_database_record(db_session, t
             },
         ),
     )
-    with pytest.raises(BrokerDeliveryUnknown, match="no committed broker reservation"):
+    with pytest.raises(BrokerDeliveryUnknown, match="durable reconciliation is unavailable"):
         submit_broker_request(
             request,
             socket_path=path,
