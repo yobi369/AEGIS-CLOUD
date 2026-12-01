@@ -44,7 +44,11 @@ class LinuxRecoveryInventoryPaths:
     def __post_init__(self) -> None:
         for name, path in vars(self).items():
             if name == "cgroup_procfs_prefix":
-                if not isinstance(path, str) or not path.startswith("/") or ".." in path.split("/"):
+                if (
+                    not isinstance(path, str)
+                    or not path.startswith("/")
+                    or ".." in path.split("/")
+                ):
                     raise ValueError("cgroup_procfs_prefix must be a safe absolute cgroup path")
                 continue
             if not isinstance(path, Path) or not path.is_absolute():
@@ -88,7 +92,11 @@ class LinuxRecoveryInventoryCollector:
             or not 1 <= max_resources_per_probe <= MAX_RECOVERY_INVENTORY_RESOURCES_PER_PROBE
         ):
             raise ValueError("max_resources_per_probe is outside the supported bound")
-        if expected_metadata_uid is not None and (isinstance(expected_metadata_uid, bool) or not isinstance(expected_metadata_uid, int) or expected_metadata_uid < 0):
+        if expected_metadata_uid is not None and (
+            isinstance(expected_metadata_uid, bool)
+            or not isinstance(expected_metadata_uid, int)
+            or expected_metadata_uid < 0
+        ):
             raise ValueError("expected_metadata_uid must be a non-negative integer")
         self._paths = paths
         self._limit = max_resources_per_probe
@@ -96,7 +104,7 @@ class LinuxRecoveryInventoryCollector:
 
     def collect(self) -> tuple[RecoveryInventoryProbe, ...]:
         """Return exactly one probe for every required resource namespace."""
-        cgroups, cgroup_owners, cgroup_error = self._collect_cgroups()
+        _, cgroup_owners, cgroup_error = self._collect_cgroups()
         processes, process_error = self._collect_processes(cgroup_owners)
         network_namespaces, network_error = self._collect_named_root(
             self._paths.network_namespace_root,
@@ -226,7 +234,11 @@ class LinuxRecoveryInventoryCollector:
             raise ValueError("cgroup process ID is invalid")
         process_root = self._paths.proc_root / pid
         cgroup_lines = (process_root / "cgroup").read_text(encoding="ascii").splitlines()
-        memberships = [line.split(":", 2)[2] for line in cgroup_lines if line.startswith("0::") and line.count(":") >= 2]
+        memberships = [
+            line.split(":", 2)[2]
+            for line in cgroup_lines
+            if line.startswith("0::") and line.count(":") >= 2
+        ]
         if memberships != [expected_cgroup]:
             raise ValueError("process cgroup membership changed during inventory")
         stat_path = process_root / "stat"
