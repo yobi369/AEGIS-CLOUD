@@ -1,6 +1,6 @@
 # Broker crash-recovery contract
 
-**Status:** Fail-closed classification and PostgreSQL lease coordination only. No broker daemon, restart scanner, host quarantine controller, or evidence-backed reconciliation service exists.
+**Status:** Fail-closed classification, PostgreSQL lease coordination, and a separate admission-only IPC daemon exist. No restart scanner, host quarantine controller, resource inventory, or evidence-backed reconciliation service exists. The daemon never dispatches jobs or executes host operations.
 
 ## Safety invariant
 
@@ -94,6 +94,6 @@ Not implemented:
 - Host quarantine controller.
 - Resource inventory and ownership attestation.
 - Reconciliation evidence ledger or privileged host probes.
-- Broker daemon, IPC server, Firecracker process management, or production execution.
+- Restart recovery worker, host quarantine controller, resource inventory, Firecracker process management, or production execution. The separate admission-only IPC daemon is not a recovery worker.
 
 No real host execution is permitted by this contract.
