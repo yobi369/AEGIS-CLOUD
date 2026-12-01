@@ -31,12 +31,6 @@ class BrokerQuarantineCase(Base):
             ["broker_recovery_evidence.id"],
             name="fk_broker_quarantine_case_evidence",
         ),
-        ForeignKeyConstraint(
-            ["release_authorization_id"],
-            ["broker_quarantine_release_authorizations.authorization_id"],
-            name="fk_broker_quarantine_case_release_authorization",
-            use_alter=True,
-        ),
         UniqueConstraint(
             "tenant_id", "job_id", "launch_attempt_id",
             name="uq_broker_quarantine_case_attempt",
