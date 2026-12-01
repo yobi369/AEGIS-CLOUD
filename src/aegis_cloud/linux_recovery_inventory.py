@@ -104,7 +104,7 @@ class LinuxRecoveryInventoryCollector:
 
     def collect(self) -> tuple[RecoveryInventoryProbe, ...]:
         """Return exactly one probe for every required resource namespace."""
-        _, cgroup_owners, cgroup_error = self._collect_cgroups()
+        cgroups, cgroup_owners, cgroup_error = self._collect_cgroups()
         processes, process_error = self._collect_processes(cgroup_owners)
         network_namespaces, network_error = self._collect_named_root(
             self._paths.network_namespace_root,
