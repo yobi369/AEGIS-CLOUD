@@ -11,7 +11,7 @@ without a durable terminal result must be recorded as `indeterminate`.
 
 The current broker state graph freezes `indeterminate`: generic transitions cannot
 restart it, mark it successful, or claim termination. This is intentionally stricter
-than the future design. No automated recovery path currently releases this state. The `aegis-broker-recovery-check` CLI exposes blocked job IDs and reasons for operator review; it is read-only.
+than the future design. No automated recovery path currently releases this state. The `aegis-broker-recovery-check` CLI exposes blocked job IDs and reasons for operator review; it is read-only. A signed, freshness-bounded host inventory verifier now exists as a primitive, but no production collector, observer key service, or automated reconciliation worker is deployed.
 
 ## Implemented evidence ledger boundary
 
@@ -24,7 +24,7 @@ The PostgreSQL recovery evidence ledger stores tenant/job-scoped descriptive evi
 - `queued` with no dispatch intent and no launch-attempt identity is classified as certainly undispatched.
 - `queued` with a dispatch intent and `starting` are classified as indeterminate.
 - `running` without an available host observation is indeterminate; an observed active resource is reported as active, never terminal.
-- Terminal states require independently observed, integrity-verified evidence bound to the exact tenant, job, launch-attempt, and terminal state.
+- Terminal states require independently observed, integrity-verified evidence bound to the exact tenant, job, launch-attempt, expected host identity from durable dispatch intent, and terminal state. A terminal claim without dispatch intent, expected host identity, or an exact host-reference match remains review-required. Evidence timestamps must be timezone-aware, no more than 60 seconds old at evaluation, and not in the future; stale or clock-inconsistent observations remain review-required.
 - `terminated` additionally requires positive resource-absence confirmation.
 - Missing, mismatched, or untrusted evidence requires review; it never authorizes a state change.
 
