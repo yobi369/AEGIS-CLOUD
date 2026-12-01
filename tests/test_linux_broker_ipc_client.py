@@ -1,6 +1,7 @@
 """Tests for broker IPC client delivery and durable reconciliation."""
 
 import json
+import os
 import socket
 from pathlib import Path
 from threading import Thread
@@ -9,9 +10,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import sessionmaker
 
-from aegis_cloud.broker_ipc_protocol import (
-    decode_broker_request_frame,
-)
+from aegis_cloud.broker_ipc_protocol import decode_broker_request_frame
 from aegis_cloud.broker_job_state import BrokerIdempotencyConflict, BrokerJobState
 from aegis_cloud.host_broker_protocol import BrokerAuthorizationEnvelope, BrokerJobRequest
 from aegis_cloud.linux_broker_ipc_client import (
@@ -21,8 +20,8 @@ from aegis_cloud.linux_broker_ipc_client import (
     BrokerIPCTransportError,
     submit_broker_request,
 )
-from aegis_cloud.sandbox_runtime import SandboxJobSpec
 from aegis_cloud.models import Organization
+from aegis_cloud.sandbox_runtime import SandboxJobSpec
 from aegis_cloud.sql_broker_job_store import SqlBrokerJobStore
 
 
@@ -122,6 +121,7 @@ def test_client_returns_strict_acceptance_receipt(tmp_path):
         request,
         socket_path=path,
         session_factory=lambda: pytest.fail("acknowledged request must not query reconciliation"),
+        expected_broker_uid=os.getuid(),
     )
     thread.join(timeout=2)
     assert not thread.is_alive()
@@ -168,6 +168,7 @@ def test_client_does_not_assume_missing_record_means_safe_retry(db_session, tmp_
             request,
             socket_path=path,
             session_factory=sessionmaker(bind=db_session.get_bind(), expire_on_commit=False),
+            expected_broker_uid=os.getuid(),
         )
     thread.join(timeout=2)
     assert not thread.is_alive()
@@ -218,6 +219,7 @@ def test_explicit_broker_rejection_does_not_query_database(tmp_path):
             request,
             socket_path=path,
             session_factory=lambda: pytest.fail("explicit rejection is definitive"),
+            expected_broker_uid=os.getuid(),
         )
     assert rejected.value.code == "request_not_admitted"
     thread.join(timeout=2)
@@ -232,4 +234,5 @@ def test_connect_failure_is_not_misreported_as_uncertain_delivery(tmp_path):
             request,
             socket_path=tmp_path / "missing.sock",
             session_factory=lambda: pytest.fail("connect failure must not query database"),
+            expected_broker_uid=os.getuid(),
         )
