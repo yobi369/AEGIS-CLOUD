@@ -80,6 +80,7 @@ class LinuxRecoveryInventoryCollector:
         paths: LinuxRecoveryInventoryPaths,
         *,
         max_resources_per_probe: int = MAX_RECOVERY_INVENTORY_RESOURCES_PER_PROBE,
+        expected_metadata_uid: int | None = None,
     ) -> None:
         if (
             isinstance(max_resources_per_probe, bool)
@@ -87,8 +88,11 @@ class LinuxRecoveryInventoryCollector:
             or not 1 <= max_resources_per_probe <= MAX_RECOVERY_INVENTORY_RESOURCES_PER_PROBE
         ):
             raise ValueError("max_resources_per_probe is outside the supported bound")
+        if expected_metadata_uid is not None and (isinstance(expected_metadata_uid, bool) or not isinstance(expected_metadata_uid, int) or expected_metadata_uid < 0):
+            raise ValueError("expected_metadata_uid must be a non-negative integer")
         self._paths = paths
         self._limit = max_resources_per_probe
+        self._metadata_uid = os.geteuid() if expected_metadata_uid is None else expected_metadata_uid
 
     def collect(self) -> tuple[RecoveryInventoryProbe, ...]:
         """Return exactly one probe for every required resource namespace."""
@@ -145,6 +149,8 @@ class LinuxRecoveryInventoryCollector:
             metadata = os.fstat(descriptor)
             if (
                 not stat.S_ISREG(metadata.st_mode)
+                or metadata.st_uid != self._metadata_uid
+                or metadata.st_mode & 0o022
                 or metadata.st_size < 2
                 or metadata.st_size > _MAX_OWNER_METADATA_BYTES
             ):
@@ -201,7 +207,7 @@ class LinuxRecoveryInventoryCollector:
                 if not directory.is_dir():
                     continue
                 relative = directory.relative_to(self._paths.cgroup_root).as_posix()
-                resource_id = self._resource_name(relative)
+                resource_id = self._resource_name(relative.replace("/", ":"))
                 owner = self._owner_or_unknown(directory / _OWNER_METADATA)
                 procs_file = directory / "cgroup.procs"
                 if not procs_file.is_file() or procs_file.is_symlink():
@@ -243,11 +249,14 @@ class LinuxRecoveryInventoryCollector:
             for relative, (owner, procs_file) in cgroup_owners.items():
                 expected_cgroup = f"{prefix}/{relative}" if prefix else f"/{relative}"
                 pids = procs_file.read_text(encoding="ascii").splitlines()
-                for pid in pids:
-                    start_identity = self._process_start_identity(pid.strip(), expected_cgroup)
+                for raw_pid in pids:
+                    pid = raw_pid.strip()
+                    if not pid:
+                        continue
+                    start_identity = self._process_start_identity(pid, expected_cgroup)
                     resources.append(
                         owner.resource(
-                            resource_id=self._resource_name(f"pid-{pid.strip()}"),
+                            resource_id=self._resource_name(f"pid-{pid}"),
                             process_start_identity=start_identity,
                         )
                     )
