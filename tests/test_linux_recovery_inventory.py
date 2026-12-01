@@ -371,3 +371,46 @@ def test_nested_cgroup_enumeration_is_bounded(tmp_path):
     probe = probes[RecoveryProbeKind.CGROUPS]
     assert not probe.complete
     assert probe.error_code == "resource_limit_exceeded"
+
+
+def test_group_writable_cgroup_resource_is_incomplete(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    cgroup = roots["cgroups"] / "job-a"
+    cgroup.mkdir()
+    write_owner(cgroup / ".aegis-owner.json")
+    (cgroup / "cgroup.procs").write_text("", encoding="ascii")
+    cgroup.chmod(0o770)
+
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.CGROUPS
+    ]
+    assert not probe.complete
+    assert probe.error_code == "cgroup_inventory_incomplete"
+
+
+def test_world_writable_job_directory_is_incomplete(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    job = roots["jobs"] / "job-a"
+    job.mkdir()
+    write_owner(job / ".aegis-owner.json")
+    job.chmod(0o777)
+
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.JOB_DIRECTORIES
+    ]
+    assert not probe.complete
+    assert probe.error_code == "job_directory_root_unavailable"
+
+
+def test_group_writable_overlay_file_is_incomplete(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    overlay = roots["overlays"] / "overlay.raw"
+    overlay.write_bytes(b"overlay")
+    write_owner(roots["overlays"] / "overlay.raw.aegis-owner.json")
+    overlay.chmod(0o660)
+
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.WRITABLE_OVERLAYS
+    ]
+    assert not probe.complete
+    assert probe.error_code == "overlay_inventory_incomplete"
