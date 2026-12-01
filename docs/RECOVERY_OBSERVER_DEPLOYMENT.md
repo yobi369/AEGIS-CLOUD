@@ -1,0 +1,82 @@
+# Linux recovery inventory collector contract
+
+**Status:** Read-only Python collector library and deterministic tests are implemented. It is not an independently deployed observer service and has not been validated on a real Linux/KVM host.
+
+## Scope
+
+The LinuxRecoveryInventoryCollector reads six explicitly configured broker-owned resource namespaces:
+
+1. Processes, including PID and kernel process start-time identity.
+2. cgroup v2 directories and membership files.
+3. Network namespace handles.
+4. TAP devices identified by the sysfs tun_flags entry.
+5. Broker job directories.
+6. Writable overlay files/directories.
+
+It does not execute shell commands, signal processes, create/remove resources, change permissions, mount namespaces, modify cgroups, or perform cleanup. It returns typed probes for the existing signed inventory attestation module. The caller must still supply the outstanding tenant/job/attempt/host identity and one-time challenge, sign the canonical payload, and submit it to the independent verifier.
+
+## Expected root layout
+
+Configure each root explicitly; do not accept paths from tenant requests.
+
+| Probe | Read-only root | Ownership metadata |
+|---|---|---|
+| cgroups | Dedicated cgroup v2 subtree, e.g. /sys/fs/cgroup/aegis.slice | .aegis-owner.json inside each cgroup directory; cgroup.procs is read |
+| processes | /proc | PID must still belong to the exact expected cgroup path; /proc/PID/stat supplies start time |
+| network namespaces | Dedicated broker namespace directory, e.g. /run/netns | Sidecar name.json in a separate metadata directory |
+| TAP devices | /sys/class/net | Sidecar name.json in a separate metadata directory; only entries with tun_flags are treated as TAP |
+| job directories | Broker-owned jobs root | .aegis-owner.json inside each job directory |
+| writable overlays | Broker-owned overlay root | .aegis-owner.json inside overlay directories or name.aegis-owner.json beside regular overlay files |
+
+The default cgroup path prefix is /aegis.slice. Configure it to match the actual unified cgroup path shown in /proc/PID/cgroup. The collector verifies the process membership path again before accepting the process start identity.
+
+## Ownership metadata format
+
+Each ownership metadata file must contain exactly these JSON fields:
+
+    {
+      "tenant_id": "UUID",
+      "job_id": "UUID",
+      "launch_attempt_id": "UUID",
+      "host_ref": "stable-host-reference"
+    }
+
+Metadata files must be regular files, owned by the configured expected metadata UID, no more than 4 KiB, and not group/world writable. The observer service account should have read-only access to the roots and metadata; it must not own or mutate the broker resource directories.
+
+Missing metadata does not make a resource disappear. The collector emits the resource with unknown ownership, and the verifier marks the inventory ownership as ambiguous. Malformed metadata, symlinks, unreadable roots, process membership changes, and read races produce incomplete probes.
+
+## Fail-closed and resource bounds
+
+- Exactly one probe is returned for each of the six required namespaces.
+- Each probe is bounded by the attestation model's 256-resource maximum.
+- Directory enumeration stops after the configured bound plus one entry.
+- Process membership, procfs metadata, and ownership metadata reads are size-bounded.
+- Overflow returns an incomplete probe with resource_limit_exceeded; it is never silently truncated into a complete inventory.
+- A missing or inaccessible root returns an incomplete probe, not a complete empty inventory.
+- An unowned resource remains visible and ambiguous.
+- A complete empty inventory can establish absence only after the independent verifier checks the signature, freshness, expected identities, all six complete probes, and one-time challenge.
+
+## Service deployment requirements
+
+A later dedicated observer unit should:
+
+- Run under a dedicated non-root identity with no host mutation capabilities.
+- Receive only read-only access to the configured procfs/cgroup/sysfs and broker-owned inventory roots.
+- Receive the signing credential through systemd credentials, not environment variables or source-controlled configuration.
+- Pin host_ref and observer_id from deployment configuration, never from an untrusted request.
+- Use a short-lived challenge issued by the recovery coordinator and sign only the matching outstanding job/attempt inventory.
+- Send the signed attestation to the verifier over an authenticated control channel.
+- Export bounded health and failure metrics without logging key material or sensitive process arguments.
+- Stop or report incomplete evidence when any required root cannot be read.
+
+Do not run this collector with the privileged executor or grant it permission to create, delete, signal, or reconfigure host resources. The inventory is evidence for a separate recovery decision, not permission to perform one.
+
+## Not yet implemented or validated
+
+- Observer service entry point, systemd unit, challenge-fetch transport, and authenticated report submission.
+- Real host ownership metadata creation and lifecycle maintenance by the broker.
+- Real-host procfs/cgroup/sysfs behavior, permission and race tests, and independent observer separation.
+- Durable host quarantine controller and recovery coordinator.
+- Automatic cleanup, terminal state transition, or quarantine release.
+
+The later Linux/KVM practical phase must validate the configured roots, actual systemd credential permissions, process/cgroup races, namespace/TAP enumeration, observer isolation, and rotation/recovery procedures. No production isolation claim follows from the unit tests.
