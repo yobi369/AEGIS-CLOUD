@@ -191,3 +191,29 @@ def test_release_requires_latest_evidence_and_consumes_approval_once(db_session)
             owner_id=context["owner_id"],
             fencing_token=7,
         )
+
+def test_release_is_blocked_after_newer_job_evidence_arrives(db_session):
+    context = make_quarantine_context(db_session)
+    case = recommend_case(db_session, context)
+    approval = authorize_case(db_session, context, case)
+    add_recovery_lease(db_session, context)
+    SqlBrokerRecoveryEvidenceStore(db_session).append(
+        tenant_id=context["tenant_id"],
+        job_id=context["job_id"],
+        evidence=RecoveryEvidenceInput(
+            evidence_key=uuid4(),
+            evidence_type=RecoveryEvidenceType.HOST_OBSERVATION,
+            launch_attempt_id=context["attempt_id"],
+            source_ref="observer:host-17",
+            observed_at=datetime.now(UTC),
+            evidence_data={"host_ref": "host-17", "observation": "changed"},
+        ),
+    )
+    with pytest.raises(BrokerQuarantineError, match="latest verified job evidence"):
+        SqlBrokerQuarantineStore(db_session).release_record(
+            tenant_id=context["tenant_id"],
+            case_id=case.id,
+            authorization_id=approval.authorization_id,
+            owner_id=context["owner_id"],
+            fencing_token=7,
+        )
