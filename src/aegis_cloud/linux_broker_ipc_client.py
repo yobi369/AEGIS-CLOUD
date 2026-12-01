@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import socket
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from aegis_cloud.broker_ipc_protocol import (
     BrokerIPCProtocolError,
     encode_broker_request_frame,
+    validate_broker_peer,
 )
 from aegis_cloud.broker_job_state import (
     BrokerIdempotencyConflict,
@@ -23,6 +24,7 @@ from aegis_cloud.broker_job_state import (
 )
 from aegis_cloud.host_broker_protocol import BrokerJobRequest, broker_request_fingerprint
 from aegis_cloud.sql_broker_job_store import SqlBrokerJobStore
+from aegis_cloud.linux_broker_peer_credentials import read_linux_unix_peer_credentials
 
 MAX_BROKER_RESPONSE_BYTES = 4_096
 SessionFactory = Callable[[], Session]
@@ -189,6 +191,8 @@ def submit_broker_request(
     *,
     socket_path: str | Path,
     session_factory: SessionFactory,
+    expected_broker_uid: int,
+    allowed_broker_gids: Iterable[int] | None = None,
     timeout_seconds: float = 5.0,
 ) -> BrokerIPCSubmissionResult:
     """Submit once and reconcile from PostgreSQL if acknowledgement is uncertain.
@@ -208,6 +212,8 @@ def submit_broker_request(
     ):
         raise BrokerIPCProtocolError("broker IPC client timeout is invalid")
 
+    if type(expected_broker_uid) is not int or expected_broker_uid < 0:
+        raise BrokerIPCProtocolError("expected broker service UID is invalid")
     frame = encode_broker_request_frame(request)
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     connection.settimeout(float(timeout_seconds))
@@ -217,6 +223,18 @@ def submit_broker_request(
         except (OSError, TimeoutError) as exc:
             raise BrokerIPCTransportError(
                 "could not connect to the local broker before request delivery"
+            ) from exc
+
+        try:
+            credentials = read_linux_unix_peer_credentials(connection)
+            validate_broker_peer(
+                credentials,
+                expected_uid=expected_broker_uid,
+                allowed_gids=allowed_broker_gids,
+            )
+        except BrokerIPCProtocolError as exc:
+            raise BrokerIPCTransportError(
+                "connected Unix socket peer is not the trusted broker service"
             ) from exc
 
         try:
