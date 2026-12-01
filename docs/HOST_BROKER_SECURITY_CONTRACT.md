@@ -246,9 +246,10 @@ a 30-second tolerance.
 
 Only raw Ed25519 public keys are stored. Private signing keys are never accepted
 by this registry and must remain in a separately administered KMS/HSM or
-equivalent signing service. A signer implementation, automated rotation
-automated scheduled rotation, recovery procedure, and production deployment
-of external key custody remain outstanding. The PostgreSQL trigger protects against ordinary
+equivalent signing service. Automated scheduled rotation, a recovery procedure,
+and production deployment of broker-request signing-key custody remain outstanding.
+The separate recovery-observer signer adapter uses systemd credentials and does
+not replace a KMS/HSM. The PostgreSQL trigger protects against ordinary
 database roles; database owners/superusers can still bypass it.
 
 ### Bounded local IPC protocol primitives
