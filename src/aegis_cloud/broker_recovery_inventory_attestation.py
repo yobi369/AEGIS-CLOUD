@@ -157,6 +157,15 @@ class SqlBrokerRecoveryInventoryChallengeStore:
             return consumed
 
 
+class TrustedRecoveryObserverKey(BaseModel):
+    """Public key pinned to the observer identity it is authorized to represent."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    observer_id: str = Field(min_length=1, max_length=120)
+    public_key: bytes = Field(min_length=32, max_length=32)
+
+
 class RecoveryInventorySigner(Protocol):
     """External signer interface; private key custody remains outside AEGIS."""
 
@@ -309,8 +318,11 @@ def create_broker_recovery_inventory_attestation(
 class Ed25519BrokerRecoveryInventoryVerifier:
     """Verify observer signatures against independently provisioned public keys."""
 
-    def __init__(self, trusted_public_keys: Mapping[str, bytes]) -> None:
-        self._trusted_public_keys = dict(trusted_public_keys)
+    def __init__(
+        self,
+        trusted_observer_keys: Mapping[str, TrustedRecoveryObserverKey],
+    ) -> None:
+        self._trusted_observer_keys = dict(trusted_observer_keys)
 
     def verify(
         self,
@@ -369,9 +381,12 @@ class Ed25519BrokerRecoveryInventoryVerifier:
         if current - attestation.observed_at > maximum_inventory_age:
             raise BrokerRecoveryAttestationError("recovery inventory is stale")
 
-        public_key_bytes = self._trusted_public_keys.get(attestation.key_id)
-        if public_key_bytes is None:
-            raise BrokerRecoveryAttestationError("recovery observer key is not trusted")
+        trusted_key = self._trusted_observer_keys.get(attestation.key_id)
+        if trusted_key is None or trusted_key.observer_id != expected_observer_id:
+            raise BrokerRecoveryAttestationError(
+                "recovery observer key is not trusted for this observer"
+            )
+        public_key_bytes = trusted_key.public_key
         try:
             signature = base64.urlsafe_b64decode(
                 attestation.signature + "=" * (-len(attestation.signature) % 4)
