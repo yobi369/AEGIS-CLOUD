@@ -113,6 +113,16 @@ class SqlBrokerRecoveryLeaseStore:
             raise BrokerRecoveryLeaseError("recovery leases require PostgreSQL")
         if isinstance(lease_seconds, bool) or not 1 <= lease_seconds <= 300:
             raise BrokerRecoveryLeaseError("lease duration must be between 1 and 300 seconds")
+        job = self._session.scalar(
+            select(BrokerJob)
+            .where(BrokerJob.tenant_id == tenant_id, BrokerJob.id == job_id)
+            .with_for_update()
+        )
+        if job is None:
+            raise BrokerRecoveryLeaseError("broker job was not found for this tenant")
+        if job.state != BrokerJobState.INDETERMINATE.value:
+            return None
+
         result = self._session.execute(
             update(BrokerRecoveryLease)
             .where(
