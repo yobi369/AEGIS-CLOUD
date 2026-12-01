@@ -119,6 +119,14 @@ def main() -> int:
                   AND contype = 'f'
             )
         """,
+        "quarantine_case_release_authorization_foreign_key": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'fk_broker_quarantine_case_release_authorization'
+                  AND conrelid = 'public.broker_quarantine_cases'::regclass
+                  AND contype = 'f'
+            )
+        """,
         "quarantine_authorization_id_unique": """
             SELECT EXISTS (
                 SELECT 1 FROM pg_constraint
