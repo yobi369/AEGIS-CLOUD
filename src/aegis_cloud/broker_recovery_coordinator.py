@@ -6,6 +6,7 @@ signal processes, delete resources, or clear host quarantine.
 """
 from datetime import UTC
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -37,11 +38,11 @@ class RecoveryPlan(BaseModel):
     job_id: UUID
     host_ref: str | None
     reason_code: str
-    may_dispatch: bool = False
-    may_change_job_state: bool = False
-    may_signal_processes: bool = False
-    may_delete_resources: bool = False
-    may_clear_quarantine: bool = False
+    may_dispatch: Literal[False] = False
+    may_change_job_state: Literal[False] = False
+    may_signal_processes: Literal[False] = False
+    may_delete_resources: Literal[False] = False
+    may_clear_quarantine: Literal[False] = False
 
 
 def plan_broker_recovery(
