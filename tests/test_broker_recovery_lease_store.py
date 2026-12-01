@@ -189,3 +189,25 @@ def test_concurrent_lease_acquisition_has_one_owner(db_session):
         tenant_id=tenant_id, job_id=job_id
     ).one()
     assert durable.owner_id == acquired[0].owner_id
+
+
+def test_lease_cannot_be_renewed_after_job_leaves_indeterminate_state(db_session):
+    if db_session.get_bind().dialect.name != "postgresql":
+        pytest.skip("recovery lease semantics require PostgreSQL")
+    tenant_id, job_id = make_indeterminate_job(db_session)
+    owner_id = uuid4()
+    store = SqlBrokerRecoveryLeaseStore(db_session)
+    lease = store.acquire(tenant_id=tenant_id, job_id=job_id, owner_id=owner_id)
+    assert lease is not None
+    db_session.commit()
+
+    job = db_session.get(BrokerJob, job_id)
+    job.state = BrokerJobState.FAILED.value
+    db_session.commit()
+
+    assert store.renew(
+        tenant_id=tenant_id,
+        job_id=job_id,
+        owner_id=owner_id,
+        fencing_token=lease.fencing_token,
+    ) is None
