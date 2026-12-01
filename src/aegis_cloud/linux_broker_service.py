@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from threading import BoundedSemaphore, Event, Lock
-from typing import Any, Callable, Mapping
+from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -143,7 +143,7 @@ def run_linux_broker_service(
                         continue
                     try:
                         connection, _ = listener.accept()
-                    except socket.timeout:
+                    except TimeoutError:
                         slots.release()
                         continue
                     except OSError:
