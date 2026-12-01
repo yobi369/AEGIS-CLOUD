@@ -93,6 +93,23 @@ def start_fake_broker(path: Path, respond):
     return thread, failures
 
 
+def start_silent_broker(path: Path):
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(str(path))
+    listener.listen(1)
+    observed = []
+
+    def serve():
+        connection, _ = listener.accept()
+        with connection:
+            observed.append(connection.recv(1))
+        listener.close()
+
+    thread = Thread(target=serve, daemon=True)
+    thread.start()
+    return thread, observed
+
+
 def send_response(connection, payload):
     body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
     connection.sendall(len(body).to_bytes(4, "big") + body)
@@ -236,3 +253,19 @@ def test_connect_failure_is_not_misreported_as_uncertain_delivery(tmp_path):
             session_factory=lambda: pytest.fail("connect failure must not query database"),
             expected_broker_uid=os.getuid(),
         )
+
+
+def test_client_authenticates_broker_peer_before_sending_request(tmp_path):
+    request = make_request()
+    path = tmp_path / "broker.sock"
+    thread, observed = start_silent_broker(path)
+    with pytest.raises(BrokerIPCTransportError, match="not the trusted broker"):
+        submit_broker_request(
+            request,
+            socket_path=path,
+            session_factory=lambda: pytest.fail("unauthenticated server must not query DB"),
+            expected_broker_uid=os.getuid() + 1,
+        )
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+    assert observed == [b""]
