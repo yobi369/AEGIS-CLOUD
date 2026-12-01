@@ -178,3 +178,26 @@ def test_recovery_plan_model_rejects_privileged_permissions():
             reason_code="test",
             may_delete_resources=True,
         )
+
+@pytest.mark.parametrize(
+    "identity_change",
+    [
+        {"tenant_id": uuid4()},
+        {"launch_attempt_id": uuid4()},
+        {"host_ref": "host-b"},
+    ],
+)
+def test_inventory_identity_mismatch_requires_manual_review(identity_change):
+    observation = make_observation()
+    inventory = make_inventory(observation, **identity_change)
+    plan = plan_broker_recovery(observation, inventory=inventory)
+    assert plan.action == RecoveryPlanAction.MANUAL_REVIEW_REQUIRED
+
+
+def test_complete_matching_inventory_does_not_authorize_active_resource_cleanup():
+    observation = make_observation()
+    inventory = make_inventory(observation)
+    plan = plan_broker_recovery(observation, inventory=inventory)
+    assert plan.action == RecoveryPlanAction.PRESERVE_ACTIVE_RESOURCES
+    assert plan.may_signal_processes is False
+    assert plan.may_delete_resources is False
