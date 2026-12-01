@@ -139,6 +139,8 @@ def test_handler_authenticates_peer_commits_reservation_before_ack(monkeypatch):
             "request_id": str(request.envelope.request_id),
             "job_id": str(reservation.job_id),
             "disposition": "created",
+            "state": "accepted",
+            "revision": 0,
         }
     finally:
         client.close()
