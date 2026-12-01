@@ -210,7 +210,12 @@ def test_inventory_challenge_is_one_time(recovery_context):
 def test_stale_inventory_is_rejected(recovery_context):
     context = recovery_context
     old = context["now"] - timedelta(minutes=3)
-    attestation = create_attestation(\n        context,\n        observed_at=old,\n        issued_at=old,\n        expires_at=context[\"now\"] + timedelta(minutes=1),\n    )
+    attestation = create_attestation(
+        context,
+        observed_at=old,
+        issued_at=old,
+        expires_at=context["now"] + timedelta(minutes=1),
+    )
     with pytest.raises(BrokerRecoveryAttestationError, match="stale"):
         verify(context, attestation)
 
