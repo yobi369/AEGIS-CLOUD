@@ -80,7 +80,11 @@ def make_probes(
                     owner_job_id=job_id,
                     owner_launch_attempt_id=attempt_id,
                     owner_host_ref=host_ref,
-                    process_start_identity="pid:812:start:991827" if kind == RecoveryProbeKind.PROCESSES else None,
+                    process_start_identity=(
+                        "pid:812:start:991827"
+                        if kind == RecoveryProbeKind.PROCESSES
+                        else None
+                    ),
                 ),
             )
         probes.append(
@@ -88,7 +92,11 @@ def make_probes(
                 kind=kind,
                 complete=complete if kind == RecoveryProbeKind.CGROUPS else True,
                 resources=resources,
-                error_code="probe_timeout" if kind == RecoveryProbeKind.CGROUPS and not complete else None,
+                error_code=(
+                    "probe_timeout"
+                    if kind == RecoveryProbeKind.CGROUPS and not complete
+                    else None
+                ),
             )
         )
     return tuple(probes)
@@ -119,6 +127,7 @@ def verify(context, attestation, *, challenge=None, now=None):
         expected_job_id=context["job_id"],
         expected_launch_attempt_id=context["attempt_id"],
         expected_host_ref=context["host_ref"],
+        expected_observer_id="independent-host-observer",
         expected_challenge=challenge or context["challenge"],
         challenge_store=context["challenge_store"],
         now=now or context["now"],
@@ -189,6 +198,22 @@ def test_inventory_identity_and_challenge_are_bound(recovery_context):
         )
     with pytest.raises(BrokerRecoveryAttestationError, match="challenge"):
         verify(recovery_context, attestation, challenge=uuid4())
+
+
+def test_inventory_observer_identity_is_bound(recovery_context):
+    attestation = create_attestation(recovery_context)
+    with pytest.raises(BrokerRecoveryAttestationError, match="identity"):
+        recovery_context["verifier"].verify(
+            attestation,
+            expected_tenant_id=recovery_context["tenant_id"],
+            expected_job_id=recovery_context["job_id"],
+            expected_launch_attempt_id=recovery_context["attempt_id"],
+            expected_host_ref=recovery_context["host_ref"],
+            expected_observer_id="different-observer",
+            expected_challenge=recovery_context["challenge"],
+            challenge_store=recovery_context["challenge_store"],
+            now=recovery_context["now"],
+        )
 
 
 def test_inventory_signature_covers_all_resource_claims(recovery_context):
