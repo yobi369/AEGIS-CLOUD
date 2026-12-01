@@ -259,6 +259,16 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     try:
+        from aegis_cloud.broker_startup_recovery_gate import (
+            require_broker_startup_ready,
+        )
+
+        with factory() as startup_session:
+            recovery_report = require_broker_startup_ready(startup_session)
+        LOGGER.info(
+            "Broker startup recovery gate clear: checked=%d",
+            recovery_report.jobs_checked,
+        )
         result = run_linux_broker_service(
             config=config,
             stop_event=stop_event,
