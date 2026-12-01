@@ -352,3 +352,22 @@ def test_nested_cgroup_paths_keep_distinct_resource_identity(tmp_path):
         "job-a",
         "job-a/worker",
     }
+
+def test_nested_cgroup_enumeration_is_bounded(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    parent = roots["cgroups"] / "parent"
+    parent.mkdir()
+    write_owner(parent / ".aegis-owner.json")
+    (parent / "cgroup.procs").write_text("", encoding="ascii")
+    for name in ("child-a", "child-b", "child-c"):
+        child = parent / name
+        child.mkdir()
+        write_owner(child / ".aegis-owner.json")
+        (child / "cgroup.procs").write_text("", encoding="ascii")
+
+    probes = by_kind(
+        LinuxRecoveryInventoryCollector(paths, max_resources_per_probe=2).collect()
+    )
+    probe = probes[RecoveryProbeKind.CGROUPS]
+    assert not probe.complete
+    assert probe.error_code == "resource_limit_exceeded"
