@@ -218,8 +218,11 @@ def test_inventory_observer_identity_is_bound(recovery_context):
 
 def test_inventory_signature_covers_all_resource_claims(recovery_context):
     attestation = create_attestation(recovery_context)
+    changed_probe = attestation.probes[0].model_copy(
+        update={"complete": False, "error_code": "tampered"}
+    )
     tampered = attestation.model_copy(
-        update={"observer_id": "different-observer"}
+        update={"probes": (changed_probe, *attestation.probes[1:])}
     )
     with pytest.raises(BrokerRecoveryAttestationError, match="signature"):
         verify(recovery_context, tampered)
