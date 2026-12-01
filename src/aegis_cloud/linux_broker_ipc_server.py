@@ -95,10 +95,14 @@ def handle_linux_broker_connection(
         raise BrokerIPCProtocolError("broker IPC client timeout is invalid")
 
     connection.settimeout(float(client_timeout_seconds))
-    credentials = read_linux_unix_peer_credentials(connection)
-    validate_broker_peer(
-        credentials, expected_uid=expected_uid, allowed_gids=allowed_gids
-    )
+    try:
+        credentials = read_linux_unix_peer_credentials(connection)
+        validate_broker_peer(
+            credentials, expected_uid=expected_uid, allowed_gids=allowed_gids
+        )
+    except Exception:
+        # An unauthenticated local process receives no protocol response.
+        return False
 
     session: Session | None = None
     try:
