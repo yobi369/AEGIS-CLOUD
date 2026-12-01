@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
 from aegis_cloud.broker_recovery_inventory_attestation import RecoveryProbeKind
 from aegis_cloud.linux_recovery_inventory import (
     LinuxRecoveryInventoryCollector,
@@ -237,10 +239,10 @@ def test_symlink_owner_metadata_makes_probe_incomplete(tmp_path):
 
 def test_cgroup_procfs_prefix_rejects_parent_traversal(tmp_path):
     paths, _ = make_paths(tmp_path)
-    invalid = LinuxRecoveryInventoryPaths(
-        **{
-            **vars(paths),
-            "cgroup_procfs_prefix": "/aegis.slice/../other",
-        }
-    )
-    assert invalid.cgroup_procfs_prefix == "/aegis.slice/../other"
+    with pytest.raises(ValueError, match="safe absolute cgroup path"):
+        LinuxRecoveryInventoryPaths(
+            **{
+                **vars(paths),
+                "cgroup_procfs_prefix": "/aegis.slice/../other",
+            }
+        )
