@@ -108,6 +108,9 @@ class LinuxRecoveryInventoryCollector:
         self._metadata_uid = (
             os.geteuid() if expected_metadata_uid is None else expected_metadata_uid
         )
+        self._broker_uid = (
+            os.geteuid() if expected_broker_uid is None else expected_broker_uid
+        )
 
     def collect(self) -> tuple[RecoveryInventoryProbe, ...]:
         """Return exactly one probe for every required resource namespace."""
