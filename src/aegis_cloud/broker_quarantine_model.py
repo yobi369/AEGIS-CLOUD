@@ -32,6 +32,9 @@ class BrokerQuarantineCase(Base):
             name="fk_broker_quarantine_case_evidence",
         ),
         UniqueConstraint(
+            "tenant_id", "id", name="uq_broker_quarantine_case_tenant_id"
+        ),
+        UniqueConstraint(
             "tenant_id", "job_id", "launch_attempt_id",
             name="uq_broker_quarantine_case_attempt",
         ),
