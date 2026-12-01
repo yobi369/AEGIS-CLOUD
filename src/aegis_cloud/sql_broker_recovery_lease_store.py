@@ -109,7 +109,6 @@ class SqlBrokerRecoveryLeaseStore:
         return self._record(row) if row is not None else None
 
     def renew(
-        self._validate_fencing_token(fencing_token)
         self,
         *,
         tenant_id: UUID,
@@ -119,6 +118,7 @@ class SqlBrokerRecoveryLeaseStore:
         lease_seconds: int = 30,
     ) -> BrokerRecoveryLeaseRecord | None:
         """Renew only a currently active lease held under the exact fence."""
+        self._validate_fencing_token(fencing_token)
         if self._session.bind is None or self._session.bind.dialect.name != "postgresql":
             raise BrokerRecoveryLeaseError("recovery leases require PostgreSQL")
         if isinstance(lease_seconds, bool) or not 1 <= lease_seconds <= 300:
@@ -148,7 +148,6 @@ class SqlBrokerRecoveryLeaseStore:
         return self._record(result) if result is not None else None
 
     def release(
-        self._validate_fencing_token(fencing_token)
         self,
         *,
         tenant_id: UUID,
@@ -157,6 +156,7 @@ class SqlBrokerRecoveryLeaseStore:
         fencing_token: int,
     ) -> bool:
         """Expire only the exact owner/fence; stale workers cannot release a successor."""
+        self._validate_fencing_token(fencing_token)
         if self._session.bind is None or self._session.bind.dialect.name != "postgresql":
             raise BrokerRecoveryLeaseError("recovery leases require PostgreSQL")
         result = self._session.execute(
