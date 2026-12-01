@@ -338,10 +338,17 @@ class LinuxRecoveryInventoryCollector:
             self._check_root(
                 self._paths.tap_metadata_root, expected_owner_uid=self._broker_uid
             )
+            sysfs_root = self._paths.tap_device_root.parents[1].resolve(strict=True)
             for entry in self._entries(self._paths.tap_device_root):
-                if entry.is_symlink() or not entry.is_dir():
+                if entry.is_symlink():
+                    target = entry.resolve(strict=True)
+                    if not target.is_relative_to(sysfs_root):
+                        raise ValueError("network interface sysfs link escapes sysfs root")
+                else:
+                    target = entry
+                if not target.is_dir():
                     continue
-                tun_flags = entry / "tun_flags"
+                tun_flags = target / "tun_flags"
                 if not tun_flags.is_file():
                     continue
                 name = self._resource_name(entry.name)
