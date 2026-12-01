@@ -104,7 +104,8 @@ def test_stale_inventory_cannot_influence_recovery_plan():
     observation = make_observation()
     inventory = make_inventory(
         observation,
-        observed_at=observation.checked_at - timedelta(seconds=observation.evidence_max_age_seconds + 1),
+        observed_at=observation.checked_at
+        - timedelta(seconds=observation.evidence_max_age_seconds + 1),
     )
     plan = plan_broker_recovery(observation, inventory=inventory)
     assert plan.action == RecoveryPlanAction.MANUAL_REVIEW_REQUIRED
