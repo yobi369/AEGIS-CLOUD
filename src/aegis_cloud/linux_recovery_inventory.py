@@ -89,6 +89,7 @@ class LinuxRecoveryInventoryCollector:
         *,
         max_resources_per_probe: int = MAX_RECOVERY_INVENTORY_RESOURCES_PER_PROBE,
         expected_metadata_uid: int | None = None,
+        expected_broker_uid: int | None = None,
     ) -> None:
         if (
             isinstance(max_resources_per_probe, bool)
@@ -142,12 +143,16 @@ class LinuxRecoveryInventoryCollector:
             error_code=error_code,
         )
 
-    def _check_root(self, root: Path) -> None:
+    def _check_root(self, root: Path, *, expected_owner_uid: int | None = None) -> None:
         if root.is_symlink() or not root.is_dir():
             raise OSError("configured inventory root is missing or unsafe")
+        if expected_owner_uid is not None:
+            metadata = root.stat(follow_symlinks=False)
+            if metadata.st_uid != expected_owner_uid or metadata.st_mode & 0o022:
+                raise OSError("broker-owned inventory root ownership or permissions are unsafe")
 
-    def _entries(self, root: Path):
-        self._check_root(root)
+    def _entries(self, root: Path, *, expected_owner_uid: int | None = None):
+        self._check_root(root, expected_owner_uid=expected_owner_uid)
         entries = []
         for entry in root.iterdir():
             entries.append(entry)
@@ -225,7 +230,9 @@ class LinuxRecoveryInventoryCollector:
         resources = []
         owners = {}
         try:
-            root_entries = self._entries(self._paths.cgroup_root)
+            root_entries = self._entries(
+                self._paths.cgroup_root, expected_owner_uid=self._broker_uid
+            )
             pending = list(root_entries)
             while pending:
                 directory = pending.pop(0)
@@ -310,7 +317,8 @@ class LinuxRecoveryInventoryCollector:
     def _collect_named_root(self, root, metadata_root, missing_code):
         resources = []
         try:
-            for entry in self._entries(root):
+            self._check_root(metadata_root, expected_owner_uid=self._broker_uid)
+            for entry in self._entries(root, expected_owner_uid=self._broker_uid):
                 if entry.is_symlink():
                     raise ValueError("network namespace entry may not be a symlink")
                 name = self._resource_name(entry.name)
@@ -327,6 +335,9 @@ class LinuxRecoveryInventoryCollector:
     def _collect_tap_devices(self):
         resources = []
         try:
+            self._check_root(
+                self._paths.tap_metadata_root, expected_owner_uid=self._broker_uid
+            )
             for entry in self._entries(self._paths.tap_device_root):
                 if entry.is_symlink() or not entry.is_dir():
                     continue
@@ -349,7 +360,7 @@ class LinuxRecoveryInventoryCollector:
     def _collect_directory_root(self, root, missing_code):
         resources = []
         try:
-            for entry in self._entries(root):
+            for entry in self._entries(root, expected_owner_uid=self._broker_uid):
                 if entry.is_symlink() or not entry.is_dir():
                     raise ValueError("job directory entry is not a safe directory")
                 name = self._resource_name(entry.name)
@@ -366,7 +377,10 @@ class LinuxRecoveryInventoryCollector:
     def _collect_overlay_root(self):
         resources = []
         try:
-            for entry in self._entries(self._paths.writable_overlay_root):
+            for entry in self._entries(
+                self._paths.writable_overlay_root,
+                expected_owner_uid=self._broker_uid,
+            ):
                 if entry.is_symlink() or not (entry.is_file() or entry.is_dir()):
                     raise ValueError("overlay entry is not a safe file or directory")
                 name = self._resource_name(entry.name)
