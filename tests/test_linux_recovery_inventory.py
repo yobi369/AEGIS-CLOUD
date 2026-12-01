@@ -6,8 +6,9 @@ import os
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import pytest
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from aegis_cloud.broker_recovery_inventory_attestation import (
     RecoveryProbeKind,
