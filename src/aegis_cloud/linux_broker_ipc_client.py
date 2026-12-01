@@ -183,7 +183,7 @@ def _lookup_matching_record(
 ):
     record = _lookup_record(request, session_factory=session_factory)
     if record is None:
-        raise BrokerDeliveryUnknown("no committed broker reservation is currently visible")
+        raise BrokerDeliveryUnknown("durable reconciliation is unavailable: no committed broker reservation is currently visible")
     return record
 
 
