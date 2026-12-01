@@ -100,7 +100,9 @@ class LinuxRecoveryInventoryCollector:
             raise ValueError("expected_metadata_uid must be a non-negative integer")
         self._paths = paths
         self._limit = max_resources_per_probe
-        self._metadata_uid = os.geteuid() if expected_metadata_uid is None else expected_metadata_uid
+        self._metadata_uid = (
+            os.geteuid() if expected_metadata_uid is None else expected_metadata_uid
+        )
 
     def collect(self) -> tuple[RecoveryInventoryProbe, ...]:
         """Return exactly one probe for every required resource namespace."""
