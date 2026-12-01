@@ -133,3 +133,12 @@ Recovery observer: [Systemd credential-backed signing](RECOVERY_OBSERVER_KEY_CUS
 - [x] Production readiness now requires both a successful database query and exact equality between the deployed Alembic revision heads and the repository migration heads. Missing, stale, or unreadable schema state returns a generic 503 and does not disclose database details; current/stale schema tests passed in Python 3.11 and 3.12 CI.
 
 - [x] PostgreSQL-backed broker IPC end-to-end coverage now drives the actual Linux Unix-socket service and client together. It verifies normal committed acknowledgement, acknowledgement loss after commit, ambiguous database commit acknowledgement, and fresh-session idempotency reconciliation. The suite also covers bounded signed inventory payloads, atomic one-time recovery challenge consumption under concurrent callers, and tenant/job/attempt/host ownership binding. These tests passed on Python 3.11 and 3.12 in the end-to-end PR validation; no host dispatch or privileged execution is performed.
+
+
+## Recovery planning policy (software-only)
+
+- [x] Added a pure operator-facing recovery planner that combines the durable job classifier with optional verified inventory facts. Inventory is accepted for planning only when tenant, job, launch-attempt and expected-host identities match and both observation and verification timestamps are fresh and non-future-dated.
+- [x] Matching incomplete inventories and ambiguous or non-matching resource ownership produce a quarantine recommendation; mismatched or stale evidence produces manual review. Active resources are preserved, and terminal outcomes still require the existing independent evidence classifier.
+- [x] Recovery plan fields make dispatch, job-state mutation, process signaling, resource deletion and quarantine clearance unrepresentable as enabled permissions.
+- [ ] This planner does not persist quarantine records, acquire leases, enforce host isolation, execute reconciliation, or clear quarantine. Those remain separate implementation tasks.
+- [ ] Unit tests are authored for Python CI. The current GitHub Actions runs are failing before runner assignment (runner ID 0 and no executed steps); therefore the new tests have not yet been demonstrated as passing. Real Linux/KVM/Firecracker validation remains deferred.
