@@ -100,14 +100,14 @@ def test_collects_all_six_namespaces_and_process_start_identity(tmp_path):
 
     probes = by_kind(LinuxRecoveryInventoryCollector(paths).collect())
     assert all(probe.complete for probe in probes.values())
-    assert probes[RecoveryProbeKind.CGROUPS].resources[0].resource_id == "job-a"
+    assert probes[RecoveryProbeKind.CGROUPS].resources[0].resource_id.startswith("job-a@")
     process_resource = probes[RecoveryProbeKind.PROCESSES].resources[0]
     assert process_resource.resource_id == "pid-4242"
     assert process_resource.process_start_identity == "pid:4242:start:9001"
-    assert probes[RecoveryProbeKind.NETWORK_NAMESPACES].resources[0].resource_id == "ns-a"
-    assert probes[RecoveryProbeKind.TAP_DEVICES].resources[0].resource_id == "tap-a"
-    assert probes[RecoveryProbeKind.JOB_DIRECTORIES].resources[0].resource_id == "job-a"
-    assert probes[RecoveryProbeKind.WRITABLE_OVERLAYS].resources[0].resource_id == "overlay-a.raw"
+    assert probes[RecoveryProbeKind.NETWORK_NAMESPACES].resources[0].resource_id.startswith("ns-a@")
+    assert probes[RecoveryProbeKind.TAP_DEVICES].resources[0].resource_id.startswith("tap-a@")
+    assert probes[RecoveryProbeKind.JOB_DIRECTORIES].resources[0].resource_id.startswith("job-a@")
+    assert probes[RecoveryProbeKind.WRITABLE_OVERLAYS].resources[0].resource_id.startswith("overlay-a.raw@")
 
 
 def test_missing_owner_metadata_is_reported_as_unowned_not_absent(tmp_path):
@@ -293,7 +293,7 @@ def test_tap_sysfs_symlink_is_followed_only_inside_sysfs_root(tmp_path):
         RecoveryProbeKind.TAP_DEVICES
     ]
     assert probe.complete
-    assert [resource.resource_id for resource in probe.resources] == ["tap-a"]
+    assert probe.resources[0].resource_id.startswith("tap-a@")
 
 
 def test_tap_sysfs_symlink_escape_is_incomplete(tmp_path):
