@@ -131,3 +131,21 @@ def test_recovery_inspection_payload_reports_ready_when_no_jobs_block():
         "blocked_jobs": [],
         "evidence_integrity": [],
     }
+
+
+def test_recovery_inspection_marks_empty_chain_as_no_evidence():
+    report, tenant_id, job_id = make_report()
+
+    class EmptyVerifier:
+        def verify(self, *, tenant_id, job_id):
+            return RecoveryEvidenceVerification(
+                valid=True,
+                tenant_id=tenant_id,
+                job_id=job_id,
+                records_checked=0,
+                terminal_hash="0" * 64,
+            )
+
+    payload = broker_recovery_report_payload(report, EmptyVerifier())
+    assert payload["evidence_integrity"][0]["status"] == "empty"
+    assert payload["evidence_integrity"][0]["records_checked"] == 0
