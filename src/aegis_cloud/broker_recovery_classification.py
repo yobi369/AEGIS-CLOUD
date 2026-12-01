@@ -6,7 +6,7 @@ change job state, launch work, or authorize reconciliation.
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from aegis_cloud.broker_job_state import BrokerJobState
 
@@ -27,7 +27,7 @@ class TerminalRecoveryEvidence(BaseModel):
     tenant_id: UUID
     job_id: UUID
     launch_attempt_id: UUID
-    host_ref: str
+    host_ref: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
     terminal_state: BrokerJobState
     independent_observer: bool
     integrity_verified: bool
@@ -44,6 +44,10 @@ class RecoveryObservation(BaseModel):
     state: BrokerJobState
     dispatch_intent_present: bool
     launch_attempt_id: UUID | None = None
+    expected_host_ref: str | None = Field(
+        default=None, min_length=1, max_length=128,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+    )
     host_observation_available: bool = False
     active_resource_observed: bool = False
     terminal_evidence: TerminalRecoveryEvidence | None = None
@@ -89,9 +93,12 @@ def classify_recovery_observation(
         if evidence is None or observation.launch_attempt_id is None:
             return RecoveryDisposition.REVIEW_REQUIRED
         identity_matches = (
-            evidence.tenant_id == observation.tenant_id
+            observation.dispatch_intent_present
+            and observation.expected_host_ref is not None
+            and evidence.tenant_id == observation.tenant_id
             and evidence.job_id == observation.job_id
             and evidence.launch_attempt_id == observation.launch_attempt_id
+            and evidence.host_ref == observation.expected_host_ref
         )
         state_matches = evidence.terminal_state == observation.state
         trusted = evidence.independent_observer and evidence.integrity_verified
