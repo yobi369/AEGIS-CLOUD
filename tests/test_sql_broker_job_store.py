@@ -86,7 +86,8 @@ def test_sql_store_reconciles_uncertain_delivery_by_tenant_scoped_key(db_session
     reservation = store.reserve(request)
     db_session.commit()
 
-    # Simulate a fresh read after the submitting connection lost its acknowledgement.
+    # Expire the identity map so the post-commit lookup must read persisted state.
+    db_session.expire_all()
     recovered = SqlBrokerJobStore(db_session).get_by_idempotency_key(
         tenant_id=tenant_id,
         idempotency_key=request.idempotency_key,
