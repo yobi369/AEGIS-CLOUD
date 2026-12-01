@@ -131,3 +131,13 @@ Broker crash-recovery contract: [Broker crash recovery](BROKER_CRASH_RECOVERY_CO
 - [x] Production readiness now requires both a successful database query and exact equality between the deployed Alembic revision heads and the repository migration heads. Missing, stale, or unreadable schema state returns a generic 503 and does not disclose database details; current/stale schema tests passed in Python 3.11 and 3.12 CI.
 
 - [x] PostgreSQL-backed broker IPC end-to-end coverage now drives the actual Linux Unix-socket service and client together. It verifies normal committed acknowledgement, acknowledgement loss after commit, ambiguous database commit acknowledgement, and fresh-session idempotency reconciliation. The suite also covers bounded signed inventory payloads, atomic one-time recovery challenge consumption under concurrent callers, and tenant/job/attempt/host ownership binding. These tests passed on Python 3.11 and 3.12 in the end-to-end PR validation; no host dispatch or privileged execution is performed.
+
+
+## Broker production-readiness boundaries
+
+The current broker work is still admission-only. The following operator-facing contracts are documented but do not imply implementation of the corresponding privileged services:
+
+- [Broker signing-key custody contract](BROKER_KEY_CUSTODY.md): specifies the external KMS/HSM boundary, workload identity, rotation, revocation, outage behavior, and acceptance evidence. No production KMS/HSM signer is integrated.
+- [Broker recovery and quarantine operator runbook](BROKER_RECOVERY_OPERATOR_RUNBOOK.md): defines safe evidence preservation, inspection, quarantine, cleanup authorization, and admission-resume rules. No recovery worker, quarantine controller, cleanup executor, or reconciliation API is deployed.
+
+Software-only implementation and CI work may proceed against these contracts. Real Linux/KVM enforcement, Firecracker lifecycle, network isolation, process/resource cleanup, and host quarantine enforcement remain deferred to dedicated practical validation. Do not mark those gates complete based on mocks, unit tests, or CI.
