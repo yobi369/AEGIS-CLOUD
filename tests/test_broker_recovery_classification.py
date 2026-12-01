@@ -1,4 +1,5 @@
 """Unit tests for fail-closed broker recovery evidence classification."""
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -19,6 +20,8 @@ def observation(**overrides):
         "state": BrokerJobState.QUEUED,
         "dispatch_intent_present": False,
         "expected_host_ref": "host-test-01",
+        "checked_at": datetime.now(UTC),
+        "evidence_max_age_seconds": 60,
     }
     values.update(overrides)
     return RecoveryObservation(**values)
@@ -34,6 +37,7 @@ def terminal_evidence(obs, **overrides):
         "independent_observer": True,
         "integrity_verified": True,
         "resource_absence_confirmed": True,
+        "observed_at": obs.checked_at or datetime.now(UTC),
     }
     values.update(overrides)
     return TerminalRecoveryEvidence(**values)
@@ -183,3 +187,56 @@ def test_terminal_evidence_cannot_claim_completion_without_dispatch_intent():
 def test_terminal_evidence_rejects_malformed_host_reference():
     with pytest.raises(ValueError):
         terminal_evidence(observation(), host_ref="../untrusted-host")
+
+
+
+def test_terminal_evidence_older_than_freshness_window_requires_review():
+    obs = observation(
+        state=BrokerJobState.SUCCEEDED,
+        dispatch_intent_present=True,
+        launch_attempt_id=uuid4(),
+    )
+    evidence = terminal_evidence(
+        obs, observed_at=obs.checked_at - timedelta(seconds=61)
+    )
+    obs = obs.model_copy(update={"terminal_evidence": evidence})
+    assert classify_recovery_observation(obs) == RecoveryDisposition.REVIEW_REQUIRED
+
+
+def test_terminal_evidence_from_the_future_requires_review():
+    obs = observation(
+        state=BrokerJobState.SUCCEEDED,
+        dispatch_intent_present=True,
+        launch_attempt_id=uuid4(),
+    )
+    evidence = terminal_evidence(
+        obs, observed_at=obs.checked_at + timedelta(seconds=1)
+    )
+    obs = obs.model_copy(update={"terminal_evidence": evidence})
+    assert classify_recovery_observation(obs) == RecoveryDisposition.REVIEW_REQUIRED
+
+
+def test_terminal_evidence_requires_timezone_aware_timestamps():
+    obs = observation(
+        state=BrokerJobState.SUCCEEDED,
+        dispatch_intent_present=True,
+        launch_attempt_id=uuid4(),
+    )
+    evidence = terminal_evidence(
+        obs, observed_at=obs.checked_at.replace(tzinfo=None)
+    )
+    obs = obs.model_copy(update={"terminal_evidence": evidence})
+    assert classify_recovery_observation(obs) == RecoveryDisposition.REVIEW_REQUIRED
+
+
+def test_terminal_evidence_requires_a_trusted_evaluation_timestamp():
+    obs = observation(
+        state=BrokerJobState.SUCCEEDED,
+        dispatch_intent_present=True,
+        launch_attempt_id=uuid4(),
+    )
+    evidence = terminal_evidence(obs)
+    obs = obs.model_copy(
+        update={"checked_at": None, "terminal_evidence": evidence}
+    )
+    assert classify_recovery_observation(obs) == RecoveryDisposition.REVIEW_REQUIRED
