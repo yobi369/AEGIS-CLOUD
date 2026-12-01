@@ -297,10 +297,16 @@ def test_tap_sysfs_symlink_is_followed_only_inside_sysfs_root(tmp_path):
 
 def test_tap_sysfs_symlink_escape_is_incomplete(tmp_path):
     paths, roots = make_paths(tmp_path)
+    sysfs_root = tmp_path / "sys"
+    tap_root = sysfs_root / "class" / "net"
+    tap_root.mkdir(parents=True)
     outside = tmp_path / "outside-tap"
     outside.mkdir()
     (outside / "tun_flags").write_text("0x1001", encoding="ascii")
-    (roots["sys-net"] / "tap-escape").symlink_to(outside)
+    (tap_root / "tap-escape").symlink_to(outside)
+    paths = LinuxRecoveryInventoryPaths(
+        **{**vars(paths), "tap_device_root": tap_root}
+    )
 
     probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
         RecoveryProbeKind.TAP_DEVICES
