@@ -149,12 +149,12 @@ def _accepted_result(
     )
 
 
-def _reconcile_uncertain_delivery(
+def _lookup_matching_record(
     request: BrokerJobRequest,
     *,
     session_factory: SessionFactory,
-) -> BrokerIPCSubmissionResult:
-    """Read the committed record in a fresh session; never re-admit or retry."""
+):
+    """Read and fingerprint-check the tenant-scoped reservation in a fresh session."""
     try:
         with session_factory() as session:
             record = SqlBrokerJobStore(session).get_by_idempotency_key(
@@ -163,17 +163,30 @@ def _reconcile_uncertain_delivery(
             )
     except Exception as exc:
         raise BrokerDeliveryUnknown(
-            "broker acknowledgement was lost and durable reconciliation is unavailable"
+            "durable broker reservation lookup is unavailable"
         ) from exc
 
     if record is None:
-        raise BrokerDeliveryUnknown(
-            "broker acknowledgement was lost; no committed reservation is currently visible"
-        )
+        raise BrokerDeliveryUnknown("no committed broker reservation is currently visible")
     if record.request_fingerprint != broker_request_fingerprint(request):
         raise BrokerIdempotencyConflict(
             "broker idempotency key is already bound to a different request"
         )
+    return record
+
+
+def _reconcile_uncertain_delivery(
+    request: BrokerJobRequest,
+    *,
+    session_factory: SessionFactory,
+) -> BrokerIPCSubmissionResult:
+    """Resolve uncertain delivery from durable state; never re-admit or retry."""
+    try:
+        record = _lookup_matching_record(request, session_factory=session_factory)
+    except BrokerDeliveryUnknown as exc:
+        raise BrokerDeliveryUnknown(
+            "broker acknowledgement was lost and durable reconciliation is unavailable"
+        ) from exc
     return BrokerIPCSubmissionResult(
         tenant_id=record.tenant_id,
         request_id=record.request_id,
@@ -183,6 +196,35 @@ def _reconcile_uncertain_delivery(
         revision=record.revision,
         disposition=BrokerIPCDisposition.RECONCILED,
         reconciled_after_lost_ack=True,
+    )
+
+
+def _verify_acknowledged_delivery(
+    response: dict[str, Any],
+    request: BrokerJobRequest,
+    *,
+    session_factory: SessionFactory,
+) -> BrokerIPCSubmissionResult:
+    """Cross-check a broker acknowledgement against the committed SQL reservation."""
+    acknowledgement = _accepted_result(response, request)
+    record = _lookup_matching_record(request, session_factory=session_factory)
+    if (
+        record.job_id != acknowledgement.job_id
+        or record.request_id != acknowledgement.request_id
+        or record.revision < acknowledgement.revision
+    ):
+        raise BrokerDeliveryUnknown(
+            "broker acknowledgement does not match the committed reservation"
+        )
+    return BrokerIPCSubmissionResult(
+        tenant_id=record.tenant_id,
+        request_id=record.request_id,
+        idempotency_key=record.idempotency_key,
+        job_id=record.job_id,
+        state=record.state,
+        revision=record.revision,
+        disposition=acknowledgement.disposition,
+        reconciled_after_lost_ack=False,
     )
 
 
@@ -247,7 +289,7 @@ def submit_broker_request(
                 ):
                     raise BrokerIPCProtocolError("broker rejection response schema is invalid")
                 raise BrokerIPCRejected(response["code"])
-            return _accepted_result(response, request)
+            return _verify_acknowledged_delivery(\n                response, request, session_factory=session_factory\n            )
         except BrokerIPCRejected:
             raise
         except (OSError, TimeoutError, BrokerIPCProtocolError):
