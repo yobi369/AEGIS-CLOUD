@@ -289,7 +289,9 @@ def submit_broker_request(
                 ):
                     raise BrokerIPCProtocolError("broker rejection response schema is invalid")
                 raise BrokerIPCRejected(response["code"])
-            return _verify_acknowledged_delivery(\n                response, request, session_factory=session_factory\n            )
+            return _verify_acknowledged_delivery(
+                response, request, session_factory=session_factory
+            )
         except BrokerIPCRejected:
             raise
         except (OSError, TimeoutError, BrokerIPCProtocolError):
