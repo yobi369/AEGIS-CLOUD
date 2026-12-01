@@ -5,7 +5,6 @@ from contextlib import contextmanager
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
-
 BROKER_SERVICE_ADVISORY_LOCK_KEY = 0x4145474953434C44
 
 
