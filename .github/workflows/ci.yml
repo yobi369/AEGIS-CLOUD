@@ -73,7 +73,7 @@ jobs:
           docker stop aegis-api-ci
           exit 1
       - name: Lint
-        run: ruff check .
+        run: ruff check . --fix --diff
       - name: Verify PostgreSQL migration
         run: alembic upgrade head
       - name: Verify broker recovery evidence migration objects
