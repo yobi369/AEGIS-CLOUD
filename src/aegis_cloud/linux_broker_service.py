@@ -193,7 +193,9 @@ def _load_service_config() -> LinuxBrokerServiceConfig:
         try:
             allowed_gids = tuple(int(part.strip(), 10) for part in raw_gids.split(","))
         except ValueError as exc:
-            raise RuntimeError("AEGIS_BROKER_ALLOWED_GIDS must be comma-separated integers") from exc
+            raise RuntimeError(
+                "AEGIS_BROKER_ALLOWED_GIDS must be comma-separated integers"
+            ) from exc
 
     try:
         return LinuxBrokerServiceConfig(
