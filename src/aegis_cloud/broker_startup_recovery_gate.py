@@ -53,7 +53,7 @@ def inspect_broker_startup_recovery(session: Session) -> BrokerStartupRecoveryRe
     to repair it automatically.
     """
     jobs_checked = session.scalar(select(func.count()).select_from(BrokerJob)) or 0
-    blocked: dict[tuple[UUID, UUID], BrokerStartupRecoveryBlock] = {}
+    blocked: dict[tuple[str, str], BrokerStartupRecoveryBlock] = {}
 
     uncertain_rows = session.execute(
         select(BrokerJob.tenant_id, BrokerJob.id, BrokerJob.state).where(
@@ -61,7 +61,7 @@ def inspect_broker_startup_recovery(session: Session) -> BrokerStartupRecoveryRe
         )
     ).all()
     for tenant_id, job_id, state in uncertain_rows:
-        blocked[(tenant_id, job_id)] = BrokerStartupRecoveryBlock(
+        blocked[(str(tenant_id), str(job_id))] = BrokerStartupRecoveryBlock(
             tenant_id=str(tenant_id),
             job_id=str(job_id),
             state=state,
@@ -92,7 +92,7 @@ def inspect_broker_startup_recovery(session: Session) -> BrokerStartupRecoveryRe
 
     ordered = tuple(
         blocked[key]
-        for key in sorted(blocked, key=lambda item: (str(item[0]), str(item[1])))
+        for key in sorted(blocked)
     )
     return BrokerStartupRecoveryReport(
         ready=not ordered,
