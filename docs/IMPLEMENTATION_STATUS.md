@@ -92,7 +92,7 @@ Do not deploy this foundation as a production security service until deployment 
 
 Host broker security contract (design only): [Host runtime broker security contract](HOST_BROKER_SECURITY_CONTRACT.md).
 
-Non-privileged broker protocol, SQL authorization, Linux IPC socket adapter, and bounded admission-only service: `aegis_cloud.host_broker_protocol`, `aegis_cloud.sql_broker_authorization`, `aegis_cloud.sql_broker_replay_store`, `aegis_cloud.broker_ipc_protocol`, `aegis_cloud.linux_broker_ipc_server`, and `aegis_cloud.linux_broker_service`. The service authenticates and durably admits requests only; it has no dispatch, host mutation, or privileged operations.
+Non-privileged broker protocol, SQL authorization, Linux IPC socket adapter, and bounded admission-only service: `aegis_cloud.host_broker_protocol`, `aegis_cloud.sql_broker_authorization`, `aegis_cloud.sql_broker_replay_store`, `aegis_cloud.broker_ipc_protocol`, `aegis_cloud.linux_broker_ipc_server`, and `aegis_cloud.linux_broker_service`. The service authenticates and durably admits requests only; it has no dispatch, host mutation, or privileged operations. Startup now includes a read-only fail-closed gate that refuses to accept work while uncertain broker jobs exist; it does not reconcile or clear them.
 
 Broker job-state and idempotency contract: [Broker job-state and idempotency](BROKER_JOB_STATE_IDEMPOTENCY.md).
 
