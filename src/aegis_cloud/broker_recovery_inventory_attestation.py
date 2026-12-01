@@ -269,6 +269,7 @@ class Ed25519BrokerRecoveryInventoryVerifier:
         expected_job_id: UUID,
         expected_launch_attempt_id: UUID,
         expected_host_ref: str,
+        expected_observer_id: str,
         expected_challenge: UUID,
         challenge_store: RecoveryInventoryChallengeStore,
         now: datetime | None = None,
@@ -294,6 +295,7 @@ class Ed25519BrokerRecoveryInventoryVerifier:
             and attestation.job_id == expected_job_id
             and attestation.launch_attempt_id == expected_launch_attempt_id
             and attestation.host_ref == expected_host_ref
+            and attestation.observer_id == expected_observer_id
         )
         if not expected_identity:
             raise BrokerRecoveryAttestationError(
