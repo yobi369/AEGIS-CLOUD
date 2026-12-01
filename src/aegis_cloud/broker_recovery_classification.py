@@ -3,6 +3,7 @@
 This module classifies durable facts only. It does not probe hosts, acquire leases,
 change job state, launch work, or authorize reconciliation.
 """
+from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import UUID
 
@@ -32,6 +33,7 @@ class TerminalRecoveryEvidence(BaseModel):
     independent_observer: bool
     integrity_verified: bool
     resource_absence_confirmed: bool
+    observed_at: datetime
 
 
 class RecoveryObservation(BaseModel):
@@ -48,6 +50,8 @@ class RecoveryObservation(BaseModel):
         default=None, min_length=1, max_length=128,
         pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$",
     )
+    checked_at: datetime | None = None
+    evidence_max_age_seconds: int = Field(default=60, ge=1, le=3600, strict=True)
     host_observation_available: bool = False
     active_resource_observed: bool = False
     terminal_evidence: TerminalRecoveryEvidence | None = None
@@ -92,6 +96,22 @@ def classify_recovery_observation(
         evidence = observation.terminal_evidence
         if evidence is None or observation.launch_attempt_id is None:
             return RecoveryDisposition.REVIEW_REQUIRED
+        if observation.checked_at is None:
+            return RecoveryDisposition.REVIEW_REQUIRED
+        if (
+            observation.checked_at.tzinfo is None
+            or evidence.observed_at.tzinfo is None
+            or observation.checked_at.utcoffset() is None
+            or evidence.observed_at.utcoffset() is None
+        ):
+            return RecoveryDisposition.REVIEW_REQUIRED
+        age_seconds = (
+            observation.checked_at.astimezone(UTC)
+            - evidence.observed_at.astimezone(UTC)
+        ).total_seconds()
+        if age_seconds < 0 or age_seconds > observation.evidence_max_age_seconds:
+            return RecoveryDisposition.REVIEW_REQUIRED
+
         identity_matches = (
             observation.dispatch_intent_present
             and observation.expected_host_ref is not None
