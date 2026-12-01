@@ -46,6 +46,15 @@ class SqlBrokerRecoveryLeaseStore:
             expires_at=row.expires_at,
         )
 
+    @staticmethod
+    def _validate_fencing_token(fencing_token: int) -> None:
+        if (
+            isinstance(fencing_token, bool)
+            or not isinstance(fencing_token, int)
+            or fencing_token <= 0
+        ):
+            raise BrokerRecoveryLeaseError("fencing token must be a positive integer")
+
     def acquire(
         self,
         *,
@@ -100,6 +109,7 @@ class SqlBrokerRecoveryLeaseStore:
         return self._record(row) if row is not None else None
 
     def renew(
+        self._validate_fencing_token(fencing_token)
         self,
         *,
         tenant_id: UUID,
@@ -138,6 +148,7 @@ class SqlBrokerRecoveryLeaseStore:
         return self._record(result) if result is not None else None
 
     def release(
+        self._validate_fencing_token(fencing_token)
         self,
         *,
         tenant_id: UUID,
