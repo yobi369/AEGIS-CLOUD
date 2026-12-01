@@ -86,6 +86,7 @@ Implemented:
   writes, rollback coupling, and launch-attempt-bound event retries; verified passing in Python 3.11 and 3.12 CI.
 - PostgreSQL 16 recovery-lease tests for competing claims, expiry takeover, fencing,
   renewal/release, and stale-owner rejection; verified passing in Python 3.11 and 3.12 CI.
+- Signed, freshness-bounded Ed25519 host resource-inventory attestation verifier with job/attempt/host/observer binding, one-time challenge consumption, required probe coverage, and explicit ambiguous-ownership reporting. This verifies supplied evidence only; no collector or cleanup action is included.
 - Pure recovery evidence classifier and unit tests for undispatched, indeterminate,
   active-resource, and identity-bound terminal evidence outcomes; verified passing in
   Python 3.11 and 3.12 CI.
@@ -95,7 +96,7 @@ Implemented:
 Not implemented:
 - Broker restart scanner or recovery worker.
 - Host quarantine controller.
-- Resource inventory and ownership attestation.
+- Production resource inventory collector, observer key custody/rotation, and independently deployed challenge store.
 - Reconciliation evidence ledger or privileged host probes.
 - Restart recovery worker, host quarantine controller, resource inventory, Firecracker process management, or production execution. The separate admission-only IPC daemon is not a recovery worker.
 
