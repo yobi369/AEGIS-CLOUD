@@ -13,11 +13,15 @@ import os
 import re
 import stat
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
 from aegis_cloud.broker_recovery_inventory_attestation import (
     MAX_RECOVERY_INVENTORY_RESOURCES_PER_PROBE,
+    BrokerRecoveryInventoryAttestation,
+    RecoveryInventorySigner,
+    create_broker_recovery_inventory_attestation,
     RecoveryInventoryProbe,
     RecoveryInventoryResource,
     RecoveryProbeKind,
@@ -144,6 +148,38 @@ class LinuxRecoveryInventoryCollector:
             self._probe(RecoveryProbeKind.JOB_DIRECTORIES, job_directories, job_error),
             self._probe(RecoveryProbeKind.WRITABLE_OVERLAYS, overlays, overlay_error),
         )
+
+    def collect_for_job(
+        self,
+        *,
+        tenant_id: UUID,
+        job_id: UUID,
+        launch_attempt_id: UUID,
+    ) -> tuple[RecoveryInventoryProbe, ...]:
+        """Keep target-job resources and unknown ownership; omit known unrelated jobs."""
+        probes = self.collect()
+        target = (tenant_id, job_id, launch_attempt_id)
+        filtered = []
+        for probe in probes:
+            resources = []
+            for resource in probe.resources:
+                owner = (
+                    resource.owner_tenant_id,
+                    resource.owner_job_id,
+                    resource.owner_launch_attempt_id,
+                )
+                if all(value is not None for value in owner) and owner != target:
+                    continue
+                resources.append(resource)
+            filtered.append(
+                RecoveryInventoryProbe(
+                    kind=probe.kind,
+                    complete=probe.complete,
+                    resources=tuple(resources),
+                    error_code=probe.error_code,
+                )
+            )
+        return tuple(filtered)
 
     def _probe(self, kind, resources, error_code):
         return RecoveryInventoryProbe(
@@ -471,3 +507,64 @@ class LinuxRecoveryInventoryCollector:
             return resources[: self._limit], "resource_limit_exceeded"
         except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
             return resources[: self._limit], "overlay_inventory_incomplete"
+
+
+
+class LinuxRecoveryObserver:
+    """Bind a read-only collector and signer to deployment-pinned host identity."""
+
+    def __init__(
+        self,
+        *,
+        collector: LinuxRecoveryInventoryCollector,
+        signer: RecoveryInventorySigner,
+        observer_id: str,
+        key_id: str,
+        host_ref: str,
+    ) -> None:
+        if not observer_id or len(observer_id) > 120:
+            raise ValueError("recovery observer ID is invalid")
+        if not key_id or len(key_id) > 120:
+            raise ValueError("recovery observer key ID is invalid")
+        if not host_ref or len(host_ref) > 160:
+            raise ValueError("recovery observer host reference is invalid")
+        self._collector = collector
+        self._signer = signer
+        self._observer_id = observer_id
+        self._key_id = key_id
+        self._host_ref = host_ref
+
+    def attest(
+        self,
+        *,
+        tenant_id: UUID,
+        job_id: UUID,
+        launch_attempt_id: UUID,
+        challenge: UUID,
+    ) -> BrokerRecoveryInventoryAttestation:
+        """Collect and sign one challenge-bound, target-job inventory.
+
+        The challenge must come from the authenticated recovery coordinator.
+        This method does not fetch challenges, submit attestations, mutate host
+        resources, or authorize recovery transitions.
+        """
+        probes = self._collector.collect_for_job(
+            tenant_id=tenant_id,
+            job_id=job_id,
+            launch_attempt_id=launch_attempt_id,
+        )
+        observed_at = datetime.now(UTC)
+        issued_at = datetime.now(UTC)
+        return create_broker_recovery_inventory_attestation(
+            tenant_id=tenant_id,
+            job_id=job_id,
+            launch_attempt_id=launch_attempt_id,
+            host_ref=self._host_ref,
+            observer_id=self._observer_id,
+            key_id=self._key_id,
+            challenge=challenge,
+            probes=probes,
+            signer=self._signer,
+            observed_at=observed_at,
+            issued_at=issued_at,
+        )
