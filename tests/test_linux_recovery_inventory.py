@@ -73,7 +73,8 @@ def test_collects_all_six_namespaces_and_process_start_identity(tmp_path):
     process.mkdir()
     # /proc/PID/stat: fields after the final ')' start with field 3;
     # starttime is field 22, i.e. offset 19 in that remainder.
-    (process / "stat").write_text("4242 (a process name) S " + " ".join(["0"] * 19 + ["9001"]), encoding="ascii")
+    (process / "cgroup").write_text("0::/aegis.slice/job-a\\n", encoding="ascii")
+    (process / "stat").write_text("4242 (a process name) S " + " ".join(["0"] * 18 + ["9001"]), encoding="ascii")
 
     (roots["netns"] / "ns-a").touch()
     write_owner(roots["netns-meta"] / "ns-a.json")
