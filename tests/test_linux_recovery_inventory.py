@@ -1,6 +1,7 @@
 """Tests for read-only Linux recovery inventory collection."""
 
 import json
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -313,3 +314,21 @@ def test_tap_sysfs_symlink_escape_is_incomplete(tmp_path):
     ]
     assert not probe.complete
     assert probe.error_code == "tap_inventory_incomplete"
+
+@pytest.mark.parametrize("uid", [-1, True, "1000"])
+def test_rejects_invalid_expected_broker_uid(tmp_path, uid):
+    paths, _ = make_paths(tmp_path)
+    with pytest.raises(ValueError, match="expected_broker_uid"):
+        LinuxRecoveryInventoryCollector(paths, expected_broker_uid=uid)
+
+
+def test_collects_with_explicit_broker_uid(tmp_path):
+    paths, _ = make_paths(tmp_path)
+    uid = os.geteuid()
+    probes = LinuxRecoveryInventoryCollector(
+        paths,
+        expected_broker_uid=uid,
+        expected_metadata_uid=uid,
+    ).collect()
+    assert len(probes) == len(RecoveryProbeKind)
+    assert all(probe.complete for probe in probes)
