@@ -115,8 +115,20 @@ def send_response(connection, payload):
     connection.sendall(len(body).to_bytes(4, "big") + body)
 
 
-def test_client_returns_strict_acceptance_receipt(tmp_path):
+def test_client_returns_strict_acceptance_receipt(db_session, tmp_path):
+    tenant = Organization(name=f"ipc acknowledged tenant {uuid4()}")
+    db_session.add(tenant)
+    db_session.flush()
     request = make_request()
+    request = request.model_copy(
+        update={
+            "envelope": request.envelope.model_copy(update={"tenant_id": tenant.id}),
+            "job": request.job.model_copy(update={"tenant_id": tenant.id}),
+        }
+    )
+    reservation = SqlBrokerJobStore(db_session).reserve(request)
+    db_session.commit()
+    factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
     path = tmp_path / "broker.sock"
 
     def respond(connection, received):
@@ -126,10 +138,10 @@ def test_client_returns_strict_acceptance_receipt(tmp_path):
             {
                 "status": "accepted",
                 "request_id": str(request.envelope.request_id),
-                "job_id": str(uuid4()),
+                "job_id": str(reservation.job_id),
                 "disposition": "created",
-                "state": "queued",
-                "revision": 1,
+                "state": "accepted",
+                "revision": 0,
             },
         )
 
@@ -137,14 +149,14 @@ def test_client_returns_strict_acceptance_receipt(tmp_path):
     result = submit_broker_request(
         request,
         socket_path=path,
-        session_factory=lambda: pytest.fail("acknowledged request must not query reconciliation"),
+        session_factory=factory,
         expected_broker_uid=os.getuid(),
     )
     thread.join(timeout=2)
     assert not thread.is_alive()
     assert not failures
-    assert result.state == BrokerJobState.QUEUED
-    assert result.revision == 1
+    assert result.state == BrokerJobState.ACCEPTED
+    assert result.revision == 0
     assert result.disposition == BrokerIPCDisposition.CREATED
     assert result.reconciled_after_lost_ack is False
 
