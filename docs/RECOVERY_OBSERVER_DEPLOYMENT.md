@@ -41,7 +41,9 @@ Each ownership metadata file must contain exactly these JSON fields:
       "host_ref": "stable-host-reference"
     }
 
-Metadata files must be regular files, owned by the configured expected metadata UID, no more than 4 KiB, and not group/world writable. The observer service account should have read-only access to the roots and metadata; it must not own or mutate the broker resource directories.
+Metadata files must be regular files, owned by the configured expected metadata UID, no more than 4 KiB, and not group/world writable. Broker-owned roots (cgroup subtree, namespace root and its metadata root, TAP metadata root, job root, and overlay root) must be owned by the configured expected broker UID and not group/world writable. Procfs and the sysfs network-device root are kernel-managed and are checked for safe path/link behavior rather than broker ownership. The observer service account should have read-only access to the roots and metadata; it must not own or mutate the broker resource directories.
+
+Configure expected_metadata_uid and expected_broker_uid explicitly in production. Both default to the effective UID for development/tests; a non-root observer reading root-owned broker resources should set both to the UID that owns those resources (commonly 0), and the service must still have read-only access.
 
 Missing metadata does not make a resource disappear. The collector emits the resource with unknown ownership, and the verifier marks the inventory ownership as ambiguous. Malformed metadata, symlinks, unreadable roots, process membership changes, and read races produce incomplete probes.
 
