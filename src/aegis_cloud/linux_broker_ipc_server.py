@@ -192,11 +192,17 @@ def open_linux_broker_listener(
     try:
         listener.bind(os.fspath(path))
         bound = True
-        os.chmod(path, 0o660)
         path_info = os.stat(path, follow_symlinks=False)
         if not stat.S_ISSOCK(path_info.st_mode):
             raise BrokerIPCProtocolError("broker IPC path is not a socket")
         identity = (path_info.st_dev, path_info.st_ino)
+        os.chmod(path, 0o660)
+        secured_info = os.stat(path, follow_symlinks=False)
+        if (
+            not stat.S_ISSOCK(secured_info.st_mode)
+            or (secured_info.st_dev, secured_info.st_ino) != identity
+        ):
+            raise BrokerIPCProtocolError("broker IPC socket path changed during setup")
         listener.listen(backlog)
         yield listener
     finally:
