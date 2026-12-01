@@ -280,8 +280,15 @@ capability set, filesystem/kernel hardening, and a restricted address-family
 policy. Operational health/metrics integration, host quarantine, resource
 inventory, restart reconciliation, and privileged resource setup remain
 unimplemented. A lost response after a successful commit is an
-uncertain-delivery case; the caller must reconcile the durable job record rather
-than assume that no reservation occurred.
+uncertain-delivery case. The API-side `linux_broker_ipc_client.submit_broker_request`
+helper authenticates the broker's kernel-reported UID before sending, validates
+the bounded acknowledgement, and, after any uncertain write/read outcome, opens
+a fresh database session and looks up the exact tenant + idempotency key. It
+compares the canonical request fingerprint and returns the existing durable job
+receipt only on an exact match. Explicit rejection and pre-send connection failure
+are not treated as uncertain delivery. A missing record or unavailable database
+raises `BrokerDeliveryUnknown`; the helper never retries admission or consumes
+another nonce. A timeout is not permission to resubmit a host action.
 
 ### Signed host preflight evidence
 
