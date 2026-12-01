@@ -13,7 +13,7 @@ The LinuxRecoveryInventoryCollector reads six explicitly configured broker-owned
 5. Broker job directories.
 6. Writable overlay files/directories.
 
-It does not execute shell commands, signal processes, create/remove resources, change permissions, mount namespaces, modify cgroups, or perform cleanup. It returns typed probes for the existing signed inventory attestation module. The caller must still supply the outstanding tenant/job/attempt/host identity and one-time challenge, sign the canonical payload, and submit it to the independent verifier.
+It does not execute shell commands, signal processes, create/remove resources, change permissions, mount namespaces, modify cgroups, or perform cleanup. It returns typed probes for the existing signed inventory attestation module. collect_for_job filters resources whose complete owner identity proves they belong to a different job; resources with incomplete ownership and resources for the target job with a mismatched host identity remain in the inventory and therefore fail closed. LinuxRecoveryObserver binds the collector and signer to deployment-pinned observer_id, key_id, and host_ref, then signs a challenge-bound target-job inventory. The authenticated coordinator must still fetch and supply the challenge and submit the signed result to the independent verifier.
 
 ## Expected root layout
 
@@ -43,7 +43,7 @@ Each ownership metadata file must contain exactly these JSON fields:
       "host_ref": "stable-host-reference"
     }
 
-Metadata files must be regular files, owned by the configured expected metadata UID, no more than 4 KiB, and not group/world writable. Broker-owned roots (cgroup subtree, namespace root and its metadata root, TAP metadata root, job root, and overlay root) must be owned by the configured expected broker UID and not group/world writable. Procfs and the sysfs network-device root are kernel-managed and are checked for safe path/link behavior rather than broker ownership. The observer service account should have read-only access to the roots and metadata; it must not own or mutate the broker resource directories.
+Metadata files must be regular files, owned by the configured expected metadata UID, no more than 4 KiB, and not group/world writable. Broker-owned roots (cgroup subtree, namespace root and its metadata root, TAP metadata root, job root, and overlay root) must be owned by the configured expected broker UID and not group/world writable. Procfs and the sysfs network-device root are kernel-managed and are checked for safe path/link behavior rather than broker ownership. Individual broker-owned cgroup/job/overlay directories and network namespace handles are also checked for broker ownership and no group/world write access. Resource identifiers include a readable label plus a digest of the observed device/inode/type identity so same-named recreated resources do not collapse into one identity. The observer service account should have read-only access to the roots and metadata; it must not own or mutate the broker resource directories.
 
 Configure expected_metadata_uid and expected_broker_uid explicitly in production. Both default to the effective UID for development/tests; a non-root observer reading root-owned broker resources should set both to the UID that owns those resources (commonly 0), and the service must still have read-only access.
 
@@ -52,6 +52,8 @@ Missing metadata does not make a resource disappear. The collector emits the res
 ## Fail-closed and resource bounds
 
 - Exactly one probe is returned for each of the six required namespaces.
+- Nested cgroup resource IDs preserve the full relative path and include a stable filesystem identity digest.
+- TAP sysfs links are followed only when their resolved target remains inside the configured sysfs root.
 - Each probe is bounded by the attestation model's 256-resource maximum.
 - Directory enumeration stops after the configured bound plus one entry.
 - Process membership, procfs metadata, and ownership metadata reads are size-bounded.
