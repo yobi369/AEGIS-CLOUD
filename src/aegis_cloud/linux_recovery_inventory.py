@@ -182,6 +182,16 @@ class LinuxRecoveryInventoryCollector:
             raise ValueError("resource name is not a safe bounded identifier")
         return value
 
+    def _resource_path(self, value: str) -> str:
+        parts = value.split("/")
+        if (
+            len(value) > 256
+            or not parts
+            or any(_RESOURCE_NAME.fullmatch(part) is None for part in parts)
+        ):
+            raise ValueError("resource path is not a safe bounded identifier")
+        return value
+
     def _read_owner(self, metadata_path: Path) -> _Owner:
         flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
         flags |= getattr(os, "O_NOFOLLOW", 0)
@@ -250,7 +260,7 @@ class LinuxRecoveryInventoryCollector:
                 if not directory.is_dir():
                     continue
                 relative = directory.relative_to(self._paths.cgroup_root).as_posix()
-                resource_id = self._resource_name(relative.replace("/", ":"))
+                resource_id = self._resource_path(relative)
                 owner = self._owner_or_unknown(directory / _OWNER_METADATA)
                 procs_file = directory / "cgroup.procs"
                 if not procs_file.is_file() or procs_file.is_symlink():
