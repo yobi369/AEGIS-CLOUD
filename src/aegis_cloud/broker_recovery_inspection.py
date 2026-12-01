@@ -33,7 +33,7 @@ def broker_recovery_report_payload(
                     {
                         "tenant_id": item.tenant_id,
                         "job_id": item.job_id,
-                        "status": "valid" if verification.valid else "invalid",
+                        "status": ("empty" if verification.records_checked == 0 else "valid") if verification.valid else "invalid",
                         "records_checked": verification.records_checked,
                         "broken_sequence": verification.broken_sequence,
                         "reason": verification.reason,
