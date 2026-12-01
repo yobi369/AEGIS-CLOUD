@@ -166,7 +166,12 @@ def test_client_uses_durable_lookup_after_lost_ack(db_session, tmp_path):
     path = tmp_path / "broker.sock"
 
     thread, failures = start_fake_broker(path, lambda _connection, _request: None)
-    result = submit_broker_request(\n        request,\n        socket_path=path,\n        session_factory=factory,\n        expected_broker_uid=os.getuid(),\n    )
+    result = submit_broker_request(
+        request,
+        socket_path=path,
+        session_factory=factory,
+        expected_broker_uid=os.getuid(),
+    )
     thread.join(timeout=2)
     assert not thread.is_alive()
     assert not failures
@@ -216,7 +221,12 @@ def test_client_detects_idempotency_fingerprint_conflict(db_session, tmp_path):
     thread, failures = start_fake_broker(path, lambda _connection, _request: None)
 
     with pytest.raises(BrokerIdempotencyConflict, match="different request"):
-        submit_broker_request(\n            conflicting,\n            socket_path=path,\n            session_factory=factory,\n            expected_broker_uid=os.getuid(),\n        )
+        submit_broker_request(
+            conflicting,
+            socket_path=path,
+            session_factory=factory,
+            expected_broker_uid=os.getuid(),
+        )
     thread.join(timeout=2)
     assert not thread.is_alive()
     assert not failures
