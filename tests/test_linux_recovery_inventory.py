@@ -414,3 +414,14 @@ def test_group_writable_overlay_file_is_incomplete(tmp_path):
     ]
     assert not probe.complete
     assert probe.error_code == "overlay_inventory_incomplete"
+
+def test_resource_identity_distinguishes_same_label_on_distinct_objects(tmp_path):
+    paths, _ = make_paths(tmp_path)
+    first = tmp_path / "first-resource"
+    second = tmp_path / "second-resource"
+    first.touch()
+    second.touch()
+    collector = LinuxRecoveryInventoryCollector(paths)
+    assert collector._stable_resource_id("same-label", first) != (
+        collector._stable_resource_id("same-label", second)
+    )
