@@ -349,7 +349,9 @@ def test_trusted_signing_key_is_bound_to_expected_observer_identity(recovery_con
             )
         }
     )
-    with pytest.raises(BrokerRecoveryAttestationError, match="not trusted for this observer"):
+    with pytest.raises(
+        BrokerRecoveryAttestationError, match="not trusted for this observer"
+    ):
         wrong_binding.verify(
             attestation,
             expected_tenant_id=context["tenant_id"],
