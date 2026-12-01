@@ -17,7 +17,7 @@ from aegis_cloud.broker_recovery_inventory_attestation import (
 )
 
 
-class TestSigner:
+class FakeSigner:
     def __init__(self, private_key):
         self.private_key = private_key
 
@@ -113,7 +113,7 @@ def create_attestation(context, *, probes=None, observed_at=None, issued_at=None
         challenge=context["challenge"],
         probes=probes
         or make_probes(),
-        signer=TestSigner(context["private_key"]),
+        signer=FakeSigner(context["private_key"]),
         observed_at=observed_at,
         issued_at=issued_at,
         expires_at=expires_at,
