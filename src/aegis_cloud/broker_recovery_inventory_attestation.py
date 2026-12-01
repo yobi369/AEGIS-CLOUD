@@ -200,7 +200,10 @@ def canonical_recovery_inventory_payload(
 ) -> bytes:
     """Serialize every identity, timestamp, probe and resource claim deterministically."""
     probe_kinds = [probe.kind for probe in probes]
-    if len(probe_kinds) != len(_REQUIRED_PROBES) or set(probe_kinds) != _REQUIRED_PROBES:
+    if (
+        len(probe_kinds) != len(_REQUIRED_PROBES)
+        or set(probe_kinds) != _REQUIRED_PROBES
+    ):
         raise BrokerRecoveryAttestationError(
             "recovery inventory must include exactly one of each required probe kind"
         )
