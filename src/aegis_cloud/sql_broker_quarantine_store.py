@@ -19,6 +19,7 @@ from aegis_cloud.broker_quarantine_model import (
 )
 from aegis_cloud.broker_recovery_evidence_model import BrokerRecoveryEvidence
 from aegis_cloud.broker_recovery_lease_model import BrokerRecoveryLease
+from aegis_cloud.sql_broker_recovery_evidence_store import SqlBrokerRecoveryEvidenceStore
 
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 _REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$")
@@ -141,6 +142,23 @@ class SqlBrokerQuarantineStore:
             raise BrokerQuarantineError("broker job was not found for this tenant")
         if job.state != BrokerJobState.INDETERMINATE.value:
             raise BrokerQuarantineError("quarantine recommendation requires an indeterminate job")
+
+        verification = SqlBrokerRecoveryEvidenceStore(self._session).verify(
+            tenant_id=tenant_id, job_id=job_id
+        )
+        if not verification.valid:
+            raise BrokerQuarantineError("recovery evidence hash chain is invalid")
+        latest_evidence = self._session.scalar(
+            select(BrokerRecoveryEvidence)
+            .where(
+                BrokerRecoveryEvidence.tenant_id == tenant_id,
+                BrokerRecoveryEvidence.job_id == job_id,
+            )
+            .order_by(BrokerRecoveryEvidence.sequence.desc())
+            .limit(1)
+        )
+        if latest_evidence is None or latest_evidence.id != evidence_record_id:
+            raise BrokerQuarantineError("quarantine recommendation requires latest job evidence")
 
         evidence = self._session.scalar(
             select(BrokerRecoveryEvidence).where(
@@ -335,6 +353,11 @@ class SqlBrokerQuarantineStore:
         if lease is None:
             raise BrokerQuarantineError("a current recovery lease fence is required")
 
+        verification = SqlBrokerRecoveryEvidenceStore(self._session).verify(
+            tenant_id=tenant_id, job_id=case.job_id
+        )
+        if not verification.valid:
+            raise BrokerQuarantineError("recovery evidence hash chain is invalid")
         evidence = self._session.scalar(
             select(BrokerRecoveryEvidence).where(
                 BrokerRecoveryEvidence.id == case.evidence_record_id,
