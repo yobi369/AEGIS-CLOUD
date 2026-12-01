@@ -1,7 +1,6 @@
 """End-to-end tests for broker IPC admission, commit and lost-ack recovery."""
 
 import os
-import socket
 import time
 from datetime import UTC, datetime, timedelta
 from threading import Event, Thread
@@ -10,7 +9,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from aegis_cloud.broker_job_state import BrokerIPCDisposition if False else BrokerJobState
+from aegis_cloud.broker_job_state import BrokerJobState
 from aegis_cloud.host_broker_protocol import BrokerAuthorizationEnvelope, BrokerJobRequest
 from aegis_cloud.linux_broker_ipc_client import (
     BrokerIPCDisposition,
@@ -63,7 +62,9 @@ def make_request(tenant_id):
     )
 
 
-def run_service_for_request(monkeypatch, tmp_path, engine, request, *, lose_ack=False, ambiguous_commit=False):
+def run_service_for_request(
+    monkeypatch, tmp_path, engine, request, *, lose_ack=False, ambiguous_commit=False
+):
     import aegis_cloud.linux_broker_ipc_server as server_module
 
     factory_class = Session
