@@ -1,8 +1,7 @@
 """Bounded local broker IPC framing and peer-identity policy primitives.
 
-This module does not create sockets or read operating-system peer credentials.
-A future Unix-domain socket adapter must obtain SO_PEERCRED from the kernel
-and pass those values to validate_broker_peer before parsing a request.
+The Linux socket adapter obtains SO_PEERCRED from the kernel and passes those
+values to validate_broker_peer before parsing any request bytes.
 """
 
 import json
