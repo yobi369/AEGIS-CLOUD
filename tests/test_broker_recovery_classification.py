@@ -18,6 +18,7 @@ def observation(**overrides):
         "job_id": uuid4(),
         "state": BrokerJobState.QUEUED,
         "dispatch_intent_present": False,
+        "expected_host_ref": "host-test-01",
     }
     values.update(overrides)
     return RecoveryObservation(**values)
@@ -115,6 +116,7 @@ def test_terminal_state_requires_identity_bound_independent_evidence(state):
         {"tenant_id": uuid4()},
         {"job_id": uuid4()},
         {"launch_attempt_id": uuid4()},
+        {"host_ref": "different-host"},
         {"independent_observer": False},
         {"integrity_verified": False},
         {"terminal_state": BrokerJobState.FAILED},
@@ -154,3 +156,30 @@ def test_terminal_state_without_evidence_requires_review():
 def test_recovery_observation_rejects_unknown_fields():
     with pytest.raises(ValueError):
         observation(untrusted_instruction="execute this")
+
+
+
+def test_terminal_evidence_requires_a_durable_expected_host_binding():
+    obs = observation(
+        state=BrokerJobState.SUCCEEDED,
+        dispatch_intent_present=True,
+        launch_attempt_id=uuid4(),
+        expected_host_ref=None,
+    )
+    obs = obs.model_copy(update={"terminal_evidence": terminal_evidence(obs)})
+    assert classify_recovery_observation(obs) == RecoveryDisposition.REVIEW_REQUIRED
+
+
+def test_terminal_evidence_cannot_claim_completion_without_dispatch_intent():
+    obs = observation(
+        state=BrokerJobState.SUCCEEDED,
+        dispatch_intent_present=False,
+        launch_attempt_id=uuid4(),
+    )
+    obs = obs.model_copy(update={"terminal_evidence": terminal_evidence(obs)})
+    assert classify_recovery_observation(obs) == RecoveryDisposition.REVIEW_REQUIRED
+
+
+def test_terminal_evidence_rejects_malformed_host_reference():
+    with pytest.raises(ValueError):
+        terminal_evidence(observation(), host_ref="../untrusted-host")
