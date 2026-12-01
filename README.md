@@ -53,6 +53,8 @@ See:
 - [Threat model](docs/THREAT_MODEL.md)
 - [Development plan](docs/DEVELOPMENT_PLAN.md)
 - [Production deployment boundary](docs/PRODUCTION_DEPLOYMENT.md)
+- [Broker recovery planning policy](docs/BROKER_RECOVERY_PLANNING_POLICY.md)
+- [Broker quarantine and release authorization](docs/BROKER_QUARANTINE_AUTHORIZATION.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 
@@ -60,7 +62,7 @@ See:
 
 **Stage:** v0.1 secure foundation in progress.
 
-The current working line extends the FastAPI control plane with tenant-scoped operator authorization, PostgreSQL broker admission and replay protection, recovery leases and evidence ledgers, signed checkpoints, bounded IPC parsing, request-body limits, and production API hardening. CI verifies PostgreSQL 16 migrations and tests on Python 3.11 and 3.12, and builds and smoke-tests a restricted non-root API container. These controls are still a foundation, not a production security certification. No broker daemon, Firecracker process lifecycle, host resource mutation, recovery worker, production KMS/HSM adapter, or provider-backed WORM archive is deployed; real host execution remains disabled. See [implementation status](docs/IMPLEMENTATION_STATUS.md) and the [production deployment boundary](docs/PRODUCTION_DEPLOYMENT.md) for verified scope and remaining gates.
+The current working line extends the FastAPI control plane with tenant-scoped operator authorization, PostgreSQL broker admission and replay protection, recovery leases and evidence ledgers, signed inventory verification, bounded IPC parsing, request-body limits, and production API hardening. An admission-only broker daemon and systemd service template exist; they do not dispatch workloads or mutate host resources. Software-only recovery planning and PostgreSQL quarantine-case/release-authorization persistence are being added, but no production recovery worker, quarantine enforcement controller, privileged executor, Firecracker process lifecycle, production KMS/HSM adapter, or provider-backed WORM archive is deployed. A quarantine release record changes database state only; it does not unisolate a host. CI must execute the PostgreSQL integration tests before these additions can be considered validated. Real host execution remains disabled. See [implementation status](docs/IMPLEMENTATION_STATUS.md), the [recovery planning policy](docs/BROKER_RECOVERY_PLANNING_POLICY.md), the [quarantine authorization boundary](docs/BROKER_QUARANTINE_AUTHORIZATION.md), and the [production deployment boundary](docs/PRODUCTION_DEPLOYMENT.md).
 
 ## License
 
