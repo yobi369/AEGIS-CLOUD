@@ -2,7 +2,6 @@
 
 import json
 import socket
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Thread
 from uuid import uuid4
@@ -12,7 +11,6 @@ from sqlalchemy.orm import sessionmaker
 
 from aegis_cloud.broker_ipc_protocol import (
     decode_broker_request_frame,
-    encode_broker_request_frame,
 )
 from aegis_cloud.broker_job_state import BrokerIdempotencyConflict, BrokerJobState
 from aegis_cloud.host_broker_protocol import BrokerAuthorizationEnvelope, BrokerJobRequest
@@ -161,7 +159,7 @@ def test_client_uses_durable_lookup_after_lost_ack(db_session, tmp_path):
     assert result.state == BrokerJobState.ACCEPTED
 
 
-def test_client_does_not_assume_missing_record_means_safe_retry(tmp_path):
+def test_client_does_not_assume_missing_record_means_safe_retry(db_session, tmp_path):
     request = make_request()
     path = tmp_path / "broker.sock"
     thread, failures = start_fake_broker(path, lambda _connection, _request: None)
@@ -169,7 +167,7 @@ def test_client_does_not_assume_missing_record_means_safe_retry(tmp_path):
         submit_broker_request(
             request,
             socket_path=path,
-            session_factory=lambda: pytest.fail("no session needed for missing record test"),
+            session_factory=sessionmaker(bind=db_session.get_bind(), expire_on_commit=False),
         )
     thread.join(timeout=2)
     assert not thread.is_alive()
