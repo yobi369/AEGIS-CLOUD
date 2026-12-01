@@ -108,6 +108,8 @@ def test_service_bounds_concurrency_and_drains_accepted_clients(monkeypatch, tmp
 
         # With both slots occupied, further clients remain in the kernel backlog.
         stop_event.set()
+        # Let the accept loop observe shutdown while both worker slots are occupied.
+        time.sleep(0.1)
         release_workers.set()
         worker.join(timeout=3)
         assert not worker.is_alive(), "service failed to drain accepted clients"
