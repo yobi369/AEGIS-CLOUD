@@ -282,7 +282,9 @@ class LinuxRecoveryInventoryCollector:
         try:
             prefix = self._paths.cgroup_procfs_prefix.rstrip("/")
             for relative, (owner, procs_file) in cgroup_owners.items():
-                expected_cgroup = f"{prefix}/{relative}" if prefix else f"/{relative}"
+                expected_cgroup = (
+                    f"{prefix}/{relative}" if prefix else f"/{relative}"
+                )
                 pids = self._read_bounded_ascii(
                     procs_file, self._limit * 12
                 ).splitlines()
@@ -332,7 +334,9 @@ class LinuxRecoveryInventoryCollector:
                 if not tun_flags.is_file():
                     continue
                 name = self._resource_name(entry.name)
-                owner = self._owner_or_unknown(self._paths.tap_metadata_root / f"{name}.json")
+                owner = self._owner_or_unknown(
+                    self._paths.tap_metadata_root / f"{name}.json"
+                )
                 resources.append(owner.resource(resource_id=name))
                 if len(resources) > self._limit:
                     return resources[: self._limit], "resource_limit_exceeded"
@@ -354,6 +358,8 @@ class LinuxRecoveryInventoryCollector:
                 if len(resources) > self._limit:
                     return resources[: self._limit], "resource_limit_exceeded"
             return resources, None
+        except _InventoryLimitExceeded:
+            return resources[: self._limit], "resource_limit_exceeded"
         except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
             return resources[: self._limit], missing_code
 
