@@ -8,6 +8,7 @@ from threading import Event, Lock, Thread
 
 import pytest
 
+from aegis_cloud.broker_service_lock import BrokerServiceLockLost
 from aegis_cloud.linux_broker_service import (
     LinuxBrokerServiceConfig,
     run_linux_broker_service,
@@ -72,6 +73,7 @@ def test_service_bounds_concurrency_and_drains_accepted_clients(monkeypatch, tmp
     )
     results = []
     failures = []
+    liveness_checks = []
 
     def run():
         try:
@@ -81,6 +83,7 @@ def test_service_bounds_concurrency_and_drains_accepted_clients(monkeypatch, tmp
                     stop_event=stop_event,
                     session_factory=lambda: pytest.fail("mock handler must not open a DB session"),
                     admission_dependencies=lambda _session: {},
+                    liveness_check=lambda: liveness_checks.append(True),
                 )
             )
         except Exception as exc:  # surfaced in the test thread
@@ -119,6 +122,7 @@ def test_service_bounds_concurrency_and_drains_accepted_clients(monkeypatch, tmp
         assert results[0].admitted_requests == 2
         assert results[0].rejected_connections == 0
         assert maximum_active <= config.max_workers
+        assert liveness_checks
     finally:
         stop_event.set()
         release_workers.set()
@@ -144,3 +148,24 @@ def test_service_refuses_preexisting_socket_path(tmp_path):
             admission_dependencies=lambda _session: {},
         )
     assert socket_path.read_text(encoding="utf-8") == "do not replace"
+
+
+def test_service_stops_and_removes_socket_when_singleton_lock_is_lost(tmp_path):
+    socket_path = tmp_path / "broker.sock"
+
+    def lost_lock():
+        raise BrokerServiceLockLost("test lock loss")
+
+    with pytest.raises(BrokerServiceLockLost, match="test lock loss"):
+        run_linux_broker_service(
+            config=LinuxBrokerServiceConfig(
+                socket_path=socket_path,
+                expected_uid=os.getuid(),
+            ),
+            stop_event=Event(),
+            session_factory=lambda: pytest.fail("must not open database"),
+            admission_dependencies=lambda _session: {},
+            liveness_check=lost_lock,
+        )
+
+    assert not socket_path.exists()
