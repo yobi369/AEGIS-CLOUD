@@ -9,7 +9,11 @@ from aegis_cloud.broker_quarantine_model import (
     BrokerQuarantineCase,
     BrokerQuarantineReleaseAuthorization,
 )
-from aegis_cloud.broker_recovery_evidence_model import BrokerRecoveryEvidence
+from aegis_cloud.sql_broker_recovery_evidence_store import (
+    RecoveryEvidenceInput,
+    RecoveryEvidenceType,
+    SqlBrokerRecoveryEvidenceStore,
+)
 from aegis_cloud.broker_recovery_lease_model import BrokerRecoveryLease
 from aegis_cloud.models import Organization
 from aegis_cloud.sql_broker_quarantine_store import (
@@ -42,16 +46,12 @@ def make_quarantine_context(session):
         )
     )
     session.flush()
-    evidence_id = uuid4()
-    evidence_hash = "b" * 64
-    session.add(
-        BrokerRecoveryEvidence(
-            id=evidence_id,
-            tenant_id=tenant_id,
-            job_id=job_id,
-            sequence=1,
+    evidence = SqlBrokerRecoveryEvidenceStore(session).append(
+        tenant_id=tenant_id,
+        job_id=job_id,
+        evidence=RecoveryEvidenceInput(
             evidence_key=uuid4(),
-            evidence_type="resource_inventory",
+            evidence_type=RecoveryEvidenceType.RESOURCE_INVENTORY,
             launch_attempt_id=attempt_id,
             source_ref="observer:host-17",
             observed_at=now,
@@ -61,10 +61,7 @@ def make_quarantine_context(session):
                 "ownership_ambiguous": True,
                 "all_resources_match_job": False,
             },
-            previous_hash="0" * 64,
-            record_hash=evidence_hash,
-            created_at=now,
-        )
+        ),
     )
     session.flush()
     return {
