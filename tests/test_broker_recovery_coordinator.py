@@ -4,7 +4,10 @@ from uuid import uuid4
 import pytest
 
 from aegis_cloud.broker_job_state import BrokerJobState
-from aegis_cloud.broker_recovery_classification import RecoveryObservation
+from aegis_cloud.broker_recovery_classification import (
+    RecoveryObservation,
+    TerminalRecoveryEvidence,
+)
 from aegis_cloud.broker_recovery_coordinator import (
     RecoveryPlanAction,
     plan_broker_recovery,
@@ -126,3 +129,37 @@ def test_no_recovery_plan_enables_privileged_side_effects():
             plan.may_clear_quarantine,
         )
     )
+
+def test_terminal_plan_requires_classifier_accepted_identity_bound_evidence():
+    observation = make_observation(
+        state=BrokerJobState.SUCCEEDED,
+        checked_at=datetime.now(UTC),
+        host_observation_available=False,
+        active_resource_observed=False,
+    )
+    evidence = TerminalRecoveryEvidence(
+        tenant_id=observation.tenant_id,
+        job_id=observation.job_id,
+        launch_attempt_id=observation.launch_attempt_id,
+        host_ref=observation.expected_host_ref,
+        terminal_state=BrokerJobState.SUCCEEDED,
+        independent_observer=True,
+        integrity_verified=True,
+        resource_absence_confirmed=False,
+        observed_at=observation.checked_at - timedelta(seconds=2),
+    )
+    observation = observation.model_copy(update={"terminal_evidence": evidence})
+    plan = plan_broker_recovery(observation)
+    assert plan.action == RecoveryPlanAction.TERMINAL_EVIDENCE_ACCEPTED
+    assert plan.may_change_job_state is False
+    assert plan.may_delete_resources is False
+
+
+def test_future_dated_inventory_is_rejected():
+    observation = make_observation()
+    inventory = make_inventory(
+        observation,
+        observed_at=observation.checked_at + timedelta(seconds=1),
+    )
+    plan = plan_broker_recovery(observation, inventory=inventory)
+    assert plan.action == RecoveryPlanAction.MANUAL_REVIEW_REQUIRED
