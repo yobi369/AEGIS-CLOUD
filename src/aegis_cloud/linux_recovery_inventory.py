@@ -318,6 +318,7 @@ class LinuxRecoveryInventoryCollector:
                 self._paths.cgroup_root, expected_owner_uid=self._broker_uid
             )
             pending = list(root_entries)
+            discovered = len(pending)
             while pending:
                 directory = pending.pop(0)
                 if directory.is_symlink():
@@ -337,9 +338,13 @@ class LinuxRecoveryInventoryCollector:
                         resource_id=self._stable_resource_id(resource_id, directory)
                     )
                 )
-                pending.extend(
-                    self._entries(directory, expected_owner_uid=self._broker_uid)
+                children = self._entries(
+                    directory, expected_owner_uid=self._broker_uid
                 )
+                if discovered + len(children) > self._limit:
+                    return resources[: self._limit], owners, "resource_limit_exceeded"
+                discovered += len(children)
+                pending.extend(children)
                 if len(resources) > self._limit:
                     return resources[: self._limit], owners, "resource_limit_exceeded"
             return resources, owners, None
