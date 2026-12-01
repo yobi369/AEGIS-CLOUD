@@ -21,8 +21,9 @@ _UNCERTAIN_STATES = (
 
 
 class BrokerStartupRecoveryBlock(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
     """One durable job that prevents the admission service from starting."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     tenant_id: str
     job_id: str
@@ -31,8 +32,9 @@ class BrokerStartupRecoveryBlock(BaseModel):
 
 
 class BrokerStartupRecoveryReport(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
     """Read-only startup assessment; ready is true only when no uncertainty exists."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     ready: bool
     jobs_checked: int
