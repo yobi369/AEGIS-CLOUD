@@ -267,7 +267,9 @@ class LinuxRecoveryInventoryCollector:
                     raise OSError("cgroup process membership is unavailable")
                 owners[relative] = (owner, procs_file)
                 resources.append(owner.resource(resource_id=resource_id))
-                pending.extend(sorted(directory.iterdir(), key=lambda item: item.name))
+                pending.extend(
+                    self._entries(directory, expected_owner_uid=self._broker_uid)
+                )
                 if len(resources) > self._limit:
                     return resources[: self._limit], owners, "resource_limit_exceeded"
             return resources, owners, None
