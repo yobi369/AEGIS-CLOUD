@@ -119,17 +119,6 @@ def handle_linux_broker_connection(
         # This commit is the safety boundary: no success is acknowledged until
         # the nonce and durable job reservation are committed together.
         session.commit()
-
-        _send_response(
-            connection,
-            {
-                "status": "accepted",
-                "request_id": str(request.envelope.request_id),
-                "job_id": str(reservation.job_id),
-                "disposition": reservation.disposition.value,
-            },
-        )
-        return True
     except Exception:
         if session is not None:
             try:
@@ -144,6 +133,22 @@ def handle_linux_broker_connection(
         except (OSError, BrokerIPCProtocolError, TimeoutError):
             pass
         return False
+    else:
+        try:
+            _send_response(
+                connection,
+                {
+                    "status": "accepted",
+                    "request_id": str(request.envelope.request_id),
+                    "job_id": str(reservation.job_id),
+                    "disposition": reservation.disposition.value,
+                },
+            )
+            return True
+        except (OSError, BrokerIPCProtocolError, TimeoutError):
+            # The reservation is already committed. Do not send a second frame
+            # or imply rollback; the client must reconcile the durable job.
+            return False
     finally:
         if session is not None:
             try:
