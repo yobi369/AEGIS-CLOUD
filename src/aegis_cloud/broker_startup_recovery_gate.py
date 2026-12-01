@@ -70,24 +70,26 @@ def inspect_broker_startup_recovery(session: Session) -> BrokerStartupRecoveryRe
             reason="job_state_requires_recovery",
         )
 
-    queued_with_intent = session.execute(
+    jobs_with_dispatch_intent = session.execute(
         select(BrokerJob.tenant_id, BrokerJob.id, BrokerJob.state)
         .join(
             BrokerJobEvent,
             (BrokerJobEvent.tenant_id == BrokerJob.tenant_id)
             & (BrokerJobEvent.job_id == BrokerJob.id),
         )
-        .where(
-            BrokerJob.state == BrokerJobState.QUEUED.value,
-            BrokerJobEvent.event_type == "dispatch_intent_recorded",
-        )
+        .where(BrokerJobEvent.event_type == "dispatch_intent_recorded")
     ).all()
-    for tenant_id, job_id, state in queued_with_intent:
+    for tenant_id, job_id, state in jobs_with_dispatch_intent:
+        reason = (
+            "queued_job_has_dispatch_intent"
+            if state == BrokerJobState.QUEUED.value
+            else "dispatch_intent_requires_external_reconciliation"
+        )
         blocked[(tenant_id, job_id)] = BrokerStartupRecoveryBlock(
             tenant_id=tenant_id,
             job_id=job_id,
             state=state,
-            reason="queued_job_has_dispatch_intent",
+            reason=reason,
         )
 
     ordered = tuple(
