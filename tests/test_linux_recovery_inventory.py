@@ -332,3 +332,23 @@ def test_collects_with_explicit_broker_uid(tmp_path):
     ).collect()
     assert len(probes) == len(RecoveryProbeKind)
     assert all(probe.complete for probe in probes)
+
+
+def test_nested_cgroup_paths_keep_distinct_resource_identity(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    parent = roots["cgroups"] / "job-a"
+    child = parent / "worker"
+    child.mkdir(parents=True)
+    write_owner(parent / ".aegis-owner.json")
+    write_owner(child / ".aegis-owner.json")
+    (parent / "cgroup.procs").write_text("", encoding="ascii")
+    (child / "cgroup.procs").write_text("", encoding="ascii")
+
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.CGROUPS
+    ]
+    assert probe.complete
+    assert {resource.resource_id for resource in probe.resources} == {
+        "job-a",
+        "job-a/worker",
+    }
