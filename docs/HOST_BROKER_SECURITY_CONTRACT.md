@@ -275,9 +275,11 @@ The adapter never dispatches or executes a job.
 `linux_broker_service` module supplies the process loop with a fixed-size
 worker pool, bounded accept backpressure, per-connection database sessions,
 client timeouts, graceful signal-driven shutdown, and draining of accepted
-handlers. A systemd template applies a dedicated non-root identity, an empty
-capability set, filesystem/kernel hardening, and a restricted address-family
-policy. Operational health/metrics integration, host quarantine, resource
+handlers. The process holds a PostgreSQL session-level advisory singleton lock
+and checks its pinned backend PID during the accept loop; a lost/reconnected
+lock session stops the service. A systemd template applies a dedicated non-root
+identity, an empty capability set, filesystem/kernel hardening, and a restricted
+address-family policy. Operational health/metrics integration, host quarantine, resource
 inventory, restart reconciliation, and privileged resource setup remain
 unimplemented. A lost response after a successful commit is an
 uncertain-delivery case. The API-side `linux_broker_ipc_client.submit_broker_request`
