@@ -156,7 +156,7 @@ This contract does not implement or claim:
 - artifact collection or quarantine;
 - production response execution, rollback, or independent verification.
 
-The next implementation step is a supervised service lifecycle and stronger database concurrency/recovery tests. Host-mutating code must wait for a dedicated Linux/KVM environment and reviewed privilege design.
+A bounded, concurrent, gracefully stoppable admission-only service now wraps the socket adapter. It uses a fixed worker limit, accepts only while a worker slot is available, creates a fresh database session per connection, and drains accepted handlers on SIGTERM/SIGINT. A systemd hardening template and operations guidance are included. Stronger crash-recovery orchestration, health/metrics integration, and host-mutating code remain separate work; host mutation requires a dedicated Linux/KVM environment and reviewed privilege design.
 
 ### Implemented non-privileged protocol primitives
 
@@ -271,11 +271,15 @@ returns a bounded acceptance response. Admission or commit failure rolls back
 and returns a generic rejection; unauthenticated peers receive no response.
 The adapter never dispatches or executes a job.
 
-`serve_linux_broker_once` accepts one connection per call; a supervisor must
-provide the service loop, lifecycle, restart policy, health monitoring, and
-operational logging. The current adapter is sequential and does not implement
-concurrent worker management, systemd packaging, privileged resource setup,
-or a deployable broker daemon. A lost response after a successful commit is an
+`serve_linux_broker_once` remains a low-level single-connection helper. The
+`linux_broker_service` module supplies the process loop with a fixed-size
+worker pool, bounded accept backpressure, per-connection database sessions,
+client timeouts, graceful signal-driven shutdown, and draining of accepted
+handlers. A systemd template applies a dedicated non-root identity, an empty
+capability set, filesystem/kernel hardening, and a restricted address-family
+policy. Operational health/metrics integration, host quarantine, resource
+inventory, restart reconciliation, and privileged resource setup remain
+unimplemented. A lost response after a successful commit is an
 uncertain-delivery case; the caller must reconcile the durable job record rather
 than assume that no reservation occurred.
 
