@@ -148,7 +148,7 @@ def run_service_for_request(
     return result
 
 
-@pytest.mark.parametrize("failure_mode", ["lost_ack", "ambiguous_commit"])
+@pytest.mark.parametrize("failure_mode", ["normal", "lost_ack", "ambiguous_commit"])
 def test_real_broker_service_reconciles_committed_request_after_uncertain_outcome(
     monkeypatch, tmp_path, db_session, failure_mode
 ):
@@ -173,8 +173,13 @@ def test_real_broker_service_reconciles_committed_request_after_uncertain_outcom
     assert result.request_id == request.envelope.request_id
     assert result.idempotency_key == request.idempotency_key
     assert result.state == BrokerJobState.ACCEPTED
-    assert result.disposition == BrokerIPCDisposition.RECONCILED
-    assert result.reconciled_after_lost_ack is True
+    expected_disposition = (
+        BrokerIPCDisposition.CREATED
+        if failure_mode == "normal"
+        else BrokerIPCDisposition.RECONCILED
+    )
+    assert result.disposition == expected_disposition
+    assert result.reconciled_after_lost_ack is (failure_mode != "normal")
 
     with sessionmaker(bind=engine)() as verify_session:
         record = SqlBrokerJobStore(verify_session).get_by_idempotency_key(
