@@ -49,6 +49,21 @@ def test_lease_acquire_renew_release_and_fencing_takeover(db_session):
     assert first.fencing_token == 1
     db_session.commit()
 
+    with pytest.raises(BrokerRecoveryLeaseError, match="positive integer"):
+        store.renew(
+            tenant_id=tenant_id,
+            job_id=job_id,
+            owner_id=owner_a,
+            fencing_token=True,
+        )
+    with pytest.raises(BrokerRecoveryLeaseError, match="positive integer"):
+        store.release(
+            tenant_id=tenant_id,
+            job_id=job_id,
+            owner_id=owner_a,
+            fencing_token=0,
+        )
+
     assert store.acquire(tenant_id=tenant_id, job_id=job_id, owner_id=owner_b) is None
     renewed = store.renew(
         tenant_id=tenant_id,
