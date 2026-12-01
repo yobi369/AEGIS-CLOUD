@@ -3,9 +3,9 @@
 The gate reads PostgreSQL state only. It never probes, kills, adopts, launches,
 or cleans up host resources and never changes a job state.
 """
-from dataclasses import dataclass
 from uuid import UUID
 
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -22,8 +22,8 @@ _UNCERTAIN_STATES = (
 )
 
 
-@dataclass(frozen=True, slots=True)
-class BrokerStartupRecoveryBlock:
+class BrokerStartupRecoveryBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
     """One durable job that prevents the admission service from starting."""
 
     tenant_id: UUID
@@ -32,8 +32,8 @@ class BrokerStartupRecoveryBlock:
     reason: str
 
 
-@dataclass(frozen=True, slots=True)
-class BrokerStartupRecoveryReport:
+class BrokerStartupRecoveryReport(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
     """Read-only startup assessment; ready is true only when no uncertainty exists."""
 
     ready: bool
