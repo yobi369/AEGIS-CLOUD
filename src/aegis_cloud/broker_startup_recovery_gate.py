@@ -5,6 +5,7 @@ or cleans up host resources and never changes a job state.
 """
 
 from __future__ import annotations
+
 from dataclasses import dataclass
 from uuid import UUID
 
