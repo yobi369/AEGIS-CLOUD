@@ -78,6 +78,29 @@ def test_sql_store_reservation_is_stable_and_tenant_scoped(db_session):
     assert store.get(tenant_id=tenant_id, job_id=first.job_id).state == BrokerJobState.ACCEPTED
 
 
+def test_sql_store_reconciles_uncertain_delivery_by_tenant_scoped_key(db_session):
+    tenant_id = make_tenant(db_session)
+    other_tenant_id = make_tenant(db_session)
+    request = make_request(tenant_id)
+    store = SqlBrokerJobStore(db_session)
+    reservation = store.reserve(request)
+    db_session.commit()
+
+    # Simulate a fresh read after the submitting connection lost its acknowledgement.
+    recovered = SqlBrokerJobStore(db_session).get_by_idempotency_key(
+        tenant_id=tenant_id,
+        idempotency_key=request.idempotency_key,
+    )
+    assert recovered is not None
+    assert recovered.job_id == reservation.job_id
+    assert recovered.request_fingerprint == reservation.request_fingerprint
+    assert recovered.state == BrokerJobState.ACCEPTED
+    assert SqlBrokerJobStore(db_session).get_by_idempotency_key(
+        tenant_id=other_tenant_id,
+        idempotency_key=request.idempotency_key,
+    ) is None
+
+
 def test_sql_store_rejects_same_key_with_different_request(db_session):
     tenant_id = make_tenant(db_session)
     key = uuid4()
