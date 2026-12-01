@@ -1,7 +1,7 @@
 """Tests for PostgreSQL broker service singleton fencing."""
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine
 
 from aegis_cloud.broker_service_lock import (
     BrokerServiceAlreadyRunning,
