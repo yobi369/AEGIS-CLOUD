@@ -4,6 +4,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey  # noqa: F401
+from aegis_cloud.broker_host_quarantine_model import BrokerHostQuarantine  # noqa: F401
 from aegis_cloud.broker_authorization_nonce_model import BrokerAuthorizationNonce  # noqa: F401
 from aegis_cloud.broker_job_event_model import BrokerJobEvent  # noqa: F401
 from aegis_cloud.broker_job_persistence_model import BrokerJob  # noqa: F401
