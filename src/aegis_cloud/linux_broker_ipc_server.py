@@ -230,7 +230,8 @@ def serve_linux_broker_once(
     client_timeout_seconds: float = DEFAULT_CLIENT_TIMEOUT_SECONDS,
 ) -> bool:
     """Accept and process one connection; safe to call from a service loop."""
-    if listener.family != socket.AF_UNIX or listener.type & socket.SOCK_STREAM != socket.SOCK_STREAM:
+    is_stream_socket = listener.type & socket.SOCK_STREAM == socket.SOCK_STREAM
+    if listener.family != socket.AF_UNIX or not is_stream_socket:
         raise BrokerIPCProtocolError("broker IPC listener must be a Unix stream socket")
     connection, _ = listener.accept()
     with connection:
