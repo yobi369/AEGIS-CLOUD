@@ -1,6 +1,8 @@
 """Tests for signed broker recovery resource inventory attestations."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
@@ -16,6 +18,7 @@ from aegis_cloud.broker_recovery_inventory_attestation import (
     RecoveryInventoryResource,
     RecoveryProbeKind,
     SqlBrokerRecoveryInventoryChallengeStore,
+    TrustedRecoveryObserverKey,
     create_broker_recovery_inventory_attestation,
 )
 
@@ -51,7 +54,12 @@ def recovery_context():
     return {
         "private_key": private_key,
         "verifier": Ed25519BrokerRecoveryInventoryVerifier(
-            {"observer-key-1": public_key}
+            {
+                "observer-key-1": TrustedRecoveryObserverKey(
+                    observer_id="independent-host-observer",
+                    public_key=public_key,
+                )
+            }
         ),
         "tenant_id": uuid4(),
         "job_id": uuid4(),
@@ -276,6 +284,30 @@ def test_sql_challenge_store_commits_one_time_consumption(db_session):
     ) is True
 
 
+def test_sql_challenge_store_allows_only_one_concurrent_consumer(db_session):
+    engine = db_session.get_bind()
+    if engine.dialect.name != "postgresql":
+        pytest.skip("atomic recovery challenge consumption requires PostgreSQL")
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    store = SqlBrokerRecoveryInventoryChallengeStore(factory)
+    arguments = {
+        "scope_id": "broker-recovery:" + "d" * 64,
+        "key_id": "broker-recovery-inventory:" + "e" * 64,
+        "nonce": uuid4(),
+        "expires_at": datetime.now(UTC) + timedelta(minutes=2),
+    }
+    start = Barrier(2)
+
+    def consume_once():
+        start.wait(timeout=5)
+        return store.consume(**arguments)
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        outcomes = list(workers.map(lambda _index: consume_once(), range(2)))
+
+    assert sorted(outcomes) == [False, True]
+
+
 def test_naive_timestamps_are_rejected_before_signing(recovery_context):
     naive = datetime.now()
     with pytest.raises(BrokerRecoveryAttestationError, match="timezone-aware"):
@@ -326,3 +358,42 @@ def test_duplicate_probe_kinds_are_rejected(recovery_context):
     probes = make_probes()
     with pytest.raises(ValueError, match="duplicate probe kinds"):
         create_attestation(recovery_context, probes=probes + (probes[0],))
+
+
+
+def test_trusted_signing_key_is_bound_to_expected_observer_identity(recovery_context):
+    context = recovery_context
+    attestation = create_attestation(context)
+    wrong_binding = Ed25519BrokerRecoveryInventoryVerifier(
+        {
+            "observer-key-1": TrustedRecoveryObserverKey(
+                observer_id="different-observer",
+                public_key=context["private_key"].public_key().public_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PublicFormat.Raw,
+                ),
+            )
+        }
+    )
+    with pytest.raises(
+        BrokerRecoveryAttestationError, match="not trusted for this observer"
+    ):
+        wrong_binding.verify(
+            attestation,
+            expected_tenant_id=context["tenant_id"],
+            expected_job_id=context["job_id"],
+            expected_launch_attempt_id=context["attempt_id"],
+            expected_host_ref=context["host_ref"],
+            expected_observer_id="independent-host-observer",
+            expected_challenge=context["challenge"],
+            challenge_store=context["challenge_store"],
+            now=context["now"],
+        )
+
+
+def test_trusted_observer_key_requires_exact_ed25519_public_key_length():
+    with pytest.raises(ValidationError):
+        TrustedRecoveryObserverKey(
+            observer_id="independent-host-observer",
+            public_key=b"too-short",
+        )
