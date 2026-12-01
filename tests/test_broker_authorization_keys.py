@@ -9,11 +9,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from aegis_cloud.authorization import AuthorizationDenied
+from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
 from aegis_cloud.host_broker_protocol import (
     Ed25519AuthorizationVerifier,
     TrustedAuthorizationKey,
 )
-from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey
 from aegis_cloud.models import AuditRecord, Operator, Organization, OrganizationMembership
 from aegis_cloud.security import AuthenticatedOperator
 from aegis_cloud.sql_broker_authorization import (
