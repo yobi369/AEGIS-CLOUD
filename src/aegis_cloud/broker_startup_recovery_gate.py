@@ -11,7 +11,6 @@ from aegis_cloud.broker_job_event_model import BrokerJobEvent
 from aegis_cloud.broker_job_persistence_model import BrokerJob
 from aegis_cloud.broker_job_state import BrokerJobState
 
-
 _UNCERTAIN_STATES = (
     BrokerJobState.STARTING.value,
     BrokerJobState.RUNNING.value,
