@@ -246,3 +246,64 @@ def test_cgroup_procfs_prefix_rejects_parent_traversal(tmp_path):
                 "cgroup_procfs_prefix": "/aegis.slice/../other",
             }
         )
+
+
+def test_world_writable_broker_inventory_root_is_incomplete(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    (roots["netns"] / "ns-a").touch()
+    roots["netns"].chmod(0o777)
+
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.NETWORK_NAMESPACES
+    ]
+    assert not probe.complete
+    assert probe.error_code == "network_namespace_root_unavailable"
+
+
+def test_tap_sysfs_symlink_is_followed_only_inside_sysfs_root(tmp_path):
+    sysfs_root = tmp_path / "sys"
+    tap_root = sysfs_root / "class" / "net"
+    target = sysfs_root / "devices" / "virtual" / "net" / "tap-a"
+    metadata_root = tmp_path / "tap-meta"
+    tap_root.mkdir(parents=True)
+    target.mkdir(parents=True)
+    metadata_root.mkdir()
+    (target / "tun_flags").write_text("0x1001", encoding="ascii")
+    (tap_root / "tap-a").symlink_to(target)
+    write_owner(metadata_root / "tap-a.json")
+
+    roots = {}
+    for name in ("cgroups", "proc", "netns", "netns-meta", "jobs", "overlays"):
+        root = tmp_path / name
+        root.mkdir()
+        roots[name] = root
+    paths = LinuxRecoveryInventoryPaths(
+        cgroup_root=roots["cgroups"],
+        proc_root=roots["proc"],
+        network_namespace_root=roots["netns"],
+        network_namespace_metadata_root=roots["netns-meta"],
+        tap_device_root=tap_root,
+        tap_metadata_root=metadata_root,
+        job_directory_root=roots["jobs"],
+        writable_overlay_root=roots["overlays"],
+    )
+
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.TAP_DEVICES
+    ]
+    assert probe.complete
+    assert [resource.resource_id for resource in probe.resources] == ["tap-a"]
+
+
+def test_tap_sysfs_symlink_escape_is_incomplete(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    outside = tmp_path / "outside-tap"
+    outside.mkdir()
+    (outside / "tun_flags").write_text("0x1001", encoding="ascii")
+    (roots["sys-net"] / "tap-escape").symlink_to(outside)
+
+    probe = by_kind(LinuxRecoveryInventoryCollector(paths).collect())[
+        RecoveryProbeKind.TAP_DEVICES
+    ]
+    assert not probe.complete
+    assert probe.error_code == "tap_inventory_incomplete"
