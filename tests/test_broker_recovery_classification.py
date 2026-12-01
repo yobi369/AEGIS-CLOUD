@@ -240,3 +240,8 @@ def test_terminal_evidence_requires_a_trusted_evaluation_timestamp():
         update={"checked_at": None, "terminal_evidence": evidence}
     )
     assert classify_recovery_observation(obs) == RecoveryDisposition.REVIEW_REQUIRED
+
+
+def test_terminal_evidence_freshness_policy_cannot_be_relaxed():
+    with pytest.raises(ValueError):
+        observation(evidence_max_age_seconds=61)
