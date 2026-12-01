@@ -103,6 +103,12 @@ class LinuxRecoveryInventoryCollector:
             or expected_metadata_uid < 0
         ):
             raise ValueError("expected_metadata_uid must be a non-negative integer")
+        if expected_broker_uid is not None and (
+            isinstance(expected_broker_uid, bool)
+            or not isinstance(expected_broker_uid, int)
+            or expected_broker_uid < 0
+        ):
+            raise ValueError("expected_broker_uid must be a non-negative integer")
         self._paths = paths
         self._limit = max_resources_per_probe
         self._metadata_uid = (
