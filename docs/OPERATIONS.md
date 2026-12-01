@@ -67,7 +67,23 @@ aegis-admin revoke-agent --agent-id <AGENT_UUID>
 
 Revocation is idempotent. Once revoked, the agent token is rejected by the API. This command requires trusted local database access.
 
-## 8. Rotate an operator credential\n\n```bash\naegis-admin rotate-operator --operator-id <OPERATOR_UUID>\n```\n\nRotation atomically replaces the token digest while preserving the operator identity and organization memberships. The previous token stops authenticating after commit; the replacement is printed once. Rotation is refused for inactive or revoked operators.\n\n## 9. Revoke an operator credential\n\n```bash\naegis-admin revoke-operator --operator-id <OPERATOR_UUID>\n```\n\nRevocation sets the operator inactive and records its revocation timestamp. It is safe to repeat. All operator API authentication using that identity is rejected immediately after commit.\n\n## 10. Run the API
+## 8. Rotate an operator credential
+
+```bash
+aegis-admin rotate-operator --operator-id <OPERATOR_UUID>
+```
+
+Rotation atomically replaces the token digest while preserving the operator identity and organization memberships. The previous token stops authenticating after commit; the replacement is printed once. Rotation is refused for inactive or revoked operators.
+
+## 9. Revoke an operator credential
+
+```bash
+aegis-admin revoke-operator --operator-id <OPERATOR_UUID>
+```
+
+Revocation sets the operator inactive and records its revocation timestamp. It is safe to repeat. All operator API authentication using that identity is rejected immediately after commit.
+
+## 10. Run the API
 
 ```bash
 uvicorn aegis_cloud.main:app --host 127.0.0.1 --port 8000
