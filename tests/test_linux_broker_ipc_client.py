@@ -193,6 +193,37 @@ def test_client_uses_durable_lookup_after_lost_ack(db_session, tmp_path):
     assert result.state == BrokerJobState.ACCEPTED
 
 
+def test_client_rejects_acceptance_without_durable_database_record(db_session, tmp_path):
+    request = make_request()
+    path = tmp_path / "broker.sock"
+    thread, failures = start_fake_broker(
+        path,
+        lambda connection, _request: send_response(
+            connection,
+            {
+                "status": "accepted",
+                "request_id": str(request.envelope.request_id),
+                "job_id": str(uuid4()),
+                "disposition": "created",
+                "state": "accepted",
+                "revision": 0,
+            },
+        ),
+    )
+    with pytest.raises(BrokerDeliveryUnknown, match="no committed broker reservation"):
+        submit_broker_request(
+            request,
+            socket_path=path,
+            session_factory=sessionmaker(
+                bind=db_session.get_bind(), expire_on_commit=False
+            ),
+            expected_broker_uid=os.getuid(),
+        )
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+    assert not failures
+
+
 def test_client_does_not_assume_missing_record_means_safe_retry(db_session, tmp_path):
     request = make_request()
     path = tmp_path / "broker.sock"
