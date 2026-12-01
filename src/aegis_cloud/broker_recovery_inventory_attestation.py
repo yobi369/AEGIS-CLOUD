@@ -33,6 +33,8 @@ class RecoveryProbeKind(StrEnum):
 
 
 _REQUIRED_PROBES = frozenset(RecoveryProbeKind)
+MAX_RECOVERY_INVENTORY_RESOURCES_PER_PROBE = 256
+MAX_RECOVERY_INVENTORY_PAYLOAD_BYTES = 512 * 1024
 
 
 class RecoveryInventoryResource(BaseModel):
@@ -55,7 +57,9 @@ class RecoveryInventoryProbe(BaseModel):
 
     kind: RecoveryProbeKind
     complete: bool = Field(strict=True)
-    resources: tuple[RecoveryInventoryResource, ...] = ()
+    resources: tuple[RecoveryInventoryResource, ...] = Field(
+        default=(), max_length=MAX_RECOVERY_INVENTORY_RESOURCES_PER_PROBE
+    )
     error_code: str | None = Field(default=None, min_length=1, max_length=120)
 
     @model_validator(mode="after")
@@ -183,9 +187,14 @@ def canonical_recovery_inventory_payload(
             for probe in sorted(probes, key=lambda item: item.kind.value)
         ],
     }
-    return json.dumps(
+    encoded = json.dumps(
         payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True
     ).encode("ascii")
+    if len(encoded) > MAX_RECOVERY_INVENTORY_PAYLOAD_BYTES:
+        raise BrokerRecoveryAttestationError(
+            "recovery inventory payload exceeds the bounded size limit"
+        )
+    return encoded
 
 
 def create_broker_recovery_inventory_attestation(
