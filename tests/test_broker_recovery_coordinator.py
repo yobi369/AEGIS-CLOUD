@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from aegis_cloud.broker_job_state import BrokerJobState
 from aegis_cloud.broker_recovery_classification import (
@@ -9,6 +10,7 @@ from aegis_cloud.broker_recovery_classification import (
     TerminalRecoveryEvidence,
 )
 from aegis_cloud.broker_recovery_coordinator import (
+    RecoveryPlan,
     RecoveryPlanAction,
     plan_broker_recovery,
 )
@@ -163,3 +165,16 @@ def test_future_dated_inventory_is_rejected():
     )
     plan = plan_broker_recovery(observation, inventory=inventory)
     assert plan.action == RecoveryPlanAction.MANUAL_REVIEW_REQUIRED
+
+def test_recovery_plan_model_rejects_privileged_permissions():
+    observation = make_observation()
+    with pytest.raises(ValidationError):
+        RecoveryPlan(
+            action=RecoveryPlanAction.MANUAL_REVIEW_REQUIRED,
+            disposition=plan_broker_recovery(observation).disposition,
+            tenant_id=observation.tenant_id,
+            job_id=observation.job_id,
+            host_ref=observation.expected_host_ref,
+            reason_code="test",
+            may_delete_resources=True,
+        )
