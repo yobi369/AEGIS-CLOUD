@@ -5,7 +5,6 @@ from uuid import UUID, uuid4
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
-    ForeignKey,
     ForeignKeyConstraint,
     Index,
     String,
@@ -36,8 +35,14 @@ class BrokerQuarantineCase(Base):
             "tenant_id", "job_id", "launch_attempt_id",
             name="uq_broker_quarantine_case_attempt",
         ),
-        UniqueConstraint("tenant_id", "idempotency_key", name="uq_broker_quarantine_case_idempotency"),
-        CheckConstraint("status IN ('active', 'released')", name="ck_broker_quarantine_case_status"),
+        UniqueConstraint(
+            "tenant_id", "idempotency_key",
+            name="uq_broker_quarantine_case_idempotency",
+        ),
+        CheckConstraint(
+            "status IN ('active', 'released')",
+            name="ck_broker_quarantine_case_status",
+        ),
         CheckConstraint("length(evidence_hash) = 64", name="ck_broker_quarantine_evidence_hash"),
         Index("ix_broker_quarantine_case_host_status", "host_ref", "status"),
     )
