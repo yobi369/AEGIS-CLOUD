@@ -11,6 +11,7 @@ from aegis_cloud.broker_recovery_inventory_attestation import RecoveryProbeKind
 from aegis_cloud.linux_recovery_inventory import (
     LinuxRecoveryInventoryCollector,
     LinuxRecoveryInventoryPaths,
+    LinuxRecoveryObserver,
 )
 
 
@@ -425,3 +426,80 @@ def test_resource_identity_distinguishes_same_label_on_distinct_objects(tmp_path
     assert collector._stable_resource_id("same-label", first) != (
         collector._stable_resource_id("same-label", second)
     )
+
+
+def test_collect_for_job_filters_known_unrelated_resources_but_keeps_ambiguity(tmp_path):
+    paths, roots = make_paths(tmp_path)
+    target = owner_payload()
+    other = owner_payload()
+    for name, payload in (
+        ("target-ns", target),
+        ("other-ns", other),
+        ("wrong-host-ns", {**target, "host_ref": "different-host"}),
+    ):
+        (roots["netns"] / name).touch()
+        write_owner(roots["netns-meta"] / f"{name}.json", payload)
+    (roots["netns"] / "unknown-ns").touch()
+
+    probes = by_kind(
+        LinuxRecoveryInventoryCollector(paths).collect_for_job(
+            tenant_id=UUID(target["tenant_id"]),
+            job_id=UUID(target["job_id"]),
+            launch_attempt_id=UUID(target["launch_attempt_id"]),
+        )
+    )
+    resources = probes[RecoveryProbeKind.NETWORK_NAMESPACES].resources
+    assert {resource.resource_id for resource in resources} == {
+        "target-ns",
+        "wrong-host-ns",
+        "unknown-ns",
+    }
+    assert probes[RecoveryProbeKind.NETWORK_NAMESPACES].complete
+
+
+def test_linux_recovery_observer_signs_pinned_identity_and_job_inventory(tmp_path):
+    paths, _ = make_paths(tmp_path)
+    private_key = Ed25519PrivateKey.generate()
+
+    class TestSigner:
+        def sign(self, *, key_id: str, payload: bytes) -> bytes:
+            assert key_id == "observer-key-v1"
+            return private_key.sign(payload)
+
+    tenant_id, job_id, attempt_id, challenge = uuid4(), uuid4(), uuid4(), uuid4()
+    observer = LinuxRecoveryObserver(
+        collector=LinuxRecoveryInventoryCollector(paths),
+        signer=TestSigner(),
+        observer_id="observer-host-01",
+        key_id="observer-key-v1",
+        host_ref="host-ref-01",
+    )
+    attestation = observer.attest(
+        tenant_id=tenant_id,
+        job_id=job_id,
+        launch_attempt_id=attempt_id,
+        challenge=challenge,
+    )
+    assert attestation.tenant_id == tenant_id
+    assert attestation.job_id == job_id
+    assert attestation.launch_attempt_id == attempt_id
+    assert attestation.challenge == challenge
+    assert attestation.host_ref == "host-ref-01"
+    assert attestation.observer_id == "observer-host-01"
+    assert attestation.key_id == "observer-key-v1"
+
+    payload = canonical_recovery_inventory_payload(
+        tenant_id=attestation.tenant_id,
+        job_id=attestation.job_id,
+        launch_attempt_id=attestation.launch_attempt_id,
+        host_ref=attestation.host_ref,
+        observer_id=attestation.observer_id,
+        key_id=attestation.key_id,
+        challenge=attestation.challenge,
+        observed_at=attestation.observed_at,
+        issued_at=attestation.issued_at,
+        expires_at=attestation.expires_at,
+        probes=attestation.probes,
+    )
+    signature = base64.urlsafe_b64decode(attestation.signature + "==")
+    private_key.public_key().verify(signature, payload)
