@@ -57,12 +57,12 @@
 - [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.
 - [ ] A production response executor, external sandbox runtime, rollback, and independent post-action verification. The in-memory simulator is not a security isolation boundary.
 - [ ] Host-level verification that KVM, cgroups, seccomp, network controls, and resource limits are actually enforced; current probe output is diagnostic evidence, not attestation.
-- [ ] A privileged host broker, Firecracker VMM lifecycle, per-job namespaces/TAP devices, network policy enforcement, artifact quarantine, and verified teardown. The protocol package includes an Ed25519 verifier for caller-provisioned public keys and a PostgreSQL nonce store, but does not implement private signing-key custody, a production key-issuance/signing service, automated key rotation/recovery, OS peer authentication, Unix-domain IPC, daemon lifecycle, privileged helpers, or host mutation.
+- [ ] A privileged host executor, Firecracker VMM lifecycle, per-job namespaces/TAP devices, network policy enforcement, artifact quarantine, and verified teardown. The admission-only broker daemon, OS peer authentication, Unix-domain IPC, and systemd service template exist; they do not perform host mutation. Recovery observer signing now supports read-only systemd credentials, but this is not a KMS/HSM/TPM integration or a general broker-authorization signing service.
 - [ ] Alert retention controls, concurrent duplicate-detection hardening, and a dedicated alert evidence-retention policy.
 - [ ] Broader multi-signal correlation rules and calibrated severity/confidence.
 - [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
 - [ ] Rate limits, tenant quotas, and retention/deletion policies.
-- [ ] Production key custody and rotation, independently retained external checkpoints/WORM storage, restricted database roles, and independent audit export.
+- [ ] Production broker-authorization key custody/rotation through a reviewed KMS/HSM or equivalent, independently retained external checkpoints/WORM storage, restricted database roles, and independent audit export. Recovery-observer keys have a systemd-credential signer adapter; deployment and key-rotation drills remain outstanding.
 - [ ] Production PostgreSQL deployment, backup/restore drills, monitoring, and operational failover verification.
 - [ ] Edge-agent signing/mTLS, replay windows, and clock-skew policy.
 - [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.
@@ -92,11 +92,13 @@ Do not deploy this foundation as a production security service until deployment 
 
 Host broker security contract (design only): [Host runtime broker security contract](HOST_BROKER_SECURITY_CONTRACT.md).
 
-Non-privileged broker protocol, SQL authorization, Linux IPC socket adapter, and bounded admission-only service: `aegis_cloud.host_broker_protocol`, `aegis_cloud.sql_broker_authorization`, `aegis_cloud.sql_broker_replay_store`, `aegis_cloud.broker_ipc_protocol`, `aegis_cloud.linux_broker_ipc_server`, and `aegis_cloud.linux_broker_service`. The service authenticates and durably admits requests only; it has no dispatch, host mutation, or privileged operations. Startup now includes a read-only fail-closed gate that refuses to accept work while uncertain broker jobs exist; it does not reconcile or clear them. The service also holds a PostgreSQL advisory singleton lock and stops if its lock-owning database session changes. Signed host resource inventory verification is available in `aegis_cloud.broker_recovery_inventory_attestation`; it does not collect host state or authorize cleanup.
+Non-privileged broker protocol, SQL authorization, Linux IPC socket adapter, and bounded admission-only service: `aegis_cloud.host_broker_protocol`, `aegis_cloud.sql_broker_authorization`, `aegis_cloud.sql_broker_replay_store`, `aegis_cloud.broker_ipc_protocol`, `aegis_cloud.linux_broker_ipc_server`, and `aegis_cloud.linux_broker_service`. The service authenticates and durably admits requests only; it has no dispatch, host mutation, or privileged operations. Startup now includes a read-only fail-closed gate that refuses to accept work while uncertain broker jobs exist; it does not reconcile or clear them. The service also holds a PostgreSQL advisory singleton lock and stops if its lock-owning database session changes. Signed host resource inventory verification is available in `aegis_cloud.broker_recovery_inventory_attestation`; `aegis_cloud.linux_recovery_inventory` provides a read-only collector for the six required resource namespaces; and `aegis_cloud.systemd_recovery_signer` provides systemd-credential-backed Ed25519 signing. These are libraries, not an independently deployed observer service: they do not authorize cleanup, transition jobs, dispatch workloads, or prove real-host isolation.
 
 Broker job-state and idempotency contract: [Broker job-state and idempotency](BROKER_JOB_STATE_IDEMPOTENCY.md).
 
 Broker crash-recovery contract: [Broker crash recovery](BROKER_CRASH_RECOVERY_CONTRACT.md); includes a pure evidence classifier and PostgreSQL recovery lease coordination, but no recovery worker or host operations.
+
+Recovery observer: [Systemd credential-backed signing](RECOVERY_OBSERVER_KEY_CUSTODY.md) and [Linux inventory collector contract](RECOVERY_OBSERVER_DEPLOYMENT.md). The signer is host-local, not KMS/HSM custody; the collector is read-only library code, not a deployed service.
 
 - [x] SQLAlchemy-backed broker job persistence with tenant-scoped database uniqueness, stable idempotent retries, tenant-filtered reads, and revision-checked atomic state transitions; migration `0008_broker_jobs`.
 - [x] Append-only tenant/job-scoped dispatch-intent event ledger with unique event keys, launch-attempt binding, per-job sequence, and transactionally coupled `queued -> starting` transition; migration `0009_broker_job_events`. Verified passing in Python 3.11 and 3.12 CI.
@@ -131,7 +133,6 @@ Broker crash-recovery contract: [Broker crash recovery](BROKER_CRASH_RECOVERY_CO
 - [x] Production readiness now requires both a successful database query and exact equality between the deployed Alembic revision heads and the repository migration heads. Missing, stale, or unreadable schema state returns a generic 503 and does not disclose database details; current/stale schema tests passed in Python 3.11 and 3.12 CI.
 
 - [x] PostgreSQL-backed broker IPC end-to-end coverage now drives the actual Linux Unix-socket service and client together. It verifies normal committed acknowledgement, acknowledgement loss after commit, ambiguous database commit acknowledgement, and fresh-session idempotency reconciliation. The suite also covers bounded signed inventory payloads, atomic one-time recovery challenge consumption under concurrent callers, and tenant/job/attempt/host ownership binding. These tests passed on Python 3.11 and 3.12 in the end-to-end PR validation; no host dispatch or privileged execution is performed.
-
 
 ## Broker production-readiness boundaries
 

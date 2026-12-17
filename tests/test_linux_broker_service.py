@@ -92,13 +92,22 @@ def test_service_bounds_concurrency_and_drains_accepted_clients(monkeypatch, tmp
     worker = Thread(target=run, daemon=True)
     worker.start()
     deadline = time.monotonic() + 3
-    while not socket_path.exists() and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert socket_path.exists(), "service did not create its IPC socket"
-
     clients = []
     try:
-        for _ in range(5):
+        first_client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        while True:
+            if not worker.is_alive():
+                raise AssertionError("service exited before becoming ready")
+            try:
+                first_client.connect(str(socket_path))
+                clients.append(first_client)
+                break
+            except (ConnectionRefusedError, FileNotFoundError):
+                if time.monotonic() >= deadline:
+                    raise AssertionError("service did not begin listening") from None
+                time.sleep(0.01)
+
+        for _ in range(4):
             client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             client.connect(str(socket_path))
             clients.append(client)
