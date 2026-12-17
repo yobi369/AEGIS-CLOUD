@@ -187,7 +187,10 @@ PostgreSQL configuration. It emits a JSON report containing the affected job
 IDs, tenant IDs, states, and blocking reasons. Exit code `0` means the scan is
 clear, `2` means operator recovery review is required, and `1` means the scan
 could not be completed. This command is read-only and never probes or modifies
-host resources.
+host resources. For every blocked job it also recomputes the persisted evidence
+hash chain and reports `valid`, `empty`, `invalid`, or `unavailable`, including the first
+broken sequence when detected. A valid chain proves internal consistency only;
+it does not authenticate the evidence source or prove host state.
 
 A systemd example is provided at
 `deploy/systemd/aegis-host-broker.service`. It is a deployment template, not

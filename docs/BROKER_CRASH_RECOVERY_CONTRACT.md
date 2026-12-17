@@ -11,7 +11,7 @@ without a durable terminal result must be recorded as `indeterminate`.
 
 The current broker state graph freezes `indeterminate`: generic transitions cannot
 restart it, mark it successful, or claim termination. This is intentionally stricter
-than the future design. No automated recovery path currently releases this state. The `aegis-broker-recovery-check` CLI exposes blocked job IDs and reasons for operator review; it is read-only. A signed, freshness-bounded host inventory verifier now exists as a primitive, but no production collector, observer key service, or automated reconciliation worker is deployed.
+than the future design. No automated recovery path currently releases this state. The `aegis-broker-recovery-check` CLI exposes the startup gate's blocked job IDs and reasons for operator review; it is read-only. A signed, freshness-bounded host inventory verifier now exists as a primitive, but no production collector, observer key service, or automated reconciliation worker is deployed.
 
 ## Implemented evidence ledger boundary
 
