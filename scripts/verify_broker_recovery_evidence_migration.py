@@ -14,7 +14,7 @@ def main() -> int:
     engine = create_engine(database_url)
     checks = {
         "migration_head": """
-            SELECT version_num = '0015_scoped_broker_nonces'
+            SELECT version_num = '0016_broker_quarantine_cases'
             FROM alembic_version
         """,
         "broker_authorization_key_table": """
@@ -87,6 +87,55 @@ def main() -> int:
                 WHERE schemaname = 'public'
                   AND tablename = 'broker_authorization_nonces'
                   AND indexname = 'ix_broker_authorization_nonces_expires_at'
+            )
+        """,
+        "quarantine_case_table": """
+            SELECT to_regclass('public.broker_quarantine_cases') IS NOT NULL
+        """,
+        "quarantine_release_authorization_table": """
+            SELECT to_regclass('public.broker_quarantine_release_authorizations') IS NOT NULL
+        """,
+        "quarantine_case_attempt_unique": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'uq_broker_quarantine_case_attempt'
+                  AND conrelid = 'public.broker_quarantine_cases'::regclass
+                  AND contype = 'u'
+            )
+        """,
+        "quarantine_case_tenant_job_evidence_foreign_key": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'fk_broker_quarantine_case_tenant_job_evidence'
+                  AND conrelid = 'public.broker_quarantine_cases'::regclass
+                  AND contype = 'f'
+                  AND pg_get_constraintdef(oid) LIKE
+                    'FOREIGN KEY (tenant_id, job_id, evidence_record_id) '
+                    'REFERENCES broker_recovery_evidence(tenant_id, job_id, id)%'
+            )
+        """,
+        "evidence_tenant_job_id_unique_constraint": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'uq_broker_recovery_evidence_tenant_job_id'
+                  AND conrelid = 'public.broker_recovery_evidence'::regclass
+                  AND contype = 'u'
+            )
+        """,
+        "quarantine_authorization_case_foreign_key": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'fk_broker_quarantine_authorization_case'
+                  AND conrelid = 'public.broker_quarantine_release_authorizations'::regclass
+                  AND contype = 'f'
+            )
+        """,
+        "quarantine_authorization_id_unique": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'uq_broker_quarantine_authorization_id'
+                  AND conrelid = 'public.broker_quarantine_release_authorizations'::regclass
+                  AND contype = 'u'
             )
         """,
         "evidence_table": """
