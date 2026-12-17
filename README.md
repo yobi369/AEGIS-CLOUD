@@ -52,6 +52,7 @@ See:
 - [Architecture](docs/ARCHITECTURE.md)
 - [Threat model](docs/THREAT_MODEL.md)
 - [Development plan](docs/DEVELOPMENT_PLAN.md)
+- [Production deployment boundary](docs/PRODUCTION_DEPLOYMENT.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 
@@ -59,7 +60,7 @@ See:
 
 **Stage:** v0.1 secure foundation in progress.
 
-The `foundation/secure-service-skeleton` branch contains a FastAPI service, SQLAlchemy tenant/event models, an initial Alembic migration, hashed agent-token authentication, and an authenticated event-ingestion endpoint with transactional audit records. CI currently runs linting, migrations, and 12 automated tests against PostgreSQL 16 on Python 3.11 and 3.12. These are foundational controls, not a complete production identity or security system. PostgreSQL integration, operator provisioning, tamper-resistant audit, quotas, edge hardening, and PacketWhisperer integration remain outstanding. See [implementation status](docs/IMPLEMENTATION_STATUS.md) for the verified scope.
+The current working line extends the FastAPI control plane with tenant-scoped operator authorization, PostgreSQL broker admission and replay protection, recovery leases and evidence ledgers, signed checkpoints, bounded IPC parsing, request-body limits, and production API hardening. CI verifies PostgreSQL 16 migrations and tests on Python 3.11 and 3.12, and builds and smoke-tests a restricted non-root API container. These controls are still a foundation, not a production security certification. No broker daemon, Firecracker process lifecycle, host resource mutation, recovery worker, production KMS/HSM adapter, or provider-backed WORM archive is deployed; real host execution remains disabled. See [implementation status](docs/IMPLEMENTATION_STATUS.md) and the [production deployment boundary](docs/PRODUCTION_DEPLOYMENT.md) for verified scope and remaining gates.
 
 ## License
 

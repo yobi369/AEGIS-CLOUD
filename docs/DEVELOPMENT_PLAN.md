@@ -82,15 +82,24 @@ Acceptance:
 
 ## Milestone 5 — Isolated validation
 
+Architecture decision: [Disposable sandbox runtime](decisions/0001-disposable-sandbox-runtime.md). The selected high-assurance target is a disposable Firecracker microVM on dedicated KVM hosts behind a provider-neutral adapter. This is a design decision only; no external runtime is implemented.
+
 Deliverables:
-- CyberSandbox integration contract.
+- [x] Provider-neutral typed CyberSandbox runtime adapter contract and capability admission policy.
 - Disposable, isolated test environments.
 - Simulation result schema.
 - Policy regression tests.
 
 Acceptance:
+- [x] Contract rejects providers that do not declare required high-assurance controls.
 - Simulations cannot access production credentials or networks by default.
 - Results are attributable, reproducible, and retained according to policy.
+
+
+- [x] Provider-neutral typed sandbox adapter protocol, bounded immutable job specification, normalized lifecycle/result models, and high-assurance capability admission policy (no provider implementation).
+- [x] Contract tests reject shared-kernel containers, missing required controls, arbitrary commands, environment secrets, unbounded resources, and egress enablement.
+
+Contract details: [Sandbox runtime adapter contract](SANDBOX_RUNTIME_CONTRACT.md).
 
 ## Milestone 6 — Human-governed remediation
 
@@ -98,12 +107,13 @@ Deliverables:
 - [x] Typed, tenant-scoped response proposal schema with a strict `agent.revoke` allowlist.
 - [x] Distinct human approval/rejection workflow, expiry handling, and operator-attributed audit records.
 - [x] Audited dry-run gate revalidating approval, expiry, tenant ownership, incident and agent state, current membership, and role/action permissions.
-- [ ] Separate typed executor interface, sandbox validation, rollback, and independent verification records.
+- [x] Deterministic in-memory simulation for the allowlisted `agent.revoke` action, with immutable fixture state and audit evidence.
+- [ ] External sandbox runtime with enforced isolation, egress denial, credential separation, rollback, and independent verification records.
 
 Acceptance:
-- [x] No production-impacting action occurs during proposal or dry-run evaluation.
+- [x] No production-impacting action occurs during proposal, dry-run evaluation, or in-memory simulation.
 - [x] Arbitrary shell execution is not exposed.
-- [ ] Production execution remains disabled until the executor has explicit authorization, sandbox validation, rollback, and independent verification.
+- [ ] Production execution remains disabled until the executor has explicit authorization, external sandbox validation, rollback, and independent verification.
 - [ ] Failed or uncertain verification is never reported as success.
 
 ## Milestone 7 — Privacy-preserving federation

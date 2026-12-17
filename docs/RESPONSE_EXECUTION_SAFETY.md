@@ -52,7 +52,7 @@ record returns HTTP 503 and fails closed; no executor is called.
   existing deny-by-default role/permission policy plus the strict action allowlist.
 - It does not guarantee audit immutability against database owners or superusers.
 
-## Next requirements before any executor
+## Isolated simulation boundary\n\nThe separate `POST /v1/response-proposals/{proposal_id}/simulate` endpoint re-runs this gate and applies the allowlisted `agent.revoke` transition to a fresh immutable in-memory fixture. The simulation result is separately audited and explicitly reports `production_execution_performed: false`. The live agent row is read for eligibility only; the simulator receives no ORM object, credentials, database session, network client, shell, or cloud connector.\n\nThis deterministic fixture is not a container, VM, or security sandbox and does not prove real-world isolation or successful live remediation. See [Isolated response simulation](ISOLATED_RESPONSE_SIMULATION.md).\n\n## Next requirements before any executor
 
 A future executor must be a separate milestone and must re-check approval,
 expiry, tenant ownership, current target state, policy, and audit availability

@@ -6,7 +6,16 @@ from uuid import uuid4
 import pytest
 
 from aegis_cloud.authorization import AuthorizationDenied
-from aegis_cloud.models import Agent, AuditRecord, Incident, Operator, Organization, utc_now
+from aegis_cloud.broker_admission import SqlApprovedProposalVerifier
+from aegis_cloud.models import (
+    Agent,
+    AuditRecord,
+    Incident,
+    Operator,
+    Organization,
+    OrganizationMembership,
+    utc_now,
+)
 from aegis_cloud.response_proposals import (
     ProposalConflict,
     ProposalCreate,
@@ -218,3 +227,74 @@ def test_already_decided_proposal_cannot_be_decided_again(db_session):
 
     assert proposal.status == "rejected"
     assert agent.revoked_at is None
+
+
+
+def test_sql_approved_proposal_verifier_checks_exact_request_and_live_approver(db_session):
+    incident, agent, _foreign, proposer, approver = setup_records(db_session)
+    db_session.add(
+        OrganizationMembership(
+            organization_id=approver.organization_id,
+            operator_id=approver.operator_id,
+            role="admin",
+            is_active=True,
+        )
+    )
+    db_session.commit()
+
+    proposal = create_proposal(
+        db_session, proposer, incident.id, proposal_request(agent.id)
+    )
+    decide_proposal(
+        db_session,
+        approver,
+        proposal.id,
+        ProposalDecision(decision="approve", note="Verified approval."),
+    )
+
+    verifier = SqlApprovedProposalVerifier(
+        db_session, current_policy_version=proposal.policy_version
+    )
+    claims = {
+        "tenant_id": proposer.organization_id,
+        "proposal_id": proposal.id,
+        "request_id": proposal.request_id,
+        "action": proposal.action,
+        "target_ref": agent.id,
+        "policy_version": proposal.policy_version,
+        "issued_at": proposal.decided_at + timedelta(seconds=1),
+        "expires_at": proposal.expires_at,
+    }
+    assert verifier.verify_approved_proposal(**claims) is True
+
+    assert verifier.verify_approved_proposal(
+        **{**claims, "request_id": uuid4()}
+    ) is False
+    assert verifier.verify_approved_proposal(
+        **{**claims, "tenant_id": uuid4()}
+    ) is False
+    assert verifier.verify_approved_proposal(
+        **{**claims, "target_ref": uuid4()}
+    ) is False
+    assert verifier.verify_approved_proposal(
+        **{**claims, "policy_version": "stale-policy"}
+    ) is False
+
+    assert verifier.verify_approved_proposal(
+        **{**claims, "issued_at": proposal.decided_at - timedelta(seconds=1)}
+    ) is False
+    assert verifier.verify_approved_proposal(
+        **{**claims, "expires_at": proposal.expires_at + timedelta(seconds=1)}
+    ) is False
+
+    membership = (
+        db_session.query(OrganizationMembership)
+        .filter_by(
+            organization_id=approver.organization_id,
+            operator_id=approver.operator_id,
+        )
+        .one()
+    )
+    membership.is_active = False
+    db_session.commit()
+    assert verifier.verify_approved_proposal(**claims) is False
