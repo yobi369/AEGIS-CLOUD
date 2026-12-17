@@ -69,6 +69,23 @@ cannot. Assignees must be active operators with active membership in the same
 organization. All incident mutations append operator-attributed audit records
 in the same database transaction.
 
+## Human-governed response and dry-run authorization
+
+Response proposals are restricted to the `agent.revoke` action and require
+`incident.manage` to create. A separate operator must hold
+`remediation.approve` to approve or reject; the requester cannot approve
+their own proposal. Security operators can propose but cannot approve. The
+dry-run endpoint additionally revalidates the evaluating operator's current
+active identity and membership role, and requires both `remediation.approve`
+and `agent.revoke`. It rechecks that the approving operator remains active
+and retains same-tenant approval membership. All proposal decisions and
+dry-run evaluations are attributed to the verified operator and appended to
+the audit history.
+
+The dry-run result is not an execution authorization token and cannot be used
+to invoke an action. The endpoint contains no executor and never changes
+agent state.
+
 ## Current boundary and limitations
 
 Operator authentication, protected agent inventory, telemetry and audit read APIs, bounded pagination, the agent-revocation HTTP route, service-level agent revocation, and trusted local operator token rotation/revocation commands are implemented. There is still no public operator enrollment/login flow or complete administrative service surface. The selected-organization header is a tenant selector, not proof of membership; the database lookup is the proof.

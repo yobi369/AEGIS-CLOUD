@@ -151,7 +151,21 @@ transition is `open → investigating → resolved`. Resolved incidents cannot
 be reassigned or receive new notes. The assignment, lifecycle mutation, and
 audit record are committed atomically.
 
-Human-approved response proposals and production remediation are not implemented.
+### Human-governed response proposals
+
+The proposal workflow is tenant-scoped and allows only the typed action `agent.revoke`. It requires an active incident, an active same-tenant target agent, a rationale, and a bounded expiry (1–240 minutes). Proposal creation and decisions are audited atomically. Approval requires `remediation.approve`, a different operator from the requester, and an unexpired proposal. Security operators may propose but cannot approve; auditors cannot propose or approve. Approval records intent only and never performs the action.
+
+- `POST /v1/incidents/{incident_id}/response-proposals` — create a proposal; requires `incident.manage`.
+- `GET /v1/incidents/{incident_id}/response-proposals` — list proposals for the tenant-scoped incident; requires `incident.read`.
+- `POST /v1/response-proposals/{proposal_id}/decision` — approve or reject; requires `remediation.approve`, distinct approver, and an unexpired proposal.
+
+### Response execution dry-run gate
+
+- `POST /v1/response-proposals/{proposal_id}/dry-run` — evaluates execution eligibility without executing. Requires `remediation.approve` and rechecks the evaluating operator's active membership and both approval/action permissions.
+- The gate verifies the distinct approval and approver's current active membership, expiry, tenant-scoped incident and agent, unresolved incident state, active target agent, and exact action allowlist.
+- The result reports named checks, `eligible`, `mode=dry_run`, and `execution_performed=false`. The evaluation is appended to the audit history; audit persistence failure returns HTTP 503.
+- The current policy check is the existing deny-by-default role/permission policy plus the action allowlist; no customer-configurable policy engine exists yet.
+- There is no executor. No agent is revoked, isolated, contacted, or otherwise modified by proposal approval or dry-run evaluation. Production remediation, sandbox validation, rollback, and independent post-action verification remain unimplemented. See [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).
 
 ## Operator audit history
 
