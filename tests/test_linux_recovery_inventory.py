@@ -358,10 +358,11 @@ def test_nested_cgroup_paths_keep_distinct_resource_identity(tmp_path):
         RecoveryProbeKind.CGROUPS
     ]
     assert probe.complete
-    assert {resource.resource_id for resource in probe.resources} == {
+    assert {resource.resource_id.split("@", 1)[0] for resource in probe.resources} == {
         "job-a",
         "job-a/worker",
     }
+    assert all("@" in resource.resource_id for resource in probe.resources)
 
 def test_nested_cgroup_enumeration_is_bounded(tmp_path):
     paths, roots = make_paths(tmp_path)
@@ -458,11 +459,12 @@ def test_collect_for_job_filters_known_unrelated_resources_but_keeps_ambiguity(t
         )
     )
     resources = probes[RecoveryProbeKind.NETWORK_NAMESPACES].resources
-    assert {resource.resource_id for resource in resources} == {
+    assert {resource.resource_id.split("@", 1)[0] for resource in resources} == {
         "target-ns",
         "wrong-host-ns",
         "unknown-ns",
     }
+    assert all("@" in resource.resource_id for resource in resources)
     assert probes[RecoveryProbeKind.NETWORK_NAMESPACES].complete
 
 
