@@ -29,6 +29,10 @@ class BrokerRecoveryEvidence(Base):
             name="fk_broker_recovery_evidence_tenant_job",
         ),
         UniqueConstraint(
+            "tenant_id", "job_id", "id",
+            name="uq_broker_recovery_evidence_tenant_job_id",
+        ),
+        UniqueConstraint(
             "tenant_id", "job_id", "sequence", name="uq_broker_recovery_evidence_sequence"
         ),
         UniqueConstraint(
