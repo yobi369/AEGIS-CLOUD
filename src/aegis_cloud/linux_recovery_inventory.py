@@ -18,8 +18,8 @@ from pathlib import Path
 from uuid import UUID
 
 from aegis_cloud.broker_recovery_inventory_attestation import (
-    BrokerRecoveryInventoryAttestation,
     MAX_RECOVERY_INVENTORY_RESOURCES_PER_PROBE,
+    BrokerRecoveryInventoryAttestation,
     RecoveryInventoryProbe,
     RecoveryInventoryResource,
     RecoveryInventorySigner,
@@ -243,7 +243,7 @@ class LinuxRecoveryInventoryCollector:
         identity = (
             f"{name}\0{metadata.st_dev}\0{metadata.st_ino}\0"
             f"{stat.S_IFMT(metadata.st_mode)}"
-        ).encode("utf-8")
+        ).encode()
         digest = hashlib.sha256(identity).hexdigest()[:24]
         return f"{name[:160]}@{digest}"
 
