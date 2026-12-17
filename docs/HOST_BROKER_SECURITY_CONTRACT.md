@@ -292,6 +292,10 @@ are not treated as uncertain delivery. A missing record or unavailable database
 raises `BrokerDeliveryUnknown`; the helper never retries admission or consumes
 another nonce. A timeout is not permission to resubmit a host action.
 
+### Signed recovery resource inventory evidence
+
+`broker_recovery_inventory_attestation` verifies short-lived Ed25519 attestations from an independently trusted host observer. The signature covers tenant, job, launch-attempt, host, observer, challenge, timestamps, all required resource probes, and each resource ownership claim. Verification requires the exact outstanding identity and one-time challenge, a fresh inventory, all six required probe namespaces, and a trusted public key explicitly bound to the expected observer identity. `SqlBrokerRecoveryInventoryChallengeStore` commits challenge consumption through the existing PostgreSQL replay-nonce table using a dedicated session. Incomplete probes or resources without exact ownership remain ambiguous; a complete empty inventory can report resource absence, but it does not authorize state transition or resource cleanup. No production collector, observer key custody service, or recovery worker is included.
+
 ### Signed host preflight evidence
 
 `host_preflight_attestation` adds a signed envelope around the read-only
