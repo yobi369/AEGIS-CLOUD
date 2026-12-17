@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from aegis_cloud.broker_job_persistence_model import BrokerJob
 from aegis_cloud.broker_quarantine_model import (
@@ -135,6 +136,47 @@ def test_quarantine_recommendation_is_durable_and_idempotent(db_session):
     assert first.id == second.id
     assert first.status == "active"
     assert db_session.query(BrokerQuarantineCase).count() == 1
+
+
+def test_database_rejects_evidence_from_another_tenant_or_job(db_session):
+    context = make_quarantine_context(db_session)
+    other_tenant_id = uuid4()
+    other_job_id = uuid4()
+    now = datetime.now(UTC)
+    db_session.add(Organization(id=other_tenant_id, name="Other quarantine tenant"))
+    db_session.flush()
+    db_session.add(
+        BrokerJob(
+            id=other_job_id,
+            tenant_id=other_tenant_id,
+            idempotency_key=uuid4(),
+            request_id=uuid4(),
+            request_fingerprint="b" * 64,
+            state="indeterminate",
+            revision=1,
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db_session.flush()
+
+    db_session.add(
+        BrokerQuarantineCase(
+            id=uuid4(),
+            tenant_id=other_tenant_id,
+            job_id=other_job_id,
+            launch_attempt_id=uuid4(),
+            host_ref="host-17",
+            evidence_record_id=context["evidence_id"],
+            evidence_hash=context["evidence_hash"],
+            reason_code="inventory_ownership_ambiguous",
+            idempotency_key=uuid4(),
+            status="active",
+            created_at=now,
+        )
+    )
+    with pytest.raises(IntegrityError):
+        db_session.flush()
 
 
 def test_quarantine_rejects_inventory_for_another_host(db_session):
