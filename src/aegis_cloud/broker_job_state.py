@@ -122,6 +122,11 @@ class BrokerJobStore(Protocol):
     ) -> BrokerJobRecord | None:
         """Return a tenant-scoped immutable job snapshot."""
 
+    def get_by_idempotency_key(
+        self, *, tenant_id: UUID, idempotency_key: UUID
+    ) -> BrokerJobRecord | None:
+        """Return a tenant-scoped job for an uncertain submission."""
+
     def transition(
         self,
         *,
@@ -175,6 +180,13 @@ class InMemoryBrokerJobStore:
     def get(self, *, tenant_id: UUID, job_id: UUID) -> BrokerJobRecord | None:
         with self._lock:
             return self._by_job.get((tenant_id, job_id))
+
+    def get_by_idempotency_key(
+        self, *, tenant_id: UUID, idempotency_key: UUID
+    ) -> BrokerJobRecord | None:
+        """Read the current job without consuming authorization again."""
+        with self._lock:
+            return self._by_key.get((tenant_id, idempotency_key))
 
     def transition(
         self,
