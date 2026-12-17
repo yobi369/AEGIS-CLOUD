@@ -27,6 +27,10 @@ class HostPreflightSnapshot(BaseModel):
     network_namespace_available: bool
     tap_device_support_available: bool
     guest_artifacts_verified: bool
+    seccomp_profile_verified: bool = False
+    network_egress_policy_verified: bool = False
+    artifact_store_read_only: bool = False
+    teardown_policy_verified: bool = False
     clock_offset_ms: int = Field(ge=-60_000, le=60_000)
     available_cpu_millis: int = Field(ge=0, le=1_000_000)
     available_memory_mb: int = Field(ge=0, le=1_048_576)
@@ -142,11 +146,13 @@ def evaluate_host_preflight(
         ),
         HostPreflightCheck(
             name="seccomp",
-            passed=snapshot.seccomp_available,
+            passed=snapshot.seccomp_available and snapshot.seccomp_profile_verified,
             detail=(
-                "Required seccomp support is unavailable."
-                if not snapshot.seccomp_available
-                else "seccomp support reported."
+                "Kernel seccomp support and the pinned runtime profile must both be verified."
+                if not (
+                    snapshot.seccomp_available and snapshot.seccomp_profile_verified
+                )
+                else "Kernel seccomp support and runtime profile verification reported."
             ),
         ),
         HostPreflightCheck(
@@ -154,23 +160,38 @@ def evaluate_host_preflight(
             passed=(
                 snapshot.network_namespace_available
                 and snapshot.tap_device_support_available
+                and snapshot.network_egress_policy_verified
             ),
             detail=(
-                "Network namespace and TAP support are both required."
+                "Network namespace, TAP support, and verified deny-egress policy are required."
                 if not (
                     snapshot.network_namespace_available
                     and snapshot.tap_device_support_available
+                    and snapshot.network_egress_policy_verified
                 )
-                else "Network namespace and TAP support reported."
+                else "Network namespace, TAP, and deny-egress policy verification reported."
             ),
         ),
         HostPreflightCheck(
             name="guest_artifacts",
-            passed=snapshot.guest_artifacts_verified,
+            passed=(
+                snapshot.guest_artifacts_verified and snapshot.artifact_store_read_only
+            ),
             detail=(
-                "Pinned guest artifacts must pass digest verification."
-                if not snapshot.guest_artifacts_verified
-                else "Guest artifact digest verification reported."
+                "Guest artifacts must pass digest verification and reside on read-only storage."
+                if not (
+                    snapshot.guest_artifacts_verified and snapshot.artifact_store_read_only
+                )
+                else "Guest artifact digests and read-only storage verification reported."
+            ),
+        ),
+        HostPreflightCheck(
+            name="teardown_policy",
+            passed=snapshot.teardown_policy_verified,
+            detail=(
+                "A verified teardown and residual-resource cleanup policy is required."
+                if not snapshot.teardown_policy_verified
+                else "Teardown and residual-resource cleanup policy verification reported."
             ),
         ),
         HostPreflightCheck(
