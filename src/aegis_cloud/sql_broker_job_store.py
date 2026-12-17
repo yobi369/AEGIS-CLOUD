@@ -85,6 +85,23 @@ class SqlBrokerJobStore:
         )
         return self._record(row) if row is not None else None
 
+    def get_by_idempotency_key(
+        self, *, tenant_id: UUID, idempotency_key: UUID
+    ) -> BrokerJobRecord | None:
+        """Read the current job after uncertain IPC delivery.
+
+        Callers must authenticate their tenant context and compare the returned
+        fingerprint with the original canonical request before treating it as
+        the same submission. This lookup does not consume an authorization nonce.
+        """
+        row = self._session.scalar(
+            select(BrokerJob).where(
+                BrokerJob.tenant_id == tenant_id,
+                BrokerJob.idempotency_key == idempotency_key,
+            )
+        )
+        return self._record(row) if row is not None else None
+
     def transition(
         self,
         *,

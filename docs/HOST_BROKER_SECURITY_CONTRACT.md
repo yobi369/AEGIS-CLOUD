@@ -1,6 +1,6 @@
 # Host Runtime Broker Security Contract
 
-**Status:** Design contract only. No privileged broker, IPC server, Firecracker process manager, or host mutation is implemented by this document.
+**Status:** Partial non-privileged IPC admission adapter implemented. The Linux Unix-domain socket service authenticates local peers and durably admits approved jobs; it does not execute host actions. No privileged executor or Firecracker process manager is implemented.
 
 ## 1. Objective
 
@@ -149,14 +149,14 @@ Before any production-impacting action is enabled, independently test on a dedic
 ## 11. Explicit non-goals
 
 This contract does not implement or claim:
-- a broker daemon, Unix socket, signature system, or key store;
+- a deployable managed broker daemon or privileged executor;
 - privileged operations, namespace or cgroup creation;
 - Firecracker or jailer process execution;
 - network isolation or enforced quotas;
 - artifact collection or quarantine;
 - production response execution, rollback, or independent verification.
 
-The next implementation step should be a non-privileged protocol/schema package and deterministic tests. Host-mutating code must wait for a dedicated Linux/KVM environment and reviewed privilege design.
+A bounded, concurrent, gracefully stoppable admission-only service now wraps the socket adapter. It uses a fixed worker limit, accepts only while a worker slot is available, creates a fresh database session per connection, and drains accepted handlers on SIGTERM/SIGINT. A systemd hardening template and operations guidance are included. Stronger crash-recovery orchestration, health/metrics integration, and host-mutating code remain separate work; host mutation requires a dedicated Linux/KVM environment and reviewed privilege design.
 
 ### Implemented non-privileged protocol primitives
 
@@ -175,10 +175,11 @@ claims. Signing only the envelope claims would leave job resource parameters
 mutable after approval; that weaker construction is not accepted by the
 request validator.
 
-The replay interface remains only a protocol. A durable, atomic PostgreSQL
-implementation and key lifecycle/rotation/revocation service are separate
-gates. Unit-test replay fixtures are not production replay protection. No
-Unix socket, peer-credential check, broker daemon, or host operation exists.
+The replay interface has a durable, atomic PostgreSQL implementation;
+unit-test replay fixtures are not production replay protection. The Linux
+Unix-socket adapter and kernel peer-credential checks are implemented as
+non-privileged admission infrastructure, but production signing-key custody,
+a deployable managed broker daemon, and host operations remain separate gates.
 
 ### Durable replay-store implementation
 
@@ -258,12 +259,42 @@ duplicate-key and non-finite-number rejection, exact frame-length checks, and
 typed `BrokerJobRequest` validation. It also provides a pure peer-credential
 policy that requires the exact configured UID and optional GID allowlist.
 
-These are parser and policy primitives plus a small Linux `SO_PEERCRED` reader
-for an already-connected Unix socket. The reader does not create, bind, listen,
-or accept sockets. No broker listener, filesystem socket-permission setup,
-request/response lifecycle, or dispatch path exists. A future adapter must call
-the kernel reader and validate the returned UID/GID before accepting a frame;
-it must never trust UID/GID/PID values sent inside JSON.
+These parser and policy primitives are joined by `linux_broker_ipc_server`.
+The Linux adapter binds an absolute Unix socket path only beneath an existing
+root- or service-owned directory that is not group/world writable. It refuses
+to replace an existing path, applies socket mode `0660`, and removes only the
+socket inode it created. On connection, it reads `SO_PEERCRED` and validates
+the configured UID and optional GID allowlist before reading any request bytes.
+It then reads one bounded frame, calls the existing human-approval/signature/
+replay/job-reservation admission path, commits the transaction, and only then
+returns a bounded acceptance response. Admission or commit failure rolls back
+and returns a generic rejection; unauthenticated peers receive no response.
+The adapter never dispatches or executes a job.
+
+`serve_linux_broker_once` remains a low-level single-connection helper. The
+`linux_broker_service` module supplies the process loop with a fixed-size
+worker pool, bounded accept backpressure, per-connection database sessions,
+client timeouts, graceful signal-driven shutdown, and draining of accepted
+handlers. The process holds a PostgreSQL session-level advisory singleton lock
+and checks its pinned backend PID during the accept loop; a lost/reconnected
+lock session stops the service. A systemd template applies a dedicated non-root
+identity, an empty capability set, filesystem/kernel hardening, and a restricted
+address-family policy. Operational health/metrics integration, host quarantine, resource
+inventory, restart reconciliation, and privileged resource setup remain
+unimplemented. A lost response after a successful commit is an
+uncertain-delivery case. The API-side `linux_broker_ipc_client.submit_broker_request`
+helper authenticates the broker's kernel-reported UID before sending, validates
+the bounded acknowledgement, and, after any uncertain write/read outcome, opens
+a fresh database session and looks up the exact tenant + idempotency key. It
+compares the canonical request fingerprint and returns the existing durable job
+receipt only on an exact match. Explicit rejection and pre-send connection failure
+are not treated as uncertain delivery. A missing record or unavailable database
+raises `BrokerDeliveryUnknown`; the helper never retries admission or consumes
+another nonce. A timeout is not permission to resubmit a host action.
+
+### Signed recovery resource inventory evidence
+
+`broker_recovery_inventory_attestation` verifies short-lived Ed25519 attestations from an independently trusted host observer. The signature covers tenant, job, launch-attempt, host, observer, challenge, timestamps, all required resource probes, and each resource ownership claim. Verification requires the exact outstanding identity and one-time challenge, a fresh inventory, all six required probe namespaces, and a trusted public key explicitly bound to the expected observer identity. `SqlBrokerRecoveryInventoryChallengeStore` commits challenge consumption through the existing PostgreSQL replay-nonce table using a dedicated session. Incomplete probes or resources without exact ownership remain ambiguous; a complete empty inventory can report resource absence, but it does not authorize state transition or resource cleanup. No production collector, observer key custody service, or recovery worker is included.
 
 ### Signed host preflight evidence
 
