@@ -8,6 +8,7 @@ from threading import Event, Lock, Thread
 
 import pytest
 
+from aegis_cloud.broker_service_lock import BrokerServiceLockLost
 from aegis_cloud.linux_broker_service import (
     LinuxBrokerServiceConfig,
     run_linux_broker_service,
@@ -72,6 +73,7 @@ def test_service_bounds_concurrency_and_drains_accepted_clients(monkeypatch, tmp
     )
     results = []
     failures = []
+    liveness_checks = []
 
     def run():
         try:
@@ -81,6 +83,7 @@ def test_service_bounds_concurrency_and_drains_accepted_clients(monkeypatch, tmp
                     stop_event=stop_event,
                     session_factory=lambda: pytest.fail("mock handler must not open a DB session"),
                     admission_dependencies=lambda _session: {},
+                    liveness_check=lambda: liveness_checks.append(True),
                 )
             )
         except Exception as exc:  # surfaced in the test thread
@@ -89,13 +92,22 @@ def test_service_bounds_concurrency_and_drains_accepted_clients(monkeypatch, tmp
     worker = Thread(target=run, daemon=True)
     worker.start()
     deadline = time.monotonic() + 3
-    while not socket_path.exists() and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert socket_path.exists(), "service did not create its IPC socket"
-
     clients = []
     try:
-        for _ in range(5):
+        first_client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        while True:
+            if not worker.is_alive():
+                raise AssertionError("service exited before becoming ready")
+            try:
+                first_client.connect(str(socket_path))
+                clients.append(first_client)
+                break
+            except (ConnectionRefusedError, FileNotFoundError):
+                if time.monotonic() >= deadline:
+                    raise AssertionError("service did not begin listening") from None
+                time.sleep(0.01)
+
+        for _ in range(4):
             client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             client.connect(str(socket_path))
             clients.append(client)
@@ -119,6 +131,7 @@ def test_service_bounds_concurrency_and_drains_accepted_clients(monkeypatch, tmp
         assert results[0].admitted_requests == 2
         assert results[0].rejected_connections == 0
         assert maximum_active <= config.max_workers
+        assert liveness_checks
     finally:
         stop_event.set()
         release_workers.set()
@@ -144,3 +157,24 @@ def test_service_refuses_preexisting_socket_path(tmp_path):
             admission_dependencies=lambda _session: {},
         )
     assert socket_path.read_text(encoding="utf-8") == "do not replace"
+
+
+def test_service_stops_and_removes_socket_when_singleton_lock_is_lost(tmp_path):
+    socket_path = tmp_path / "broker.sock"
+
+    def lost_lock():
+        raise BrokerServiceLockLost("test lock loss")
+
+    with pytest.raises(BrokerServiceLockLost, match="test lock loss"):
+        run_linux_broker_service(
+            config=LinuxBrokerServiceConfig(
+                socket_path=socket_path,
+                expected_uid=os.getuid(),
+            ),
+            stop_event=Event(),
+            session_factory=lambda: pytest.fail("must not open database"),
+            admission_dependencies=lambda _session: {},
+            liveness_check=lost_lock,
+        )
+
+    assert not socket_path.exists()

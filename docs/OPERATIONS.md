@@ -67,7 +67,23 @@ aegis-admin revoke-agent --agent-id <AGENT_UUID>
 
 Revocation is idempotent. Once revoked, the agent token is rejected by the API. This command requires trusted local database access.
 
-## 8. Rotate an operator credential\n\n```bash\naegis-admin rotate-operator --operator-id <OPERATOR_UUID>\n```\n\nRotation atomically replaces the token digest while preserving the operator identity and organization memberships. The previous token stops authenticating after commit; the replacement is printed once. Rotation is refused for inactive or revoked operators.\n\n## 9. Revoke an operator credential\n\n```bash\naegis-admin revoke-operator --operator-id <OPERATOR_UUID>\n```\n\nRevocation sets the operator inactive and records its revocation timestamp. It is safe to repeat. All operator API authentication using that identity is rejected immediately after commit.\n\n## 10. Run the API
+## 8. Rotate an operator credential
+
+```bash
+aegis-admin rotate-operator --operator-id <OPERATOR_UUID>
+```
+
+Rotation atomically replaces the token digest while preserving the operator identity and organization memberships. The previous token stops authenticating after commit; the replacement is printed once. Rotation is refused for inactive or revoked operators.
+
+## 9. Revoke an operator credential
+
+```bash
+aegis-admin revoke-operator --operator-id <OPERATOR_UUID>
+```
+
+Revocation sets the operator inactive and records its revocation timestamp. It is safe to repeat. All operator API authentication using that identity is rejected immediately after commit.
+
+## 10. Run the API
 
 ```bash
 uvicorn aegis_cloud.main:app --host 127.0.0.1 --port 8000
@@ -131,10 +147,50 @@ group; do not broaden socket permissions. SIGTERM/SIGINT stop new accepts and
 drain already accepted handlers. The bounded worker pool does not queue an
 unlimited number of application tasks.
 
-The API client must treat a lost acknowledgement as uncertain delivery and
-use the durable tenant-scoped idempotency lookup described in
-`HOST_BROKER_SECURITY_CONTRACT.md`. A timeout is not permission to resubmit a
-host action. No automatic retry or host execution is performed by this service.
+Before binding the socket, `aegis-broker` acquires a PostgreSQL session-level
+advisory singleton lock and pins its backend PID. It checks that database
+session on each accept-loop pass and stops if the connection is lost or
+transparently reconnected. This prevents two broker admission processes sharing
+the same database from running concurrently.
+
+The service then performs a read-only startup scan of durable broker jobs. It
+refuses to start if any job is in `starting`, `running`, `terminating`, or
+`indeterminate`, or if any job has a committed dispatch-intent event (including
+a terminal job that still lacks an independent reconciliation workflow). This
+is deliberately fail-closed: an operator must investigate and reconcile the
+affected jobs through a separately reviewed process. The scan does not inspect
+host resources, clear job state, or authorize execution. The advisory lock
+fences this service against other instances using the same PostgreSQL database;
+it is not a maintenance lock shared with independent executors or other
+databases.
+
+The API-side `aegis_cloud.linux_broker_ipc_client.submit_broker_request` helper
+requires the expected broker service UID (`expected_broker_uid`) and optionally
+an allowed broker GID set. It authenticates the server with Linux `SO_PEERCRED`
+before sending request bytes. It validates the bounded acknowledgement and
+cross-checks successful receipts against the committed PostgreSQL reservation.
+After an uncertain write/read outcome, it checks the durable tenant-scoped
+idempotency key in a fresh database session and compares the canonical request
+fingerprint. A matching record returns the existing job receipt; a missing
+record or unavailable database raises `BrokerDeliveryUnknown`. The helper
+never retries admission or consumes another nonce. Even an explicit broker
+rejection is checked against PostgreSQL first, because the database may have
+committed even if the broker lost its commit acknowledgement; only a missing
+matching reservation is treated as a definitive rejection. Database lookup
+failure leaves the delivery outcome unknown. Connection failure before sending
+is reported separately. A timeout is not permission to resubmit a host action.
+No host execution is performed by this service.
+
+To inspect why startup is blocked without starting the daemon, run
+`AEGIS_ENVIRONMENT=production aegis-broker-recovery-check` with the same
+PostgreSQL configuration. It emits a JSON report containing the affected job
+IDs, tenant IDs, states, and blocking reasons. Exit code `0` means the scan is
+clear, `2` means operator recovery review is required, and `1` means the scan
+could not be completed. This command is read-only and never probes or modifies
+host resources. For every blocked job it also recomputes the persisted evidence
+hash chain and reports `valid`, `empty`, `invalid`, or `unavailable`, including the first
+broken sequence when detected. A valid chain proves internal consistency only;
+it does not authenticate the evidence source or prove host state.
 
 A systemd example is provided at
 `deploy/systemd/aegis-host-broker.service`. It is a deployment template, not
