@@ -181,6 +181,14 @@ failure leaves the delivery outcome unknown. Connection failure before sending
 is reported separately. A timeout is not permission to resubmit a host action.
 No host execution is performed by this service.
 
+To inspect why startup is blocked without starting the daemon, run
+`AEGIS_ENVIRONMENT=production aegis-broker-recovery-check` with the same
+PostgreSQL configuration. It emits a JSON report containing the affected job
+IDs, tenant IDs, states, and blocking reasons. Exit code `0` means the scan is
+clear, `2` means operator recovery review is required, and `1` means the scan
+could not be completed. This command is read-only and never probes or modifies
+host resources.
+
 A systemd example is provided at
 `deploy/systemd/aegis-host-broker.service`. It is a deployment template, not
 evidence that a production host, database role, socket group, or systemd

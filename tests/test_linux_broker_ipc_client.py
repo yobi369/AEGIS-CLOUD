@@ -275,7 +275,7 @@ def test_client_detects_idempotency_fingerprint_conflict(db_session, tmp_path):
     assert not failures
 
 
-def test_explicit_broker_rejection_does_not_query_database(tmp_path):
+def test_explicit_broker_rejection_requires_no_committed_record(db_session, tmp_path):
     request = make_request()
     path = tmp_path / "broker.sock"
     thread, failures = start_fake_broker(
@@ -288,13 +288,51 @@ def test_explicit_broker_rejection_does_not_query_database(tmp_path):
         submit_broker_request(
             request,
             socket_path=path,
-            session_factory=lambda: pytest.fail("explicit rejection is definitive"),
+            session_factory=sessionmaker(
+                bind=db_session.get_bind(), expire_on_commit=False
+            ),
             expected_broker_uid=os.getuid(),
         )
     assert rejected.value.code == "request_not_admitted"
     thread.join(timeout=2)
     assert not thread.is_alive()
     assert not failures
+
+
+def test_rejection_after_committed_reservation_is_reconciled(db_session, tmp_path):
+    tenant = Organization(name=f"ipc ambiguous commit tenant {uuid4()}")
+    db_session.add(tenant)
+    db_session.flush()
+    request = make_request()
+    request = request.model_copy(
+        update={
+            "envelope": request.envelope.model_copy(update={"tenant_id": tenant.id}),
+            "job": request.job.model_copy(update={"tenant_id": tenant.id}),
+        }
+    )
+    reservation = SqlBrokerJobStore(db_session).reserve(request)
+    db_session.commit()
+    factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
+    path = tmp_path / "broker.sock"
+    thread, failures = start_fake_broker(
+        path,
+        lambda connection, _request: send_response(
+            connection, {"status": "rejected", "code": "request_not_admitted"}
+        ),
+    )
+
+    result = submit_broker_request(
+        request,
+        socket_path=path,
+        session_factory=factory,
+        expected_broker_uid=os.getuid(),
+    )
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+    assert not failures
+    assert result.job_id == reservation.job_id
+    assert result.disposition == BrokerIPCDisposition.RECONCILED
+    assert result.reconciled_after_lost_ack is True
 
 
 def test_connect_failure_is_not_misreported_as_uncertain_delivery(tmp_path):
