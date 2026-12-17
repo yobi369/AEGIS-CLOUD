@@ -113,7 +113,11 @@ def test_collects_all_six_namespaces_and_process_start_identity(tmp_path):
     assert probes[RecoveryProbeKind.NETWORK_NAMESPACES].resources[0].resource_id.startswith("ns-a@")
     assert probes[RecoveryProbeKind.TAP_DEVICES].resources[0].resource_id.startswith("tap-a@")
     assert probes[RecoveryProbeKind.JOB_DIRECTORIES].resources[0].resource_id.startswith("job-a@")
-    assert probes[RecoveryProbeKind.WRITABLE_OVERLAYS].resources[0].resource_id.startswith("overlay-a.raw@")
+    assert (
+        probes[RecoveryProbeKind.WRITABLE_OVERLAYS]
+        .resources[0]
+        .resource_id.startswith("overlay-a.raw@")
+    )
 
 
 def test_missing_owner_metadata_is_reported_as_unowned_not_absent(tmp_path):
