@@ -9,6 +9,11 @@ depends_on = None
 
 
 def upgrade() -> None:
+    op.create_unique_constraint(
+        "uq_broker_recovery_evidence_tenant_job_id",
+        "broker_recovery_evidence",
+        ["tenant_id", "job_id", "id"],
+    )
     op.create_table(
         "broker_quarantine_cases",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -38,9 +43,13 @@ def upgrade() -> None:
             name="fk_broker_quarantine_case_tenant_job",
         ),
         sa.ForeignKeyConstraint(
-            ["evidence_record_id"],
-            ["broker_recovery_evidence.id"],
-            name="fk_broker_quarantine_case_evidence",
+            ["tenant_id", "job_id", "evidence_record_id"],
+            [
+                "broker_recovery_evidence.tenant_id",
+                "broker_recovery_evidence.job_id",
+                "broker_recovery_evidence.id",
+            ],
+            name="fk_broker_quarantine_case_tenant_job_evidence",
         ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(
@@ -105,3 +114,8 @@ def downgrade() -> None:
         table_name="broker_quarantine_cases",
     )
     op.drop_table("broker_quarantine_cases")
+    op.drop_constraint(
+        "uq_broker_recovery_evidence_tenant_job_id",
+        "broker_recovery_evidence",
+        type_="unique",
+    )
