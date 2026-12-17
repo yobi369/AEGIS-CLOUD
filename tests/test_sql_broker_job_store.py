@@ -160,3 +160,101 @@ def test_sql_store_never_returns_another_tenants_job(db_session):
             expected_revision=0,
             new_state=BrokerJobState.QUEUED,
         )
+
+
+def test_postgres_concurrent_reservations_share_one_durable_job(db_session):
+    """Two workers racing on one tenant/key must converge on one committed job."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from sqlalchemy.orm import sessionmaker
+
+    engine = db_session.get_bind()
+    if engine.dialect.name != "postgresql":
+        pytest.skip("concurrent uniqueness semantics are verified against PostgreSQL")
+    tenant_id = make_tenant(db_session)
+    request = make_request(tenant_id)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    barrier = Barrier(2)
+
+    def reserve():
+        with factory() as session:
+            barrier.wait(timeout=10)
+            result = SqlBrokerJobStore(session).reserve(request)
+            session.commit()
+            return result
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = list(pool.map(lambda _: reserve(), range(2)))
+
+    assert first.job_id == second.job_id
+    assert first.request_fingerprint == second.request_fingerprint
+    assert {first.disposition, second.disposition} == {
+        ReservationDisposition.CREATED,
+        ReservationDisposition.REPLAYED,
+    }
+    with factory() as session:
+        durable = SqlBrokerJobStore(session).get_by_idempotency_key(
+            tenant_id=tenant_id,
+            idempotency_key=request.idempotency_key,
+        )
+        assert durable is not None
+        assert durable.job_id == first.job_id
+        assert durable.state == BrokerJobState.ACCEPTED
+
+
+def test_postgres_concurrent_state_transitions_allow_only_one_revision_winner(db_session):
+    """Competing workers cannot both advance the same broker-job revision."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from sqlalchemy.orm import sessionmaker
+
+    engine = db_session.get_bind()
+    if engine.dialect.name != "postgresql":
+        pytest.skip("concurrent compare-and-set semantics are verified against PostgreSQL")
+    tenant_id = make_tenant(db_session)
+    reservation = SqlBrokerJobStore(db_session).reserve(make_request(tenant_id))
+    db_session.commit()
+    queued = SqlBrokerJobStore(db_session).transition(
+        tenant_id=tenant_id,
+        job_id=reservation.job_id,
+        expected_revision=0,
+        new_state=BrokerJobState.QUEUED,
+    )
+    db_session.commit()
+    assert queued.revision == 1
+
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    barrier = Barrier(2)
+
+    def transition(target_state):
+        with factory() as session:
+            barrier.wait(timeout=10)
+            try:
+                result = SqlBrokerJobStore(session).transition(
+                    tenant_id=tenant_id,
+                    job_id=reservation.job_id,
+                    expected_revision=1,
+                    new_state=target_state,
+                )
+                session.commit()
+                return ("committed", result.state, result.revision)
+            except BrokerJobStateError:
+                session.rollback()
+                return ("conflict", None, None)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(
+            transition, [BrokerJobState.STARTING, BrokerJobState.FAILED]
+        ))
+
+    assert sum(outcome[0] == "committed" for outcome in outcomes) == 1
+    assert sum(outcome[0] == "conflict" for outcome in outcomes) == 1
+    with factory() as session:
+        durable = SqlBrokerJobStore(session).get(
+            tenant_id=tenant_id, job_id=reservation.job_id
+        )
+        assert durable is not None
+        assert durable.revision == 2
+        assert durable.state in {BrokerJobState.STARTING, BrokerJobState.FAILED}
