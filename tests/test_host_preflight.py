@@ -26,6 +26,10 @@ def _snapshot(**overrides):
         "network_namespace_available": True,
         "tap_device_support_available": True,
         "guest_artifacts_verified": True,
+        "seccomp_profile_verified": True,
+        "network_egress_policy_verified": True,
+        "artifact_store_read_only": True,
+        "teardown_policy_verified": True,
         "clock_offset_ms": 80,
         "available_cpu_millis": 4000,
         "available_memory_mb": 8192,
@@ -54,9 +58,13 @@ def test_complete_host_snapshot_is_eligible():
         ("runtime_identity_unprivileged", False, "runtime_identity"),
         ("cgroup_v2_available", False, "cgroup_v2"),
         ("seccomp_available", False, "seccomp"),
+        ("seccomp_profile_verified", False, "seccomp"),
         ("network_namespace_available", False, "network_isolation"),
         ("tap_device_support_available", False, "network_isolation"),
+        ("network_egress_policy_verified", False, "network_isolation"),
         ("guest_artifacts_verified", False, "guest_artifacts"),
+        ("artifact_store_read_only", False, "guest_artifacts"),
+        ("teardown_policy_verified", False, "teardown_policy"),
         ("clock_offset_ms", 501, "clock"),
         ("available_cpu_millis", 999, "cpu_capacity"),
         ("available_memory_mb", 1023, "memory_capacity"),
@@ -98,3 +106,19 @@ def test_report_and_checks_are_immutable():
         report.eligible = False
     with pytest.raises(ValidationError):
         report.checks[0].passed = False
+
+
+@pytest.mark.parametrize(
+    ("argument", "value"),
+    [
+        ("minimum_cpu_millis", -1),
+        ("minimum_memory_mb", -1),
+        ("minimum_disk_mb", -1),
+        ("maximum_clock_offset_ms", -1),
+        ("maximum_clock_offset_ms", 60_001),
+        ("minimum_cpu_millis", True),
+    ],
+)
+def test_preflight_rejects_invalid_admission_thresholds(argument, value):
+    with pytest.raises(ValueError, match="must be an integer"):
+        evaluate_host_preflight(_snapshot(), **{argument: value})

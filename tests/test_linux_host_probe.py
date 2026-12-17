@@ -3,6 +3,7 @@
 import hashlib
 from pathlib import Path
 
+from aegis_cloud.host_preflight import evaluate_host_preflight
 from aegis_cloud.linux_host_probe import (
     HostProbeConfig,
     HostProbePaths,
@@ -60,6 +61,20 @@ def test_probe_collects_digest_and_resource_evidence_without_commands(tmp_path):
     assert snapshot.available_cpu_millis <= 2000
     assert snapshot.available_memory_mb == 3072
     assert snapshot.clock_offset_ms == 25
+    assert snapshot.seccomp_profile_verified is False
+    assert snapshot.network_egress_policy_verified is False
+    assert snapshot.artifact_store_read_only is False
+    assert snapshot.teardown_policy_verified is False
+
+    report = evaluate_host_preflight(snapshot)
+    assert report.eligible is False
+    failed_checks = {check.name for check in report.checks if not check.passed}
+    assert failed_checks == {
+        "seccomp",
+        "network_isolation",
+        "guest_artifacts",
+        "teardown_policy",
+    }
 
 
 def test_probe_fails_closed_for_digest_mismatch_and_missing_guest_artifacts(tmp_path):
