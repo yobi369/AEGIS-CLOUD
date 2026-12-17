@@ -59,6 +59,7 @@ class ResponseProposal(Base):
             name="ck_proposal_status",
         ),
         UniqueConstraint("organization_id", "id", name="uq_proposal_org_id"),
+        UniqueConstraint("request_id", name="uq_response_proposals_request_id"),
         Index("ix_proposals_org_incident", "organization_id", "incident_id"),
         Index(
             "ix_proposals_org_status_expiry",
@@ -75,6 +76,8 @@ class ResponseProposal(Base):
     incident_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     agent_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     action: Mapped[str] = mapped_column(String(40), nullable=False)
+    request_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False, default=uuid4)
+    policy_version: Mapped[str] = mapped_column(String(80), nullable=False, default="policy-v1")
     rationale: Mapped[str] = mapped_column(String(1000), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="proposed")
     requested_by: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
@@ -111,6 +114,8 @@ class ProposalDecision(BaseModel):
 
 class ProposalRead(BaseModel):
     proposal_id: UUID
+    request_id: UUID
+    policy_version: str
     incident_id: UUID
     agent_id: UUID
     action: Literal["agent.revoke"]
@@ -144,6 +149,8 @@ class ProposalExpired(Exception):
 def _read(proposal: ResponseProposal) -> ProposalRead:
     return ProposalRead(
         proposal_id=proposal.id,
+        request_id=proposal.request_id,
+        policy_version=proposal.policy_version,
         incident_id=proposal.incident_id,
         agent_id=proposal.agent_id,
         action=proposal.action,

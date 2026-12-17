@@ -3,6 +3,12 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from aegis_cloud.broker_authorization_key_model import BrokerAuthorizationKey  # noqa: F401
+from aegis_cloud.broker_authorization_nonce_model import BrokerAuthorizationNonce  # noqa: F401
+from aegis_cloud.broker_job_event_model import BrokerJobEvent  # noqa: F401
+from aegis_cloud.broker_job_persistence_model import BrokerJob  # noqa: F401
+from aegis_cloud.broker_recovery_evidence_model import BrokerRecoveryEvidence  # noqa: F401
+from aegis_cloud.broker_recovery_lease_model import BrokerRecoveryLease  # noqa: F401
 from aegis_cloud.config import get_settings
 from aegis_cloud.models import Base
 from aegis_cloud.response_proposals import ResponseProposal  # noqa: F401
