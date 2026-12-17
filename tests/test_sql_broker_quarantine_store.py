@@ -1,9 +1,12 @@
 """PostgreSQL integration tests for durable quarantine and release authorization."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
 
 from aegis_cloud.broker_job_persistence_model import BrokerJob
 from aegis_cloud.broker_quarantine_model import (
@@ -206,6 +209,79 @@ def test_release_requires_a_current_fencing_lease(db_session):
             owner_id=context["owner_id"],
             fencing_token=6,
         )
+
+
+def test_concurrent_recommendations_create_only_one_case_for_attempt(db_session):
+    context = make_quarantine_context(db_session)
+    engine = db_session.get_bind()
+    db_session.commit()
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    barrier = Barrier(2)
+
+    def recommend():
+        with factory() as session:
+            barrier.wait()
+            try:
+                receipt = SqlBrokerQuarantineStore(session).recommend(
+                    tenant_id=context["tenant_id"],
+                    job_id=context["job_id"],
+                    launch_attempt_id=context["attempt_id"],
+                    host_ref="host-17",
+                    evidence_record_id=context["evidence_id"],
+                    evidence_hash=context["evidence_hash"],
+                    reason_code="inventory_ownership_ambiguous",
+                    idempotency_key=uuid4(),
+                )
+                session.commit()
+                return ("created", receipt.id)
+            except BrokerQuarantineError:
+                session.rollback()
+                return ("rejected", None)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(lambda _: recommend(), range(2)))
+
+    assert sorted(outcome[0] for outcome in outcomes) == ["created", "rejected"]
+    with factory() as session:
+        assert session.query(BrokerQuarantineCase).count() == 1
+
+
+def test_concurrent_release_attempts_consume_authorization_once(db_session):
+    context = make_quarantine_context(db_session)
+    case = recommend_case(db_session, context)
+    approval = authorize_case(db_session, context, case)
+    add_recovery_lease(db_session, context)
+    engine = db_session.get_bind()
+    db_session.commit()
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    barrier = Barrier(2)
+
+    def release():
+        with factory() as session:
+            barrier.wait()
+            try:
+                receipt = SqlBrokerQuarantineStore(session).release_record(
+                    tenant_id=context["tenant_id"],
+                    case_id=case.id,
+                    authorization_id=approval.authorization_id,
+                    owner_id=context["owner_id"],
+                    fencing_token=7,
+                )
+                session.commit()
+                return ("released", receipt.id)
+            except BrokerQuarantineError:
+                session.rollback()
+                return ("rejected", None)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(lambda _: release(), range(2)))
+
+    assert sorted(outcome[0] for outcome in outcomes) == ["rejected", "released"]
+    with factory() as session:
+        stored_case = session.get(BrokerQuarantineCase, case.id)
+        stored_approval = session.query(BrokerQuarantineReleaseAuthorization).one()
+        assert stored_case.status == "released"
+        assert stored_approval.consumed_at is not None
 
 
 def test_release_requires_latest_evidence_and_consumes_approval_once(db_session):
