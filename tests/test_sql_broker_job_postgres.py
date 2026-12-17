@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from sqlalchemy import delete, update
+from sqlalchemy import create_engine, delete, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
@@ -794,16 +794,21 @@ def test_postgres_replay_store_concurrent_consumption_has_one_winner(db_session)
     assert sorted(results) == [False, True]
 
 
-def test_postgres_replay_store_rejects_non_postgres(db_session):
-    if db_session.get_bind().dialect.name == "postgresql":
-        pytest.skip("PostgreSQL is required for this replay-store test")
-    with pytest.raises(BrokerReplayStoreError, match="requires PostgreSQL"):
-        SqlBrokerReplayStore(db_session).consume(
-            scope_id="tenant:test",
-            key_id="broker-key",
-            nonce=uuid4(),
-            expires_at=datetime.now(UTC) + timedelta(minutes=1),
-        )
+def test_postgres_replay_store_rejects_non_postgres():
+    engine = create_engine("sqlite://")
+    try:
+        factory = sessionmaker(bind=engine)
+        with factory() as session, pytest.raises(
+            BrokerReplayStoreError, match="requires PostgreSQL"
+        ):
+            SqlBrokerReplayStore(session).consume(
+                scope_id="tenant:test",
+                key_id="broker-key",
+                nonce=uuid4(),
+                expires_at=datetime.now(UTC) + timedelta(minutes=1),
+            )
+    finally:
+        engine.dispose()
 
 
 
