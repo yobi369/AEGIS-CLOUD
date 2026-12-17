@@ -31,15 +31,27 @@ def check_binary(name: str, expected_digest: str | None) -> dict[str, object]:
         return {"name": name, "passed": False, "detail": "binary not found on PATH"}
     path = Path(resolved).resolve()
     if not path.is_file() or not os.access(path, os.X_OK):
-        return {"name": name, "passed": False, "detail": "resolved path is not an executable regular file"}
+        return {
+            "name": name,
+            "passed": False,
+            "detail": "resolved path is not an executable regular file",
+        }
     actual = digest_file(str(path))
     if not expected_digest:
-        return {"name": name, "passed": False, "detail": "pinned SHA-256 environment value is not configured"}
+        return {
+            "name": name,
+            "passed": False,
+            "detail": "pinned SHA-256 environment value is not configured",
+        }
     passed = actual == expected_digest.lower()
     return {
         "name": name,
         "passed": passed,
-        "detail": "binary digest matches configured pin" if passed else "binary digest does not match configured pin",
+        "detail": (
+            "binary digest matches configured pin"
+            if passed
+            else "binary digest does not match configured pin"
+        ),
         "path": str(path),
         "sha256": actual,
     }
@@ -58,19 +70,35 @@ def main() -> int:
     })
 
     kvm = Path("/dev/kvm")
-    kvm_ok = kvm.exists() and stat.S_ISCHR(kvm.stat().st_mode) and os.access(kvm, os.R_OK | os.W_OK)
+    kvm_ok = (
+        kvm.exists()
+        and stat.S_ISCHR(kvm.stat().st_mode)
+        and os.access(kvm, os.R_OK | os.W_OK)
+    )
     checks.append({
         "name": "kvm_device",
         "passed": kvm_ok,
-        "detail": "character device exists and is readable/writable" if kvm_ok else "/dev/kvm missing, not a character device, or inaccessible",
+        "detail": (
+            "character device exists and is readable/writable"
+            if kvm_ok
+            else "/dev/kvm missing, not a character device, or inaccessible"
+        ),
     })
 
     tun = Path("/dev/net/tun")
-    tun_ok = tun.exists() and stat.S_ISCHR(tun.stat().st_mode) and os.access(tun, os.R_RDWR)
+    tun_ok = (
+        tun.exists()
+        and stat.S_ISCHR(tun.stat().st_mode)
+        and os.access(tun, os.R_RDWR)
+    )
     checks.append({
         "name": "tap_tun_device",
         "passed": tun_ok,
-        "detail": "/dev/net/tun character device is accessible" if tun_ok else "/dev/net/tun missing or inaccessible",
+        "detail": (
+            "/dev/net/tun character device is accessible"
+            if tun_ok
+            else "/dev/net/tun missing or inaccessible"
+        ),
     })
 
     cgroup_controllers = Path("/sys/fs/cgroup/cgroup.controllers")
@@ -80,7 +108,11 @@ def main() -> int:
     checks.append({
         "name": "cgroup_v2",
         "passed": cgroup_controllers.is_file() and not missing,
-        "detail": "required controllers available" if not missing and cgroup_controllers.is_file() else f"missing cgroup v2 controllers: {missing}",
+        "detail": (
+            "required controllers available"
+            if not missing and cgroup_controllers.is_file()
+            else f"missing cgroup v2 controllers: {missing}"
+        ),
         "controllers": controllers,
     })
 
@@ -91,7 +123,10 @@ def main() -> int:
     checks.append({
         "name": "seccomp",
         "passed": seccomp_mode in (1, 2) and seccomp_actions.is_file(),
-        "detail": f"process_seccomp_mode={seccomp_mode}; kernel_actions_available={seccomp_actions.is_file()}",
+        "detail": (
+            f"process_seccomp_mode={seccomp_mode}; "
+            f"kernel_actions_available={seccomp_actions.is_file()}"
+        ),
     })
 
     checks.append(check_binary("firecracker", os.environ.get("AEGIS_FIRECRACKER_SHA256")))
@@ -118,8 +153,12 @@ def main() -> int:
             "does not create or remove host resources",
         ],
     }
-    print(json.dumps(report, indent=2, sort_keys=True) if args.json else
-          "\n".join(f"{'PASS' if item['passed'] else 'FAIL'} {item['name']}: {item['detail']}" for item in checks))
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        for item in checks:
+            result = "PASS" if item["passed"] else "FAIL"
+            print(f"{result} {item['name']}: {item['detail']}")
     return 0 if report["eligible_for_lifecycle_tests"] else 2
 
 
