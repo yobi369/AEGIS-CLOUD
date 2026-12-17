@@ -1,6 +1,7 @@
 """End-to-end tests for broker IPC admission, commit and lost-ack recovery."""
 
 import os
+import socket
 import time
 from datetime import UTC, datetime, timedelta
 from threading import Event, Thread
@@ -127,10 +128,21 @@ def run_service_for_request(
 
     thread = Thread(target=serve, daemon=True)
     thread.start()
-    deadline = time.monotonic() + 4
-    while not socket_path.exists() and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert socket_path.exists(), "broker service did not bind its IPC socket"
+    readiness_connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        deadline = time.monotonic() + 4
+        while True:
+            if not thread.is_alive():
+                raise AssertionError("broker service exited before becoming ready")
+            try:
+                readiness_connection.connect(str(socket_path))
+                break
+            except (ConnectionRefusedError, FileNotFoundError):
+                if time.monotonic() >= deadline:
+                    raise AssertionError("broker service did not begin listening") from None
+                time.sleep(0.01)
+    finally:
+        readiness_connection.close()
     try:
         result = submit_broker_request(
             request,
