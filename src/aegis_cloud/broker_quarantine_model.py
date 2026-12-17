@@ -27,9 +27,13 @@ class BrokerQuarantineCase(Base):
             name="fk_broker_quarantine_case_tenant_job",
         ),
         ForeignKeyConstraint(
-            ["evidence_record_id"],
-            ["broker_recovery_evidence.id"],
-            name="fk_broker_quarantine_case_evidence",
+            ["tenant_id", "job_id", "evidence_record_id"],
+            [
+                "broker_recovery_evidence.tenant_id",
+                "broker_recovery_evidence.job_id",
+                "broker_recovery_evidence.id",
+            ],
+            name="fk_broker_quarantine_case_tenant_job_evidence",
         ),
         UniqueConstraint(
             "tenant_id", "id", name="uq_broker_quarantine_case_tenant_id"
