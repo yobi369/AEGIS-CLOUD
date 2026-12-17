@@ -30,17 +30,6 @@ The project is being developed incrementally. Its initial releases prioritize se
 
 These are architectural goals, not claims that every capability is implemented today.
 
-## Initial delivery milestones
-
-1. Foundation: architecture, threat model, API contracts, development standards.
-2. Identity and tenancy: organization boundaries, service identities, authorization.
-3. Telemetry ingestion: versioned event contract, validation, provenance, audit.
-4. Investigation: PacketWhisperer adapter and evidence-linked findings.
-5. Correlation: temporal event reconstruction and incident timelines.
-6. Validation: isolated simulation and policy testing.
-7. Remediation: approval-gated, bounded actions with rollback and verification.
-8. Federation: opt-in, privacy-preserving cross-organization intelligence.
-
 ## Security posture
 
 AEGIS CLOUD is not yet a production security product. Do not connect it to production networks, ingest real customer data, or enable automated changes until the relevant controls have been implemented, independently reviewed, and tested.
@@ -51,18 +40,20 @@ See:
 - [Operator guide](docs/OPERATIONS.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Threat model](docs/THREAT_MODEL.md)
-- [Development plan](docs/DEVELOPMENT_PLAN.md)
 - [Production deployment boundary](docs/PRODUCTION_DEPLOYMENT.md)
 - [Broker recovery planning policy](docs/BROKER_RECOVERY_PLANNING_POLICY.md)
 - [Broker quarantine and release authorization](docs/BROKER_QUARANTINE_AUTHORIZATION.md)
+- [Broker runtime RC1 validation](docs/BROKER_RUNTIME_RC1_VALIDATION.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 
 ## Repository status
 
-**Stage:** v0.1 secure foundation in progress.
+**Stage:** broker runtime RC1 engineering candidate; not production-ready.
 
-The current working line extends the FastAPI control plane with tenant-scoped operator authorization, PostgreSQL broker admission and replay protection, recovery leases and evidence ledgers, signed checkpoints, bounded IPC parsing, request-body limits, and production API hardening. CI verifies PostgreSQL 16 migrations and tests on Python 3.11 and 3.12, and builds and smoke-tests a restricted non-root API container. These controls are still a foundation, not a production security certification. An admission-only broker daemon and systemd service template exist, but they do not dispatch workloads or mutate host resources. Recovery classification, evidence, signed-inventory verification, observer primitives, an operator-facing recovery planning policy, and PostgreSQL-backed quarantine/release records exist; no production recovery worker, quarantine enforcement controller, privileged executor, Firecracker process lifecycle, production KMS/HSM adapter, or provider-backed WORM archive is deployed. A database release record does not unisolate a host. Real host execution remains disabled. See [implementation status](docs/IMPLEMENTATION_STATUS.md) and the [production deployment boundary](docs/PRODUCTION_DEPLOYMENT.md) for verified scope and remaining gates.
+The candidate integrates tenant-scoped broker authorization, PostgreSQL replay protection and idempotent admission, bounded authenticated Linux Unix-domain IPC, an admission-only service with a PostgreSQL singleton lock, startup recovery gating, recovery leases and evidence ledgers, signed inventory verification, a read-only Linux inventory collector, systemd-credential-backed observer signing, recovery planning, and durable quarantine/release authorization records. CI runs on Linux with PostgreSQL 16 and Python 3.11/3.12, including the broker IPC and PostgreSQL integration tests, and builds and smoke-tests a restricted non-root API container.
+
+These are admission, evidence, planning, and persistence primitives—not a production executor. No privileged host mutation, Firecracker VMM lifecycle, KVM/cgroup/network enforcement, quarantine enforcement controller, or automated recovery worker is enabled. The observer collector is not a deployed host service; systemd credentials are not KMS/HSM custody; and a database release authorization does not unisolate a host. Real host execution remains disabled. See [RC1 validation](docs/BROKER_RUNTIME_RC1_VALIDATION.md), [implementation status](docs/IMPLEMENTATION_STATUS.md), and the [production deployment boundary](docs/PRODUCTION_DEPLOYMENT.md).
 
 ## License
 

@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, "foundation/**", "architecture/**", "runtime/**"]
+    branches: [main, "foundation/**", "architecture/**", "runtime/**", "release/**"]
   pull_request:
-    branches: [main, "foundation/**", "architecture/**", "runtime/**"]
+    branches: [main, "foundation/**", "architecture/**", "runtime/**", "release/**"]
 
 permissions:
   contents: read
@@ -78,5 +78,5 @@ jobs:
         run: alembic upgrade head
       - name: Verify broker recovery evidence migration objects
         run: python scripts/verify_broker_recovery_evidence_migration.py
-      - name: Test
+      - name: Run full test suite (Linux IPC and PostgreSQL integration included)
         run: pytest
