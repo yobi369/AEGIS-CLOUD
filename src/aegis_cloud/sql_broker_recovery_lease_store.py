@@ -46,6 +46,15 @@ class SqlBrokerRecoveryLeaseStore:
             expires_at=row.expires_at,
         )
 
+    @staticmethod
+    def _validate_fencing_token(fencing_token: int) -> None:
+        if (
+            isinstance(fencing_token, bool)
+            or not isinstance(fencing_token, int)
+            or fencing_token <= 0
+        ):
+            raise BrokerRecoveryLeaseError("fencing token must be a positive integer")
+
     def acquire(
         self,
         *,
@@ -109,10 +118,21 @@ class SqlBrokerRecoveryLeaseStore:
         lease_seconds: int = 30,
     ) -> BrokerRecoveryLeaseRecord | None:
         """Renew only a currently active lease held under the exact fence."""
+        self._validate_fencing_token(fencing_token)
         if self._session.bind is None or self._session.bind.dialect.name != "postgresql":
             raise BrokerRecoveryLeaseError("recovery leases require PostgreSQL")
         if isinstance(lease_seconds, bool) or not 1 <= lease_seconds <= 300:
             raise BrokerRecoveryLeaseError("lease duration must be between 1 and 300 seconds")
+        job = self._session.scalar(
+            select(BrokerJob)
+            .where(BrokerJob.tenant_id == tenant_id, BrokerJob.id == job_id)
+            .with_for_update()
+        )
+        if job is None:
+            raise BrokerRecoveryLeaseError("broker job was not found for this tenant")
+        if job.state != BrokerJobState.INDETERMINATE.value:
+            return None
+
         result = self._session.execute(
             update(BrokerRecoveryLease)
             .where(
@@ -136,6 +156,7 @@ class SqlBrokerRecoveryLeaseStore:
         fencing_token: int,
     ) -> bool:
         """Expire only the exact owner/fence; stale workers cannot release a successor."""
+        self._validate_fencing_token(fencing_token)
         if self._session.bind is None or self._session.bind.dialect.name != "postgresql":
             raise BrokerRecoveryLeaseError("recovery leases require PostgreSQL")
         result = self._session.execute(
