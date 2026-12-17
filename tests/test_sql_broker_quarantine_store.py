@@ -180,6 +180,7 @@ def test_database_rejects_evidence_from_another_tenant_or_job(db_session):
     )
     with pytest.raises(IntegrityError):
         db_session.flush()
+    db_session.rollback()
 
 
 def test_quarantine_rejects_inventory_for_another_host(db_session):
