@@ -1,6 +1,6 @@
 # Broker runtime RC1 validation
 
-**Status:** integration candidate; CI validation for this exact branch head is pending. This document records what the candidate contains and what the available tests can and cannot prove.
+**Status:** software integration candidate validated on code commit `7caf76bd816d510cb77678cef38997d9597727fa`. GitHub Actions run [50008238509](https://github.com/yobi369/AEGIS-CLOUD/actions/runs/50008238509) passed on Python 3.11 and 3.12. This record update is documentation-only; no runtime code or workflow changed after the validated commit.
 
 ## Integrated scope
 
@@ -40,10 +40,10 @@ A persisted quarantine case or release authorization is a database record. It do
 
 | Gate | Result | Evidence |
 |---|---|---|
-| Python 3.11 CI | Pending for RC1 head | [Actions runs](https://github.com/yobi369/AEGIS-CLOUD/actions) |
-| Python 3.12 CI | Pending for RC1 head | [Actions runs](https://github.com/yobi369/AEGIS-CLOUD/actions) |
-| PostgreSQL 16 migration and schema verification | Pending for RC1 head | [Migration verifier](../scripts/verify_broker_recovery_evidence_migration.py) |
-| Linux IPC and PostgreSQL integration tests | Pending for RC1 head | Full pytest suite on `ubuntu-latest` |
+| Python 3.11 CI | PASS — 470 passed, 0 skipped | [Run 50008238509](https://github.com/yobi369/AEGIS-CLOUD/actions/runs/50008238509) |
+| Python 3.12 CI | PASS — 470 passed, 0 skipped | [Run 50008238509](https://github.com/yobi369/AEGIS-CLOUD/actions/runs/50008238509) |
+| PostgreSQL 16 migration and schema verification | PASS on both Python jobs | [Run 50008238509](https://github.com/yobi369/AEGIS-CLOUD/actions/runs/50008238509) |
+| Linux IPC and PostgreSQL integration tests | PASS — full suite on disposable Ubuntu runners with PostgreSQL 16 | [Run 50008238509](https://github.com/yobi369/AEGIS-CLOUD/actions/runs/50008238509) |
 | Dedicated Linux/KVM host execution | Not performed | Requires separate disposable host |
 
 **Release decision:** do not deploy this candidate to production or enable host-mutating execution. Passing CI validates the implemented software boundaries only; the dedicated host and independent-review gates remain open.
