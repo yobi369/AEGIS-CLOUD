@@ -103,12 +103,23 @@ def main() -> int:
                   AND contype = 'u'
             )
         """,
-        "quarantine_case_evidence_foreign_key": """
+        "quarantine_case_tenant_job_evidence_foreign_key": """
             SELECT EXISTS (
                 SELECT 1 FROM pg_constraint
-                WHERE conname = 'fk_broker_quarantine_case_evidence'
+                WHERE conname = 'fk_broker_quarantine_case_tenant_job_evidence'
                   AND conrelid = 'public.broker_quarantine_cases'::regclass
                   AND contype = 'f'
+                  AND pg_get_constraintdef(oid) LIKE
+                    'FOREIGN KEY (tenant_id, job_id, evidence_record_id) '
+                    'REFERENCES broker_recovery_evidence(tenant_id, job_id, id)%'
+            )
+        """,
+        "evidence_tenant_job_id_unique_constraint": """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'uq_broker_recovery_evidence_tenant_job_id'
+                  AND conrelid = 'public.broker_recovery_evidence'::regclass
+                  AND contype = 'u'
             )
         """,
         "quarantine_authorization_case_foreign_key": """
