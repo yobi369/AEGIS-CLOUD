@@ -1,0 +1,27 @@
+name: Host KVM preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-kvm-preflight-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  read-only-preflight:
+    # Configure a dedicated, disposable, isolated self-hosted runner with these labels.
+    # Never attach production credentials or use a shared developer workstation.
+    runs-on: [self-hosted, linux, x64, aegis-kvm]
+    timeout-minutes: 5
+    env:
+      AEGIS_FIRECRACKER_SHA256: ${{ vars.AEGIS_FIRECRACKER_SHA256 }}
+      AEGIS_JAILER_SHA256: ${{ vars.AEGIS_JAILER_SHA256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Collect read-only KVM host prerequisites
+        run: python3 scripts/host_kvm_preflight.py --json
