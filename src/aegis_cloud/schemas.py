@@ -181,3 +181,66 @@ class AlertActivityRead(BaseModel):
 class AlertActivityPage(BaseModel):
     items: list[AlertActivityRead]
     total: int
+
+
+class IncidentRead(BaseModel):
+    incident_id: UUID
+    title: str
+    summary: str
+    severity: Literal["low", "medium", "high", "critical"]
+    confidence: str
+    status: Literal["open", "investigating", "resolved"]
+    correlation_window_start: datetime
+    correlation_window_end: datetime
+    first_seen: datetime
+    last_seen: datetime
+    alert_ids: list[UUID]
+    assigned_operator_id: UUID | None = None
+    resolved_at: datetime | None = None
+    resolution_summary: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class IncidentPage(BaseModel):
+    items: list[IncidentRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class IncidentTimelineEntry(BaseModel):
+    entry_id: UUID
+    entry_type: Literal["telemetry_event", "alert_activity", "incident_activity"]
+    occurred_at: datetime
+    action: str
+    summary: str
+    actor_type: str | None = None
+    actor_id: UUID | None = None
+    agent_id: UUID | None = None
+    alert_id: UUID | None = None
+    event_id: UUID | None = None
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class IncidentTimelinePage(BaseModel):
+    items: list[IncidentTimelineEntry]
+    total: int
+    limit: int
+    offset: int
+
+
+class IncidentAcknowledgeRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class IncidentAssignRequest(BaseModel):
+    operator_id: UUID
+
+
+class IncidentResolveRequest(BaseModel):
+    resolution_summary: str = Field(min_length=10, max_length=2000)
+
+
+class IncidentNoteRequest(BaseModel):
+    note: str = Field(min_length=1, max_length=2000)

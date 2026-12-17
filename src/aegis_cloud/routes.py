@@ -24,6 +24,14 @@ from aegis_cloud.schemas import (
     DashboardAuditSummary,
     DashboardEventSummary,
     DashboardOverview,
+    IncidentAcknowledgeRequest,
+    IncidentAssignRequest,
+    IncidentNoteRequest,
+    IncidentPage,
+    IncidentRead,
+    IncidentResolveRequest,
+    IncidentTimelineEntry,
+    IncidentTimelinePage,
     SecurityAlertPage,
     SecurityAlertRead,
     TelemetryEventAccepted,
@@ -43,16 +51,27 @@ from aegis_cloud.services import (
     AlertAssigneeNotFound,
     AlertNotFound,
     AlertStateConflict,
+    IncidentAssigneeNotFound,
+    IncidentNotFound,
+    IncidentStateConflict,
+    acknowledge_incident,
     acknowledge_security_alert,
     add_alert_investigation_note,
+    add_incident_investigation_note,
+    assign_incident,
     assign_security_alert,
+    correlate_tenant_incident,
     get_dashboard_overview,
+    get_incident,
     list_agents,
     list_alert_activity,
     list_audit_records,
+    list_incident_timeline,
+    list_incidents,
     list_security_alerts,
     list_telemetry_events,
     persist_detection_alerts,
+    resolve_incident,
     resolve_security_alert,
     revoke_agent,
 )
@@ -95,6 +114,12 @@ def ingest_event(
         session.add_all([record, audit])
         session.flush()
         persist_detection_alerts(
+            session,
+            agent.organization_id,
+            window_end=event.occurred_at,
+            actor_id=agent.agent_id,
+        )
+        correlate_tenant_incident(
             session,
             agent.organization_id,
             window_end=event.occurred_at,
@@ -489,3 +514,183 @@ def get_alert_activity_endpoint(
         ],
         total=total,
     )
+
+
+
+def _incident_read(session: Session, operator: AuthenticatedOperator, incident) -> IncidentRead:
+    _stored_incident, alert_ids = get_incident(session, operator, incident.id)
+    return IncidentRead(
+        incident_id=incident.id,
+        title=incident.title,
+        summary=incident.summary,
+        severity=incident.severity,
+        confidence=incident.confidence,
+        status=incident.status,
+        correlation_window_start=incident.correlation_window_start,
+        correlation_window_end=incident.correlation_window_end,
+        first_seen=incident.first_seen,
+        last_seen=incident.last_seen,
+        alert_ids=alert_ids,
+        assigned_operator_id=incident.assigned_operator_id,
+        resolved_at=incident.resolved_at,
+        resolution_summary=incident.resolution_summary,
+        created_at=incident.created_at,
+        updated_at=incident.updated_at,
+    )
+
+
+@router.get("/incidents", response_model=IncidentPage, tags=["operator"])
+def get_incident_list(
+    limit: int = Query(50, ge=1, le=100),  # noqa: B008
+    offset: int = Query(0, ge=0),  # noqa: B008
+    incident_status: str | None = Query(
+        None, alias="status", pattern="^(open|investigating|resolved)$"
+    ),  # noqa: B008
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_READ)  # noqa: B008
+    ),
+) -> IncidentPage:
+    """List explainable incident candidates scoped to the authenticated tenant."""
+    incidents, total = list_incidents(
+        session, operator, limit=limit, offset=offset, status=incident_status
+    )
+    return IncidentPage(
+        items=[_incident_read(session, operator, incident) for incident in incidents],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/incidents/{incident_id}", response_model=IncidentRead, tags=["operator"])
+def get_incident_detail(
+    incident_id: UUID,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_READ)  # noqa: B008
+    ),
+) -> IncidentRead:
+    """Read one incident candidate and its source alert references."""
+    incident, _alert_ids = get_incident(session, operator, incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return _incident_read(session, operator, incident)
+
+
+
+@router.get(
+    "/incidents/{incident_id}/timeline",
+    response_model=IncidentTimelinePage,
+    tags=["operator"],
+)
+def get_incident_timeline(
+    incident_id: UUID,
+    limit: int = Query(100, ge=1, le=100),  # noqa: B008
+    offset: int = Query(0, ge=0),  # noqa: B008
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_READ)  # noqa: B008
+    ),
+) -> IncidentTimelinePage:
+    """Read metadata-only evidence and audit activity in chronological order."""
+    try:
+        entries, total = list_incident_timeline(
+            session, operator, incident_id, limit=limit, offset=offset
+        )
+    except IncidentNotFound as exc:
+        raise HTTPException(status_code=404, detail="Incident not found") from exc
+    return IncidentTimelinePage(
+        items=[
+            IncidentTimelineEntry(**entry)
+            for entry in entries
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post("/incidents/{incident_id}/acknowledge", response_model=IncidentRead, tags=["operator"])
+def acknowledge_incident_endpoint(
+    incident_id: UUID,
+    request: IncidentAcknowledgeRequest,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_MANAGE)  # noqa: B008
+    ),
+) -> IncidentRead:
+    try:
+        incident = acknowledge_incident(session, operator, incident_id, note=request.note)
+    except IncidentNotFound as exc:
+        raise HTTPException(status_code=404, detail="Incident not found") from exc
+    except IncidentStateConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _incident_read(session, operator, incident)
+
+
+@router.post("/incidents/{incident_id}/assign", response_model=IncidentRead, tags=["operator"])
+def assign_incident_endpoint(
+    incident_id: UUID,
+    request: IncidentAssignRequest,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_MANAGE)  # noqa: B008
+    ),
+) -> IncidentRead:
+    try:
+        incident = assign_incident(session, operator, incident_id, request.operator_id)
+    except IncidentNotFound as exc:
+        raise HTTPException(status_code=404, detail="Incident not found") from exc
+    except IncidentAssigneeNotFound as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except IncidentStateConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _incident_read(session, operator, incident)
+
+
+@router.post("/incidents/{incident_id}/resolve", response_model=IncidentRead, tags=["operator"])
+def resolve_incident_endpoint(
+    incident_id: UUID,
+    request: IncidentResolveRequest,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_MANAGE)  # noqa: B008
+    ),
+) -> IncidentRead:
+    try:
+        incident = resolve_incident(
+            session, operator, incident_id, request.resolution_summary
+        )
+    except IncidentNotFound as exc:
+        raise HTTPException(status_code=404, detail="Incident not found") from exc
+    except IncidentStateConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _incident_read(session, operator, incident)
+
+
+@router.post("/incidents/{incident_id}/notes", status_code=201, tags=["operator"])
+def add_incident_note_endpoint(
+    incident_id: UUID,
+    request: IncidentNoteRequest,
+    session: Session = Depends(get_db),  # noqa: B008
+    operator: AuthenticatedOperator = Depends(  # noqa: B008
+        require_operator_permission(Permission.INCIDENT_MANAGE)  # noqa: B008
+    ),
+) -> dict:
+    try:
+        record = add_incident_investigation_note(
+            session, operator, incident_id, request.note
+        )
+    except IncidentNotFound as exc:
+        raise HTTPException(status_code=404, detail="Incident not found") from exc
+    except IncidentStateConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {
+        "activity_id": record.id,
+        "actor_type": record.actor_type,
+        "actor_id": record.actor_id,
+        "action": record.action,
+        "details": record.details,
+        "created_at": record.created_at,
+    }

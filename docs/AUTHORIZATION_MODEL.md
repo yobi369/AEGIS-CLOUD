@@ -16,6 +16,7 @@
 - `operator.manage`
 - `agent.read`, `agent.issue`, `agent.revoke`, `agent.rotate`
 - `telemetry.read`, `audit.read`
+- `incident.read`, `incident.manage`
 - `policy.manage`, `remediation.approve`
 
 ## Persistence and local provisioning
@@ -61,6 +62,29 @@ The first protected service operation is `revoke_agent`:
 - Repeated revocation is rejected rather than silently reported as a new successful action.
 
 The operation is exposed as `DELETE /v1/agents/{agent_id}`. The route requires an operator bearer token and `X-AEGIS-Organization` header, enforces `agent.revoke` through a route dependency, and calls the same permission-checking service. Missing or cross-tenant agents return HTTP 404; already-revoked credentials return HTTP 409. Success returns the agent ID and `revoked: true`. The response never includes credential material.
+
+Incident management is separately permission-gated: owners, admins, and security
+operators can acknowledge, assign, annotate, and resolve incidents; auditors
+cannot. Assignees must be active operators with active membership in the same
+organization. All incident mutations append operator-attributed audit records
+in the same database transaction.
+
+## Human-governed response and dry-run authorization
+
+Response proposals are restricted to the `agent.revoke` action and require
+`incident.manage` to create. A separate operator must hold
+`remediation.approve` to approve or reject; the requester cannot approve
+their own proposal. Security operators can propose but cannot approve. The
+dry-run endpoint additionally revalidates the evaluating operator's current
+active identity and membership role, and requires both `remediation.approve`
+and `agent.revoke`. It rechecks that the approving operator remains active
+and retains same-tenant approval membership. All proposal decisions and
+dry-run evaluations are attributed to the verified operator and appended to
+the audit history.
+
+The dry-run result is not an execution authorization token and cannot be used
+to invoke an action. The endpoint contains no executor and never changes
+agent state.
 
 ## Current boundary and limitations
 

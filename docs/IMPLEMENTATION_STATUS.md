@@ -19,6 +19,11 @@
 - [x] Permission-gated `GET /v1/alerts` API with tenant isolation, pagination, and optional lifecycle-status filtering.
 - [x] Alert acknowledgement, same-tenant assignment, resolution summaries, and append-only investigation notes.
 - [x] Audit-backed chronological alert activity endpoint with role and tenant enforcement.
+- [x] Tenant-scoped incident records with composite tenant-enforced alert associations.
+- [x] Deterministic 30-minute cross-agent alert clustering, explainable low-confidence classification, and idempotent incident upsert.
+- [x] Permission-gated incident list and detail APIs with source alert references.
+- [x] Chronological incident timeline merging linked event metadata and alert/incident audit activity without exposing raw telemetry payloads.
+- [x] Incident acknowledgement, same-tenant assignment, append-only investigation notes, and documented resolution with atomic operator audit records.
 - [x] Tenant-scoped agent inventory with active/revoked credential status; token material and token hashes are excluded from responses.
 - [x] Tenant-scoped telemetry read API, permission-gated to roles with `telemetry.read`.
 - [x] Tenant-scoped audit history API.
@@ -34,14 +39,19 @@
 ## Not implemented or not yet verified
 
 - [ ] Public operator enrollment, interactive login, OIDC, browser sessions, and MFA.
+- [ ] A production response executor, sandbox validation, rollback, and independent post-action verification; the current dry-run gate never executes actions.
 - [ ] Alert retention controls, concurrent duplicate-detection hardening, and a dedicated alert evidence-retention policy.
-- [ ] Broader multi-signal and cross-agent correlation rules with calibrated severity/confidence.
+- [x] Tenant-scoped, allowlisted response proposals with distinct human approval, bounded expiry, and atomic audit records; approval does not execute the action.
+- [x] Audited dry-run response safety gate rechecking approval, expiry, tenant scope, incident state, target-agent state, current operator membership, and role/action permissions.
+- [ ] Broader multi-signal correlation rules and calibrated severity/confidence.
 - [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
 - [ ] Rate limits, quotas, transport-level request-body limits, and retention/deletion policies.
 - [ ] Tamper-evident hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export.
 - [ ] Production PostgreSQL deployment, backup/restore drills, monitoring, and operational failover verification.
 - [ ] Edge-agent signing/mTLS, replay windows, and clock-skew policy.
 - [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.
+
+Response proposal and dry-run details: [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).
 
 ## Security and deployment boundary
 

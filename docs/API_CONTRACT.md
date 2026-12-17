@@ -100,6 +100,73 @@ Alert IDs are always looked up together with the authenticated organization ID. 
 
 Lifecycle transitions are deliberately constrained: open → acknowledged → resolved. Resolved alerts cannot be reassigned or receive additional notes. A new detection may reopen a resolved alert if subsequent qualifying evidence is observed; this reopening is recorded in the alert's audit trail.
 
+## Incident intelligence
+
+### `GET /v1/incidents?limit=50&offset=0&status=open`
+
+Requires `incident.read`, granted to owners, admins, and security operators.
+Returns tenant-scoped incident candidates and the UUIDs of their linked source
+alerts. The optional status filter accepts `open`, `investigating`, or
+`resolved`.
+
+### `GET /v1/incidents/{incident_id}`
+
+Returns one incident candidate and its source alert references. A missing or
+cross-tenant incident returns `404`.
+
+The first correlation rule requires at least two alerts in a rolling 30-minute
+window and evidence from at least two distinct agents in the same organization.
+It records a low-confidence cluster based only on temporal proximity and agent
+diversity. This is not proof of a shared actor, campaign, or causal relationship.
+Incident creation and its system audit record occur in the telemetry-ingestion
+transaction. Incident alert links enforce organization consistency in the
+database.
+
+### `GET /v1/incidents/{incident_id}/timeline?limit=100&offset=0`
+
+Requires `incident.read`. Merges metadata for the incident's linked evidence
+events with alert and incident audit activity in chronological order. Event
+payloads are deliberately omitted; analyst notes and audit details are included
+for investigation context. Missing or cross-tenant incidents return `404`.
+Pagination is bounded to 1–100 entries per request.
+
+### Incident investigation and lifecycle
+
+These routes require `incident.manage`, granted to owners, admins, and security
+operators. Every successful mutation appends an operator-attributed audit record
+to the incident timeline.
+
+- `POST /v1/incidents/{incident_id}/acknowledge` — moves an open incident to
+  `investigating`; accepts an optional note.
+- `POST /v1/incidents/{incident_id}/assign` — assigns an unresolved incident
+  to an active operator with active membership in the same organization.
+- `POST /v1/incidents/{incident_id}/notes` — appends an investigation note.
+- `POST /v1/incidents/{incident_id}/resolve` — resolves an investigated
+  incident and requires a 10–2,000 character resolution summary.
+
+Incident IDs are always looked up with the authenticated organization.
+Cross-tenant incidents return `404`; invalid transitions return `409`;
+assignees outside the active tenant membership return `422`. The allowed
+transition is `open → investigating → resolved`. Resolved incidents cannot
+be reassigned or receive new notes. The assignment, lifecycle mutation, and
+audit record are committed atomically.
+
+### Human-governed response proposals
+
+The proposal workflow is tenant-scoped and allows only the typed action `agent.revoke`. It requires an active incident, an active same-tenant target agent, a rationale, and a bounded expiry (1–240 minutes). Proposal creation and decisions are audited atomically. Approval requires `remediation.approve`, a different operator from the requester, and an unexpired proposal. Security operators may propose but cannot approve; auditors cannot propose or approve. Approval records intent only and never performs the action.
+
+- `POST /v1/incidents/{incident_id}/response-proposals` — create a proposal; requires `incident.manage`.
+- `GET /v1/incidents/{incident_id}/response-proposals` — list proposals for the tenant-scoped incident; requires `incident.read`.
+- `POST /v1/response-proposals/{proposal_id}/decision` — approve or reject; requires `remediation.approve`, distinct approver, and an unexpired proposal.
+
+### Response execution dry-run gate
+
+- `POST /v1/response-proposals/{proposal_id}/dry-run` — evaluates execution eligibility without executing. Requires `remediation.approve` and rechecks the evaluating operator's active membership and both approval/action permissions.
+- The gate verifies the distinct approval and approver's current active membership, expiry, tenant-scoped incident and agent, unresolved incident state, active target agent, and exact action allowlist.
+- The result reports named checks, `eligible`, `mode=dry_run`, and `execution_performed=false`. The evaluation is appended to the audit history; audit persistence failure returns HTTP 503.
+- The current policy check is the existing deny-by-default role/permission policy plus the action allowlist; no customer-configurable policy engine exists yet.
+- There is no executor. No agent is revoked, isolated, contacted, or otherwise modified by proposal approval or dry-run evaluation. Production remediation, sandbox validation, rollback, and independent post-action verification remain unimplemented. See [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).
+
 ## Operator audit history
 
 ### `GET /v1/audit?limit=50&offset=0`

@@ -140,6 +140,7 @@ class SecurityAlert(Base):
 
     __tablename__ = "security_alerts"
     __table_args__ = (
+        UniqueConstraint("organization_id", "id", name="uq_alert_org_id"),
         UniqueConstraint("organization_id", "fingerprint", name="uq_alert_org_fingerprint"),
         CheckConstraint(
             "severity IN ('low', 'medium', 'high', 'critical')",
@@ -174,3 +175,78 @@ class SecurityAlert(Base):
     )
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     resolution_summary: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+
+
+
+class Incident(Base):
+    """Explainable tenant-scoped cluster of related detection alerts."""
+
+    __tablename__ = "incidents"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "id", name="uq_incident_org_id"),
+        UniqueConstraint("organization_id", "fingerprint", name="uq_incident_org_fingerprint"),
+        CheckConstraint(
+            "severity IN ('low', 'medium', 'high', 'critical')",
+            name="ck_incident_severity",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'investigating', 'resolved')",
+            name="ck_incident_status",
+        ),
+        Index("ix_incidents_org_status_last_seen", "organization_id", "status", "last_seen"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    summary: Mapped[str] = mapped_column(String(1000), nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False)
+    confidence: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="open")
+    correlation_window_start: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    correlation_window_end: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    assigned_operator_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("operators.id", ondelete="SET NULL"), nullable=True
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolution_summary: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+
+
+class IncidentAlertLink(Base):
+    """Tenant-enforced association between an incident and its source alert."""
+
+    __tablename__ = "incident_alert_links"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "incident_id"],
+            ["incidents.organization_id", "incidents.id"],
+            ondelete="CASCADE",
+            name="fk_incident_link_incident_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "alert_id"],
+            ["security_alerts.organization_id", "security_alerts.id"],
+            ondelete="CASCADE",
+            name="fk_incident_link_alert_tenant",
+        ),
+        UniqueConstraint("incident_id", "alert_id", name="uq_incident_alert_link"),
+        Index("ix_incident_links_org_alert", "organization_id", "alert_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    incident_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    alert_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
