@@ -1,8 +1,7 @@
 name: Host KVM preflight
 
 on:
-  push:
-    branches: ["release/**"]
+  # Manual dispatch only: avoid queueing jobs while no dedicated KVM runner exists.
   workflow_dispatch:
 
 permissions:
