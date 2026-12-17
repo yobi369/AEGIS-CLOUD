@@ -135,6 +135,14 @@ Recovery observer: [Systemd credential-backed signing](RECOVERY_OBSERVER_KEY_CUS
 - [x] PostgreSQL-backed broker IPC end-to-end coverage now drives the actual Linux Unix-socket service and client together. It verifies normal committed acknowledgement, acknowledgement loss after commit, ambiguous database commit acknowledgement, and fresh-session idempotency reconciliation. The suite also covers bounded signed inventory payloads, atomic one-time recovery challenge consumption under concurrent callers, and tenant/job/attempt/host ownership binding. These tests passed on Python 3.11 and 3.12 in the end-to-end PR validation; no host dispatch or privileged execution is performed.
 
 
+## Recovery planning policy (software-only)
+
+- [x] Added a pure operator-facing recovery planner that combines the durable job classifier with optional verified inventory facts. Inventory is accepted for planning only when tenant, job, launch-attempt and expected-host identities match and both observation and verification timestamps are fresh and non-future-dated.
+- [x] Matching incomplete inventories and ambiguous or non-matching resource ownership produce a quarantine recommendation; mismatched or stale evidence produces manual review. Active resources are preserved, and terminal outcomes still require the existing independent evidence classifier.
+- [x] Recovery plan fields make dispatch, job-state mutation, process signaling, resource deletion and quarantine clearance unrepresentable as enabled permissions.
+- [ ] This planner does not persist quarantine records, acquire leases, enforce host isolation, execute reconciliation, or clear quarantine. Those remain separate implementation tasks.
+- [ ] Unit tests are authored for Python CI. The current GitHub Actions runs are failing before runner assignment (runner ID 0 and no executed steps); therefore the new tests have not yet been demonstrated as passing. Real Linux/KVM/Firecracker validation remains deferred.
+
 ## Durable quarantine records and release authorization (software-only)
 
 - [x] Added PostgreSQL models and migration `0016_broker_quarantine_cases` for tenant/job/launch-attempt-bound quarantine cases and single-use release authorization receipts.
@@ -142,4 +150,4 @@ Recovery observer: [Systemd credential-backed signing](RECOVERY_OBSERVER_KEY_CUS
 - [x] Release authorization receipts bind an approver identity, external authorization-evidence reference, proof hash, exact quarantine evidence hash, and short expiry. The store requires the caller to authenticate the approver and verify the proof before recording the receipt.
 - [x] Recording a release requires a current PostgreSQL recovery lease with the exact owner/fencing token, a locked job row, a re-verified evidence chain, unchanged latest evidence, and an unexpired unused approval. The approval is consumed atomically with the case status update.
 - [ ] A database release record is not host unisolation. No firewall, process, namespace, cgroup, guest, file, or hypervisor mutation is performed. No quarantine enforcement controller or production recovery worker exists.
-- [ ] PostgreSQL integration tests were added for idempotency, host identity, stale fencing, approval replay, and newer evidence. They have not yet been demonstrated as passing because the current Actions jobs are failing before runner assignment (runner ID 0, zero executed steps).
+- [ ] PostgreSQL integration tests are included and must pass against PostgreSQL 16 on the reconciled branch before this capability is considered validated.
