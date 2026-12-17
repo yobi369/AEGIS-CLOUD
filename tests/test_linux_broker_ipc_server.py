@@ -101,6 +101,8 @@ def test_handler_authenticates_peer_commits_reservation_before_ack(monkeypatch):
     reservation = SimpleNamespace(
         job_id=uuid4(),
         disposition=SimpleNamespace(value="created"),
+        state=SimpleNamespace(value="accepted"),
+        revision=0,
     )
     observed = {}
 
@@ -139,6 +141,8 @@ def test_handler_authenticates_peer_commits_reservation_before_ack(monkeypatch):
             "request_id": str(request.envelope.request_id),
             "job_id": str(reservation.job_id),
             "disposition": "created",
+            "state": "accepted",
+            "revision": 0,
         }
     finally:
         client.close()
@@ -153,6 +157,8 @@ def test_handler_rolls_back_and_never_acknowledges_failed_commit(monkeypatch):
     reservation = SimpleNamespace(
         job_id=uuid4(),
         disposition=SimpleNamespace(value="created"),
+        state=SimpleNamespace(value="accepted"),
+        revision=0,
     )
     monkeypatch.setattr(
         server_module, "admit_broker_request", lambda *args, **kwargs: reservation
@@ -270,6 +276,8 @@ def test_lost_acknowledgement_does_not_claim_reservation_was_rolled_back(monkeyp
     reservation = SimpleNamespace(
         job_id=uuid4(),
         disposition=SimpleNamespace(value="created"),
+        state=SimpleNamespace(value="accepted"),
+        revision=0,
     )
     monkeypatch.setattr(
         server_module, "admit_broker_request", lambda *args, **kwargs: reservation

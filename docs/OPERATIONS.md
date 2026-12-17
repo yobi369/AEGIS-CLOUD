@@ -147,10 +147,50 @@ group; do not broaden socket permissions. SIGTERM/SIGINT stop new accepts and
 drain already accepted handlers. The bounded worker pool does not queue an
 unlimited number of application tasks.
 
-Before binding the socket, `aegis-broker` performs a read-only startup scan of durable broker jobs. It refuses to start if any job is in `starting`, `running`, `terminating`, or `indeterminate`, or if any job has a committed dispatch-intent event (including a terminal job that still lacks an independent reconciliation workflow). This is deliberately fail-closed: an operator must investigate and reconcile the affected jobs through a separately reviewed process. The scan does not inspect host resources, clear job state, or authorize execution. It is not a cluster-wide lock; do not enable multiple dispatch-capable broker instances on the assumption that this startup check coordinates them.\n\nThe API client must treat a lost acknowledgement as uncertain delivery and
-use the durable tenant-scoped idempotency lookup described in
-`HOST_BROKER_SECURITY_CONTRACT.md`. A timeout is not permission to resubmit a
-host action. No automatic retry or host execution is performed by this service.
+Before binding the socket, `aegis-broker` acquires a PostgreSQL session-level
+advisory singleton lock and pins its backend PID. It checks that database
+session on each accept-loop pass and stops if the connection is lost or
+transparently reconnected. This prevents two broker admission processes sharing
+the same database from running concurrently.
+
+The service then performs a read-only startup scan of durable broker jobs. It
+refuses to start if any job is in `starting`, `running`, `terminating`, or
+`indeterminate`, or if any job has a committed dispatch-intent event (including
+a terminal job that still lacks an independent reconciliation workflow). This
+is deliberately fail-closed: an operator must investigate and reconcile the
+affected jobs through a separately reviewed process. The scan does not inspect
+host resources, clear job state, or authorize execution. The advisory lock
+fences this service against other instances using the same PostgreSQL database;
+it is not a maintenance lock shared with independent executors or other
+databases.
+
+The API-side `aegis_cloud.linux_broker_ipc_client.submit_broker_request` helper
+requires the expected broker service UID (`expected_broker_uid`) and optionally
+an allowed broker GID set. It authenticates the server with Linux `SO_PEERCRED`
+before sending request bytes. It validates the bounded acknowledgement and
+cross-checks successful receipts against the committed PostgreSQL reservation.
+After an uncertain write/read outcome, it checks the durable tenant-scoped
+idempotency key in a fresh database session and compares the canonical request
+fingerprint. A matching record returns the existing job receipt; a missing
+record or unavailable database raises `BrokerDeliveryUnknown`. The helper
+never retries admission or consumes another nonce. Even an explicit broker
+rejection is checked against PostgreSQL first, because the database may have
+committed even if the broker lost its commit acknowledgement; only a missing
+matching reservation is treated as a definitive rejection. Database lookup
+failure leaves the delivery outcome unknown. Connection failure before sending
+is reported separately. A timeout is not permission to resubmit a host action.
+No host execution is performed by this service.
+
+To inspect why startup is blocked without starting the daemon, run
+`AEGIS_ENVIRONMENT=production aegis-broker-recovery-check` with the same
+PostgreSQL configuration. It emits a JSON report containing the affected job
+IDs, tenant IDs, states, and blocking reasons. Exit code `0` means the scan is
+clear, `2` means operator recovery review is required, and `1` means the scan
+could not be completed. This command is read-only and never probes or modifies
+host resources. For every blocked job it also recomputes the persisted evidence
+hash chain and reports `valid`, `empty`, `invalid`, or `unavailable`, including the first
+broken sequence when detected. A valid chain proves internal consistency only;
+it does not authenticate the evidence source or prove host state.
 
 A systemd example is provided at
 `deploy/systemd/aegis-host-broker.service`. It is a deployment template, not
