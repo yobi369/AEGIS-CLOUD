@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from aegis_cloud.authorization import Permission
 from aegis_cloud.db import get_db
 from aegis_cloud.models import AuditRecord, TelemetryEvent
+from aegis_cloud.rate_limits import enforce_agent_quota
 from aegis_cloud.schemas import (
     AgentPage,
     AgentRevoked,
@@ -44,7 +45,6 @@ from aegis_cloud.security import (
     AuthenticatedOperator,
     require_operator_permission,
 )
-from aegis_cloud.rate_limits import enforce_agent_quota
 from aegis_cloud.services import (
     AgentAlreadyRevoked,
     AgentNotFound,
