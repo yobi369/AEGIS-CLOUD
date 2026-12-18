@@ -59,7 +59,7 @@ See:
 
 **Stage:** v0.1 secure foundation in progress.
 
-The `foundation/secure-service-skeleton` branch contains a FastAPI service, SQLAlchemy tenant/event models, Alembic migrations, hashed agent-token authentication, authenticated event ingestion with transactional audit records, request-body bounds, and per-agent Redis-backed ingestion quotas. CI runs linting, PostgreSQL migrations, and the automated test suite against PostgreSQL 16 and Redis 7 on Python 3.11 and 3.12. These are foundational controls, not a complete production identity or security system. Global IP/API limits, tenant-wide aggregate quotas, tamper-evident external audit anchoring, edge hardening, and PacketWhisperer integration remain outstanding. See [implementation status](docs/IMPLEMENTATION_STATUS.md) for the verified scope.
+The `foundation/secure-service-skeleton` branch contains a FastAPI service, SQLAlchemy tenant/event models, Alembic migrations, hashed agent-token authentication, authenticated event ingestion with transactional audit records, request-body bounds, per-agent and per-tenant Redis-backed ingestion quotas, and global peer-IP API rate limiting. CI runs linting, PostgreSQL migrations, and the automated test suite against PostgreSQL 16 and Redis 7 on Python 3.11 and 3.12. These are foundational controls, not a complete production identity or security system. Trusted-proxy-aware end-client IP attribution, transport-level connection controls, tamper-evident external audit anchoring, edge hardening, and PacketWhisperer integration remain outstanding. See [implementation status](docs/IMPLEMENTATION_STATUS.md) for the verified scope.
 
 ## License
 
