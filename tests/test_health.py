@@ -50,10 +50,10 @@ def test_api_documentation_and_schema_are_disabled_in_production():
         database_url="postgresql+psycopg://aegis:unused@localhost/aegis?sslmode=verify-full",
         redis_url="rediss://localhost:6380/0",
     )
-    client = TestClient(create_app(settings))
-    assert client.get("/docs").status_code == 404
-    assert client.get("/redoc").status_code == 404
-    assert client.get("/openapi.json").status_code == 404
+    app = create_app(settings)
+    assert app.docs_url is None
+    assert app.redoc_url is None
+    assert app.openapi_url is None
 
 
 def test_production_requires_tls_for_postgresql():
