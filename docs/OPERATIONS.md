@@ -9,7 +9,7 @@ python -m pip install -e ".[dev]"
 cp .env.example .env
 ```
 
-Configure `AEGIS_DATABASE_URL`. SQLite is for local development and tests. Production configuration requires an explicit `postgresql+psycopg://` URL.
+Configure `AEGIS_DATABASE_URL`. SQLite is for local development and tests. Production configuration requires a `postgresql+psycopg://` URL with `sslmode=require`, `sslmode=verify-ca`, or preferably `sslmode=verify-full`. For `verify-ca` and `verify-full`, configure the appropriate trusted CA certificate using the PostgreSQL driver's supported connection options.
 
 ## 2. Apply migrations
 
