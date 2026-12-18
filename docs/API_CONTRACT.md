@@ -23,7 +23,7 @@ Agent and operator credentials are stored as SHA-256 digests and are not interch
 
 ## Agent telemetry ingestion
 
-### `POST /v1/events`
+All HTTP request bodies are capped at 1 MiB before application parsing. Oversized requests receive HTTP `413`; this limit also applies when a client omits `Content-Length`. The event payload retains its separate 262,144-byte JSON limit.\n\n### `POST /v1/events`
 
 The endpoint accepts an event from an authenticated agent and derives the organization from that agent record. Organization IDs are not accepted in the event body.
 
