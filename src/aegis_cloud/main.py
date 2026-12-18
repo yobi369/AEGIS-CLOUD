@@ -8,6 +8,7 @@ from aegis_cloud.config import Settings, get_settings
 from aegis_cloud.db import build_engine
 from aegis_cloud.execution_gate import router as execution_gate_router
 from aegis_cloud.middleware import RequestBodyLimitMiddleware
+from aegis_cloud.rate_limits import AgentQuotaLimiter
 from aegis_cloud.response_proposals import router as response_proposals_router
 from aegis_cloud.routes import router
 
@@ -28,6 +29,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.add_middleware(RequestBodyLimitMiddleware)
     application.state.engine = build_engine(runtime.database_url)
+    application.state.agent_quota_limiter = AgentQuotaLimiter(
+        runtime.redis_url,
+        per_minute=runtime.agent_ingest_per_minute,
+        per_day=runtime.agent_ingest_per_day,
+    )
     application.include_router(router)
     application.include_router(response_proposals_router)
     application.include_router(execution_gate_router)
@@ -55,10 +61,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             with application.state.engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
-        except SQLAlchemyError as exc:
+            if runtime.environment == "production":
+                application.state.agent_quota_limiter._redis.ping()
+        except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Persistence dependency unavailable",
+                detail="Persistence or ingestion-protection dependency unavailable",
             ) from exc
         return {"status": "ready"}
 
