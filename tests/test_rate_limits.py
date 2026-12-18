@@ -29,3 +29,22 @@ def test_redis_failure_is_not_treated_as_unlimited_access():
         pass
     else:
         raise AssertionError("Redis failure was incorrectly treated as allowed")
+
+
+def test_redis_quota_script_is_atomic_and_shared_when_service_is_available():
+    import os
+
+    import pytest
+    from redis import Redis
+
+    redis_url = os.environ.get("AEGIS_TEST_REDIS_URL")
+    if not redis_url:
+        pytest.skip("Redis integration service is not configured")
+    client = Redis.from_url(redis_url)
+    first_agent, second_agent = uuid4(), uuid4()
+    limiter = AgentQuotaLimiter(
+        None, per_minute=1, per_day=100, redis_client=client
+    )
+    assert limiter.check(first_agent)[0] is True
+    assert limiter.check(first_agent)[0] is False
+    assert limiter.check(second_agent)[0] is True
