@@ -19,9 +19,13 @@ alembic upgrade head
 
 The API readiness endpoint verifies database and Redis connectivity. It does not currently verify migration drift or the presence of every expected schema object.
 
-## Agent ingestion quotas
+## API abuse protection and quotas
 
-The default quotas are 120 requests per agent per minute and 10,000 per agent per 24-hour fixed window. Configure `AEGIS_AGENT_INGEST_PER_MINUTE` and `AEGIS_AGENT_INGEST_PER_DAY`. Requests exceeding a quota receive HTTP 429 and a `Retry-After` header. Redis performs atomic shared accounting across API instances. Redis errors fail closed with HTTP 503. Local development may omit Redis and then uses a process-local limiter; do not use that fallback with multiple workers or in production.
+Production requires a shared Redis-compatible backend over TLS (`rediss://`). Per-agent defaults are 120 requests/minute and 10,000 per 24 hours. Per-tenant aggregate defaults are 1,000 requests/minute and 50,000 per 24 hours across all agents. Configure them with `AEGIS_AGENT_INGEST_PER_MINUTE`, `AEGIS_AGENT_INGEST_PER_DAY`, `AEGIS_TENANT_INGEST_PER_MINUTE`, and `AEGIS_TENANT_INGEST_PER_DAY`.
+
+A global API request limit defaults to 600 requests per network peer IP per minute; configure with `AEGIS_API_IP_PER_MINUTE`. Requests exceeding any applicable limit receive HTTP 429 and a `Retry-After` header. Redis errors fail closed with HTTP 503. The local development fallback is process-local and is not suitable for multiple workers or production.
+
+The API hashes IP addresses before storing limiter keys and does not trust forwarded-IP headers. Behind a reverse proxy or load balancer, the API sees the proxy's peer address. Apply end-client IP limiting at the trusted ingress layer; do not trust `X-Forwarded-For` unless a narrowly defined trusted-proxy boundary has been implemented. Health and readiness probes are exempt from the global IP limiter so infrastructure checks remain available during an abuse event.
 
 ## 3. Create an organization
 
