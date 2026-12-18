@@ -11,8 +11,8 @@ from sqlalchemy.orm import sessionmaker
 from aegis_cloud.config import Settings
 from aegis_cloud.main import create_app
 from aegis_cloud.models import Agent, AuditRecord, Base, Organization, SecurityAlert, TelemetryEvent
-from aegis_cloud.security import issue_agent_token
 from aegis_cloud.rate_limits import AgentQuotaLimiter
+from aegis_cloud.security import issue_agent_token
 
 
 @pytest.fixture
