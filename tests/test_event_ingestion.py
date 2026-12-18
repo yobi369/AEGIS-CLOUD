@@ -12,6 +12,7 @@ from aegis_cloud.config import Settings
 from aegis_cloud.main import create_app
 from aegis_cloud.models import Agent, AuditRecord, Base, Organization, SecurityAlert, TelemetryEvent
 from aegis_cloud.security import issue_agent_token
+from aegis_cloud.rate_limits import AgentQuotaLimiter
 
 
 @pytest.fixture
@@ -214,3 +215,16 @@ def test_five_failed_logins_create_one_persisted_alert_with_evidence(tenant_envi
         assert alert.resolution_summary is None
         assert alert.evidence_count == 6
         assert reopen_audit.target_id == alert.id
+
+
+def test_ingestion_returns_429_after_agent_quota_is_exhausted(tenant_environment):
+    client, _factory, tokens, _ids = tenant_environment
+    client.app.state.agent_quota_limiter = AgentQuotaLimiter(
+        None, per_minute=1, per_day=100
+    )
+    headers = {"Authorization": f"Bearer {tokens[0]}"}
+    assert client.post("/v1/events", json=event_body(), headers=headers).status_code == 202
+    limited = client.post("/v1/events", json=event_body(), headers=headers)
+    assert limited.status_code == 429
+    assert int(limited.headers["retry-after"]) >= 1
+    assert limited.json()["detail"] == "Agent ingestion quota exceeded"
