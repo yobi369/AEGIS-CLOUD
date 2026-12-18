@@ -48,7 +48,7 @@ def test_api_documentation_and_schema_are_disabled_in_production():
     settings = Settings(
         environment="production",
         database_url="postgresql+psycopg://aegis:unused@localhost/aegis?sslmode=verify-full",
-        redis_url="redis://localhost:6379/0",
+        redis_url="rediss://localhost:6380/0",
     )
     client = TestClient(create_app(settings))
     assert client.get("/docs").status_code == 404
@@ -61,7 +61,7 @@ def test_production_requires_tls_for_postgresql():
         Settings(
             environment="production",
             database_url="postgresql+psycopg://aegis:unused@localhost/aegis",
-            redis_url="redis://localhost:6379/0",
+            redis_url="rediss://localhost:6380/0",
         )
     except ValueError as exc:
         assert "sslmode" in str(exc)
@@ -73,7 +73,7 @@ def test_production_requires_tls_for_postgresql():
         database_url=(
             "postgresql+psycopg://aegis:unused@localhost/aegis?sslmode=verify-full"
         ),
-        redis_url="redis://localhost:6379/0",
+        redis_url="rediss://localhost:6380/0",
     )
     assert secure.environment == "production"
 
