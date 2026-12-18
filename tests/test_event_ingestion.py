@@ -228,3 +228,21 @@ def test_ingestion_returns_429_after_agent_quota_is_exhausted(tenant_environment
     assert limited.status_code == 429
     assert int(limited.headers["retry-after"]) >= 1
     assert limited.json()["detail"] == "Agent ingestion quota exceeded"
+
+
+def test_ingestion_fails_closed_when_shared_quota_backend_is_unavailable(tenant_environment):
+    class BrokenRedis:
+        def eval(self, *_args):
+            raise ConnectionError("redis unavailable")
+
+    client, _factory, tokens, _ids = tenant_environment
+    client.app.state.agent_quota_limiter = AgentQuotaLimiter(
+        None, per_minute=10, per_day=100, redis_client=BrokenRedis()
+    )
+    response = client.post(
+        "/v1/events",
+        json=event_body(),
+        headers={"Authorization": f"Bearer {tokens[0]}"},
+    )
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "5"
