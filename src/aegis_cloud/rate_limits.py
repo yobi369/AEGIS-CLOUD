@@ -55,13 +55,17 @@ class AgentQuotaLimiter:
                 redis_url, socket_connect_timeout=2, socket_timeout=2
             )
 
+    def ping(self) -> bool:
+        """Verify the shared limiter backend when one is configured."""
+        return True if self._redis is None else bool(self._redis.ping())
+
     def check(self, agent_id: UUID) -> tuple[bool, int]:
         """Return (allowed, retry_after_seconds); Redis errors propagate to fail closed."""
         if self._redis is not None:
             result = self._redis.eval(
                 _QUOTA_SCRIPT, 2,
-                f"aegis:quota:agent:{agent_id}:minute",
-                f"aegis:quota:agent:{agent_id}:day",
+                f"aegis:quota:agent:{{{agent_id}}}:minute",
+                f"aegis:quota:agent:{{{agent_id}}}:day",
                 str(self.per_minute), "60", str(self.per_day), "86400",
             )
             return bool(int(result[0])), max(1, int(result[1]))
