@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from aegis_cloud import __version__
 from aegis_cloud.config import Settings, get_settings
 from aegis_cloud.db import build_engine
+from aegis_cloud.middleware import RequestBodyLimitMiddleware
 from aegis_cloud.execution_gate import router as execution_gate_router
 from aegis_cloud.response_proposals import router as response_proposals_router
 from aegis_cloud.routes import router
@@ -24,6 +25,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url=None if runtime.environment == "production" else "/docs",
         redoc_url=None if runtime.environment == "production" else "/redoc",
     )
+    application.add_middleware(RequestBodyLimitMiddleware)
     application.state.engine = build_engine(runtime.database_url)
     application.include_router(router)
     application.include_router(response_proposals_router)
