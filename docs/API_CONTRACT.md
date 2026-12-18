@@ -21,32 +21,26 @@ The server verifies the operator token, active organization, and active membersh
 
 Agent and operator credentials are stored as SHA-256 digests and are not interchangeable. Credential plaintext is shown once by trusted local provisioning commands.
 
-## Agent telemetry ingestion
+## Agent and tenant telemetry ingestion
 
-All HTTP request bodies are capped at 1 MiB before application parsing. Oversized requests receive HTTP `413`; this limit also applies when a client omits `Content-Length`. The event payload retains its separate 262,144-byte JSON limit.
-
-Authenticated agents are subject to fixed-window quotas applied atomically by Redis across API instances:
-- Default: 120 authenticated ingestion requests per agent per minute.
-- Default: 10,000 authenticated ingestion requests per agent per 24-hour window.
-- Configure with `AEGIS_AGENT_INGEST_PER_MINUTE` and `AEGIS_AGENT_INGEST_PER_DAY`.
-- Exceeding either quota returns HTTP `429` with `Retry-After`; the quota key is based on the verified agent UUID.
-- Production requires `AEGIS_REDIS_URL`. Redis failures fail closed with HTTP `503`, and readiness checks Redis connectivity.
-- Local development without Redis uses a process-local fallback, which is not suitable for multi-worker or production deployments.
-
+All HTTP request bodies are capped at 1 MiB before application parsing. Oversized requests receive HTTP `413`; this also applies when a client omits `Content-Length`. The event payload retains its separate 262,144-byte JSON limit.
 
 ### `POST /v1/events`
 
 The endpoint accepts an event from an authenticated agent and derives the organization from that agent record. Organization IDs are not accepted in the event body.
 
-The authenticated agent is subject to two fixed-window quotas, applied atomically by Redis across API instances:
+Atomic Redis fixed-window quotas are applied to both the verified agent and its organization across API instances:
 
-- Default: 120 accepted ingestion attempts per agent per minute.
-- Default: 10,000 accepted ingestion attempts per agent per 24-hour window.
-- Configure with `AEGIS_AGENT_INGEST_PER_MINUTE` and `AEGIS_AGENT_INGEST_PER_DAY`.
-- Exceeding either quota returns HTTP `429` with a `Retry-After` header.
-- Invalid credentials are rejected before quota accounting. Quota keys use the verified agent UUID, never a caller-supplied identity.
-- In production, `AEGIS_REDIS_URL` is mandatory. Redis errors fail closed with HTTP `503`; readiness also checks Redis connectivity.
-- Local development without Redis uses a process-local fallback only. It is not suitable for multiple workers or production.
+| Scope | Default minute limit | Default 24-hour limit |
+|---|---:|---:|
+| Individual agent | 120 | 10,000 |
+| Entire tenant (all agents combined) | 1,000 | 50,000 |
+
+Configure these values with `AEGIS_AGENT_INGEST_PER_MINUTE`, `AEGIS_AGENT_INGEST_PER_DAY`, `AEGIS_TENANT_INGEST_PER_MINUTE`, and `AEGIS_TENANT_INGEST_PER_DAY`. The Redis Lua operation evaluates all applicable counters atomically. Tenant-scoped keys share a Redis Cluster hash slot.
+
+Exceeding an agent or tenant quota returns HTTP `429` with `Retry-After`. Invalid credentials are rejected before quota accounting. Quota identity is derived from the authenticated agent record, never caller-supplied fields.
+
+In production, `AEGIS_REDIS_URL` is mandatory and must use TLS (`rediss://`). Redis failures fail closed with HTTP `503`; readiness checks Redis connectivity. Local development without Redis uses process-local counters, which are not suitable for multi-worker or production deployments.
 
 Accepted requests return HTTP `202`. A repeated event ID from the same agent returns `409`. Missing or invalid credentials return `401`; invalid schemas return `422`.
 
@@ -74,6 +68,12 @@ Constraints:
 - Unknown top-level fields are rejected.
 
 The event row and corresponding audit row are written in the same transaction. A failed audit write prevents event acceptance.
+
+## Global API request limiting
+
+All HTTP API paths other than `/health` and `/ready` are subject to a shared Redis fixed-window limit of 600 requests per network peer IP per minute by default. Configure with `AEGIS_API_IP_PER_MINUTE`. Requests over the limit receive HTTP `429` with `Retry-After`. Redis errors fail closed with HTTP `503`.
+
+The API hashes peer IP addresses before using them as Redis keys. It deliberately does not trust `X-Forwarded-For` or other caller-controlled forwarding headers. When deployed behind a reverse proxy or load balancer, the API sees the proxy's network address; configure equivalent client-IP limiting at the trusted ingress layer or use a deployment where the API receives the client peer address directly. Do not enable trust in forwarding headers without an explicit trusted-proxy boundary.
 
 ## Operator security dashboard
 
