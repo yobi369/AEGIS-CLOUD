@@ -43,8 +43,11 @@ class Settings(BaseSettings):
     @field_validator("redis_url")
     @classmethod
     def validate_production_redis(cls, value: str | None, info):
-        if info.data.get("environment") == "production" and not value:
-            raise ValueError("production requires AEGIS_REDIS_URL for shared quotas")
+        if info.data.get("environment") == "production":
+            if not value:
+                raise ValueError("production requires AEGIS_REDIS_URL for shared quotas")
+            if make_url(value).drivername != "rediss":
+                raise ValueError("production Redis connections require TLS via a rediss:// URL")
         return value
 
     @field_validator("agent_ingest_per_minute", "agent_ingest_per_day")
