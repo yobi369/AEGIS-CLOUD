@@ -44,18 +44,16 @@ def test_production_rejects_sqlite_database():
         raise AssertionError("production configuration accepted SQLite")
 
 
-
 def test_api_documentation_and_schema_are_disabled_in_production():
     settings = Settings(
         environment="production",
         database_url="postgresql+psycopg://aegis:unused@localhost/aegis?sslmode=verify-full",
+        redis_url="redis://localhost:6379/0",
     )
     client = TestClient(create_app(settings))
-
     assert client.get("/docs").status_code == 404
     assert client.get("/redoc").status_code == 404
     assert client.get("/openapi.json").status_code == 404
-
 
 
 def test_production_requires_tls_for_postgresql():
@@ -63,6 +61,7 @@ def test_production_requires_tls_for_postgresql():
         Settings(
             environment="production",
             database_url="postgresql+psycopg://aegis:unused@localhost/aegis",
+            redis_url="redis://localhost:6379/0",
         )
     except ValueError as exc:
         assert "sslmode" in str(exc)
@@ -74,5 +73,20 @@ def test_production_requires_tls_for_postgresql():
         database_url=(
             "postgresql+psycopg://aegis:unused@localhost/aegis?sslmode=verify-full"
         ),
+        redis_url="redis://localhost:6379/0",
     )
     assert secure.environment == "production"
+
+
+def test_production_requires_shared_redis_for_quotas():
+    try:
+        Settings(
+            environment="production",
+            database_url=(
+                "postgresql+psycopg://aegis:unused@localhost/aegis?sslmode=verify-full"
+            ),
+        )
+    except ValueError as exc:
+        assert "AEGIS_REDIS_URL" in str(exc)
+    else:
+        raise AssertionError("production configuration accepted missing Redis")
