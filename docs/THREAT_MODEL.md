@@ -34,7 +34,7 @@ Cloud providers and identity providers are dependencies, not substitutes for app
 | Threat | Example | Required mitigation |
 |---|---|---|
 | Broken tenant isolation | Tenant A changes an object ID to read Tenant B evidence | Derive tenant from authenticated identity; enforce authorization at every data access; negative isolation tests |
-| Credential theft | Stolen edge token submits forged telemetry | Short-lived scoped credentials, rotation, revocation, rate limits |
+| Credential theft or resource exhaustion | Stolen edge token submits forged telemetry or floods ingestion | Scoped credentials, rotation, revocation, shared per-agent quotas, bounded request bodies, and fail-closed limiter behavior |
 | Replay or event forgery | Re-submit an old event as new evidence | Nonces or idempotency keys, timestamps, signed envelopes where appropriate |
 | Malicious connector | Compromised sensor exports secrets | Least privilege, local minimization, egress policy, connector revocation |
 | Prompt or instruction injection | Malicious log content instructs an AI agent to run a command | Treat telemetry and model output as data; no direct tool authority; strict schemas and policy gates |
