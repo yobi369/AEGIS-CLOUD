@@ -9,8 +9,8 @@ from aegis_cloud.execution_gate import router as execution_gate_router
 from aegis_cloud.middleware import RequestBodyLimitMiddleware
 from aegis_cloud.rate_limits import (
     AgentQuotaLimiter,
-    GlobalIPRateLimitMiddleware,
     GlobalIPRateLimiter,
+    GlobalIPRateLimitMiddleware,
 )
 from aegis_cloud.response_proposals import router as response_proposals_router
 from aegis_cloud.routes import router
