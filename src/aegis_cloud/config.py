@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     database_url: str = "sqlite:///./aegis-local.db"
     service_name: str = "aegis-cloud-api"
+    redis_url: str | None = None
+    agent_ingest_per_minute: int = 120
+    agent_ingest_per_day: int = 10000
 
     @field_validator("database_url")
     @classmethod
@@ -35,6 +38,20 @@ class Settings(BaseSettings):
                     "production PostgreSQL connections require sslmode=require, "
                     "verify-ca, or verify-full"
                 )
+        return value
+
+    @field_validator("redis_url")
+    @classmethod
+    def validate_production_redis(cls, value: str | None, info):
+        if info.data.get("environment") == "production" and not value:
+            raise ValueError("production requires AEGIS_REDIS_URL for shared quotas")
+        return value
+
+    @field_validator("agent_ingest_per_minute", "agent_ingest_per_day")
+    @classmethod
+    def validate_positive_quotas(cls, value: int):
+        if value < 1:
+            raise ValueError("ingestion quotas must be positive")
         return value
 
 
