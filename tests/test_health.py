@@ -42,3 +42,16 @@ def test_production_rejects_sqlite_database():
         assert "production requires a PostgreSQL" in str(exc)
     else:
         raise AssertionError("production configuration accepted SQLite")
+
+
+
+def test_api_documentation_and_schema_are_disabled_in_production():
+    settings = Settings(
+        environment="production",
+        database_url="postgresql+psycopg://aegis:unused@localhost/aegis",
+    )
+    client = TestClient(create_app(settings))
+
+    assert client.get("/docs").status_code == 404
+    assert client.get("/redoc").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
