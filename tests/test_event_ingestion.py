@@ -227,7 +227,7 @@ def test_ingestion_returns_429_after_agent_quota_is_exhausted(tenant_environment
     limited = client.post("/v1/events", json=event_body(), headers=headers)
     assert limited.status_code == 429
     assert int(limited.headers["retry-after"]) >= 1
-    assert limited.json()["detail"] == "Agent ingestion quota exceeded"
+    assert limited.json()["detail"] == "Agent or tenant ingestion quota exceeded"
 
 
 def test_ingestion_fails_closed_when_shared_quota_backend_is_unavailable(tenant_environment):
