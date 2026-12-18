@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     redis_url: str | None = None
     agent_ingest_per_minute: int = 120
     agent_ingest_per_day: int = 10000
+    tenant_ingest_per_minute: int = 1000
+    tenant_ingest_per_day: int = 50000
+    api_ip_per_minute: int = 600
 
     @field_validator("database_url")
     @classmethod
@@ -50,11 +53,17 @@ class Settings(BaseSettings):
                 raise ValueError("production Redis connections require TLS via a rediss:// URL")
         return value
 
-    @field_validator("agent_ingest_per_minute", "agent_ingest_per_day")
+    @field_validator(
+        "agent_ingest_per_minute",
+        "agent_ingest_per_day",
+        "tenant_ingest_per_minute",
+        "tenant_ingest_per_day",
+        "api_ip_per_minute",
+    )
     @classmethod
     def validate_positive_quotas(cls, value: int):
         if value < 1:
-            raise ValueError("ingestion quotas must be positive")
+            raise ValueError("quota limits must be positive")
         return value
 
 
