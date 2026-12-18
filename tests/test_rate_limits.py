@@ -76,6 +76,10 @@ def test_redis_quota_script_is_atomic_and_shared_when_service_is_available():
     assert limiter.check(first_agent, tenant_id)[0] is True
     assert limiter.check(second_agent, tenant_id)[0] is False
     assert limiter.check(uuid4(), uuid4())[0] is True
+    ip_limiter = GlobalIPRateLimiter(None, per_minute=1, redis_client=client)
+    peer_ip = f"test-peer-{uuid4()}"
+    assert ip_limiter.check(peer_ip)[0] is True
+    assert ip_limiter.check(peer_ip)[0] is False
 
 
 def test_global_ip_limiter_separates_peers_and_limits_same_peer():
