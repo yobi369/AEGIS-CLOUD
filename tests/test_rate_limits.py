@@ -1,9 +1,13 @@
 from uuid import uuid4
 
-from aegis_cloud.rate_limits import AgentQuotaLimiter
+from fastapi.testclient import TestClient
+
+from aegis_cloud.config import Settings
+from aegis_cloud.main import create_app
+from aegis_cloud.rate_limits import AgentQuotaLimiter, GlobalIPRateLimiter
 
 
-def test_local_quota_is_scoped_to_agent_identity():
+def test_local_agent_quota_is_scoped_to_agent_identity():
     limiter = AgentQuotaLimiter(None, per_minute=1, per_day=10)
     first_agent = uuid4()
     second_agent = uuid4()
@@ -13,6 +17,24 @@ def test_local_quota_is_scoped_to_agent_identity():
     assert allowed is False
     assert retry_after >= 1
     assert limiter.check(second_agent)[0] is True
+
+
+def test_tenant_quota_is_shared_across_agents_but_isolated_between_tenants():
+    limiter = AgentQuotaLimiter(
+        None,
+        per_minute=10,
+        per_day=100,
+        tenant_per_minute=1,
+        tenant_per_day=100,
+    )
+    tenant_one, tenant_two = uuid4(), uuid4()
+    first_agent, second_agent, third_agent = uuid4(), uuid4(), uuid4()
+
+    assert limiter.check(first_agent, tenant_one)[0] is True
+    allowed, retry_after = limiter.check(second_agent, tenant_one)
+    assert allowed is False
+    assert retry_after >= 1
+    assert limiter.check(third_agent, tenant_two)[0] is True
 
 
 def test_redis_failure_is_not_treated_as_unlimited_access():
@@ -42,9 +64,42 @@ def test_redis_quota_script_is_atomic_and_shared_when_service_is_available():
         pytest.skip("Redis integration service is not configured")
     client = Redis.from_url(redis_url)
     first_agent, second_agent = uuid4(), uuid4()
+    tenant_id = uuid4()
     limiter = AgentQuotaLimiter(
-        None, per_minute=1, per_day=100, redis_client=client
+        None,
+        per_minute=10,
+        per_day=100,
+        tenant_per_minute=1,
+        tenant_per_day=100,
+        redis_client=client,
     )
-    assert limiter.check(first_agent)[0] is True
-    assert limiter.check(first_agent)[0] is False
-    assert limiter.check(second_agent)[0] is True
+    assert limiter.check(first_agent, tenant_id)[0] is True
+    assert limiter.check(second_agent, tenant_id)[0] is False
+    assert limiter.check(uuid4(), uuid4())[0] is True
+
+
+def test_global_ip_limiter_separates_peers_and_limits_same_peer():
+    limiter = GlobalIPRateLimiter(None, per_minute=1)
+    assert limiter.check("192.0.2.10")[0] is True
+    allowed, retry_after = limiter.check("192.0.2.10")
+    assert allowed is False
+    assert retry_after >= 1
+    assert limiter.check("192.0.2.11")[0] is True
+
+
+def test_global_api_middleware_limits_requests_but_keeps_health_probes_available():
+    app = create_app(
+        Settings(
+            environment="test",
+            database_url="sqlite://",
+            api_ip_per_minute=1,
+        )
+    )
+    client = TestClient(app)
+
+    assert client.get("/health").status_code == 200
+    assert client.get("/health").status_code == 200
+    assert client.get("/docs").status_code == 200
+    limited = client.get("/docs")
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"].isdigit()
