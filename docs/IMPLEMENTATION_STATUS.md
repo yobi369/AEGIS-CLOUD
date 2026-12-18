@@ -8,6 +8,7 @@
 - [x] Python package, FastAPI application factory, typed configuration, liveness, and database readiness endpoints.
 - [x] Baseline HTTP security headers.
 - [x] Global 1 MiB HTTP request-body cap enforced before application parsing, including requests without `Content-Length`.
+- [x] Per-agent fixed-window ingestion quotas using atomic Redis scripts shared across API instances; production fails closed when Redis is unavailable and readiness checks Redis.
 - [x] Production configuration rejects PostgreSQL connections without an explicit TLS `sslmode` (`require`, `verify-ca`, or `verify-full`).
 - [x] SQLAlchemy models and Alembic migrations for organizations, operators, memberships, agents, telemetry events, and audit records.
 - [x] High-entropy agent and operator bearer credentials; only SHA-256 token digests are persisted.
@@ -47,7 +48,7 @@
 - [x] Audited dry-run response safety gate rechecking approval, expiry, tenant scope, incident state, target-agent state, current operator membership, and role/action permissions.
 - [ ] Broader multi-signal correlation rules and calibrated severity/confidence.
 - [ ] Cursor pagination, advanced filters, export controls, and telemetry field-level redaction.
-- [ ] Rate limits, quotas, transport-level request-body limits, and retention/deletion policies.
+- [ ] Global IP-based API rate limiting, configurable tenant-wide aggregate quotas, transport-level connection/concurrency limits, and retention/deletion policies.
 - [ ] Tamper-evident hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export.
 - [ ] Production PostgreSQL deployment, backup/restore drills, monitoring, and operational failover verification.
 - [ ] Edge-agent signing/mTLS, replay windows, and clock-skew policy.
