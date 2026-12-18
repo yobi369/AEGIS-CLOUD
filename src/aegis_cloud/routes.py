@@ -42,9 +42,9 @@ from aegis_cloud.schemas import (
 from aegis_cloud.security import (
     AuthenticatedAgent,
     AuthenticatedOperator,
-    authenticate_agent,
     require_operator_permission,
 )
+from aegis_cloud.rate_limits import enforce_agent_quota
 from aegis_cloud.services import (
     AgentAlreadyRevoked,
     AgentNotFound,
@@ -87,7 +87,7 @@ router = APIRouter(prefix="/v1", tags=["telemetry"])
 def ingest_event(
     event: TelemetryEventCreate,
     session: Session = Depends(get_db),  # noqa: B008
-    agent: AuthenticatedAgent = Depends(authenticate_agent),  # noqa: B008
+    agent: AuthenticatedAgent = Depends(enforce_agent_quota),  # noqa: B008
 ) -> TelemetryEventAccepted:
     """Persist a tenant-bound event and audit record in one transaction."""
     record = TelemetryEvent(
