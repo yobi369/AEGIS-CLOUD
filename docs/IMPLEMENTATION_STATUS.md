@@ -7,6 +7,7 @@
 
 - [x] Python package, FastAPI application factory, typed configuration, liveness, and database readiness endpoints.
 - [x] Baseline HTTP security headers.
+- [x] Global 1 MiB HTTP request-body cap enforced before application parsing, including requests without `Content-Length`.
 - [x] SQLAlchemy models and Alembic migrations for organizations, operators, memberships, agents, telemetry events, and audit records.
 - [x] High-entropy agent and operator bearer credentials; only SHA-256 token digests are persisted.
 - [x] Agent authentication checks credential validity, revocation, and organization activation.
