@@ -25,6 +25,15 @@ Agent and operator credentials are stored as SHA-256 digests and are not interch
 
 All HTTP request bodies are capped at 1 MiB before application parsing. Oversized requests receive HTTP `413`; this limit also applies when a client omits `Content-Length`. The event payload retains its separate 262,144-byte JSON limit.
 
+Authenticated agents are subject to fixed-window quotas applied atomically by Redis across API instances:
+- Default: 120 ingestion attempts per agent per minute.
+- Default: 10,000 ingestion attempts per agent per 24-hour window.
+- Configure with `AEGIS_AGENT_INGEST_PER_MINUTE` and `AEGIS_AGENT_INGEST_PER_DAY`.
+- Exceeding either quota returns HTTP `429` with `Retry-After`; the quota key is based on the verified agent UUID.
+- Production requires `AEGIS_REDIS_URL`. Redis failures fail closed with HTTP `503`, and readiness checks Redis connectivity.
+- Local development without Redis uses a process-local fallback, which is not suitable for multi-worker or production deployments.
+
+
 ### `POST /v1/events`
 
 The endpoint accepts an event from an authenticated agent and derives the organization from that agent record. Organization IDs are not accepted in the event body.
