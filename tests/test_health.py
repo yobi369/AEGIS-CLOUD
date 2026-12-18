@@ -90,3 +90,18 @@ def test_production_requires_shared_redis_for_quotas():
         assert "AEGIS_REDIS_URL" in str(exc)
     else:
         raise AssertionError("production configuration accepted missing Redis")
+
+
+def test_production_rejects_non_tls_redis_url():
+    try:
+        Settings(
+            environment="production",
+            database_url=(
+                "postgresql+psycopg://aegis:unused@localhost/aegis?sslmode=verify-full"
+            ),
+            redis_url="redis://localhost:6379/0",
+        )
+    except ValueError as exc:
+        assert "rediss://" in str(exc)
+    else:
+        raise AssertionError("production configuration accepted Redis without TLS")
