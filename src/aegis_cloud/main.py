@@ -1,7 +1,6 @@
 """HTTP application entry point."""
 from fastapi import FastAPI, HTTPException, status
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
 
 from aegis_cloud import __version__
 from aegis_cloud.config import Settings, get_settings
