@@ -9,7 +9,7 @@ python -m pip install -e ".[dev]"
 cp .env.example .env
 ```
 
-Configure `AEGIS_DATABASE_URL`. SQLite is for local development and tests. Production configuration requires a `postgresql+psycopg://` URL with `sslmode=require`, `sslmode=verify-ca`, or preferably `sslmode=verify-full`. For `verify-ca` and `verify-full`, configure the appropriate trusted CA certificate using the PostgreSQL driver's supported connection options.
+Configure `AEGIS_DATABASE_URL`. SQLite is for local development and tests. Configure `AEGIS_REDIS_URL` to a shared Redis-compatible service for production; use a TLS Redis URL (`rediss://`) and credentials from the deployment secret manager. Production configuration requires a `postgresql+psycopg://` URL with `sslmode=require`, `sslmode=verify-ca`, or preferably `sslmode=verify-full`. For `verify-ca` and `verify-full`, configure the appropriate trusted CA certificate using the PostgreSQL driver's supported connection options.
 
 ## 2. Apply migrations
 
@@ -17,7 +17,11 @@ Configure `AEGIS_DATABASE_URL`. SQLite is for local development and tests. Produ
 alembic upgrade head
 ```
 
-The API readiness endpoint verifies database connectivity. It does not currently verify migration drift or the presence of every expected schema object.
+The API readiness endpoint verifies database and Redis connectivity. It does not currently verify migration drift or the presence of every expected schema object.
+
+## Agent ingestion quotas
+
+The default quotas are 120 requests per agent per minute and 10,000 per agent per 24-hour fixed window. Configure `AEGIS_AGENT_INGEST_PER_MINUTE` and `AEGIS_AGENT_INGEST_PER_DAY`. Requests exceeding a quota receive HTTP 429 and a `Retry-After` header. Redis performs atomic shared accounting across API instances. Redis errors fail closed with HTTP 503. Local development may omit Redis and then uses a process-local limiter; do not use that fallback with multiple workers or in production.
 
 ## 3. Create an organization
 
@@ -97,4 +101,4 @@ Do not use real customer telemetry during this foundation stage.
 - The current agent issuance command is a local operator utility, not a remotely exposed enrollment API.
 - Agent credential lifecycle operations and operator token rotation/revocation are available only through trusted local CLI commands; there is no public operator token-management endpoint.
 - Audit records are transactionally coupled to event acceptance but are not tamper-proof.
-- Production PostgreSQL, TLS termination, secrets management, backups, monitoring, quotas, and retention must be configured and independently tested before any real deployment.
+- Production PostgreSQL, TLS termination, shared Redis, secrets management, backups, monitoring, quota sizing, and retention must be configured and independently tested before any real deployment.
