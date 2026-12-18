@@ -105,3 +105,17 @@ def test_production_rejects_non_tls_redis_url():
         assert "rediss://" in str(exc)
     else:
         raise AssertionError("production configuration accepted Redis without TLS")
+
+
+def test_tenant_and_global_rate_limit_settings_must_be_positive():
+    for field in (
+        "tenant_ingest_per_minute",
+        "tenant_ingest_per_day",
+        "api_ip_per_minute",
+    ):
+        try:
+            Settings(**{field: 0})
+        except ValueError as exc:
+            assert "positive" in str(exc)
+        else:
+            raise AssertionError(f"{field} accepted a non-positive value")
