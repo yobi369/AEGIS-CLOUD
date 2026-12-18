@@ -62,7 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with application.state.engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
             if runtime.environment == "production":
-                application.state.agent_quota_limiter._redis.ping()
+                application.state.agent_quota_limiter.ping()
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
