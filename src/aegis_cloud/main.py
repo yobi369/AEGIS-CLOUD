@@ -7,7 +7,11 @@ from aegis_cloud.config import Settings, get_settings
 from aegis_cloud.db import build_engine
 from aegis_cloud.execution_gate import router as execution_gate_router
 from aegis_cloud.middleware import RequestBodyLimitMiddleware
-from aegis_cloud.rate_limits import AgentQuotaLimiter
+from aegis_cloud.rate_limits import (
+    AgentQuotaLimiter,
+    GlobalIPRateLimitMiddleware,
+    GlobalIPRateLimiter,
+)
 from aegis_cloud.response_proposals import router as response_proposals_router
 from aegis_cloud.routes import router
 
@@ -32,6 +36,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         runtime.redis_url,
         per_minute=runtime.agent_ingest_per_minute,
         per_day=runtime.agent_ingest_per_day,
+        tenant_per_minute=runtime.tenant_ingest_per_minute,
+        tenant_per_day=runtime.tenant_ingest_per_day,
+    )
+    application.state.api_ip_rate_limiter = GlobalIPRateLimiter(
+        runtime.redis_url, per_minute=runtime.api_ip_per_minute
+    )
+    application.add_middleware(
+        GlobalIPRateLimitMiddleware, limiter=application.state.api_ip_rate_limiter
     )
     application.include_router(router)
     application.include_router(response_proposals_router)
@@ -56,16 +68,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @application.get("/ready", tags=["operations"])
     def readiness() -> dict[str, str]:
-        """Report ready only when the configured database accepts a query."""
+        """Report ready only when persistence and shared abuse protection are reachable."""
         try:
             with application.state.engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
             if runtime.environment == "production":
                 application.state.agent_quota_limiter.ping()
+                application.state.api_ip_rate_limiter.ping()
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Persistence or ingestion-protection dependency unavailable",
+                detail="Persistence or abuse-protection dependency unavailable",
             ) from exc
         return {"status": "ready"}
 
