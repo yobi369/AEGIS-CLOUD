@@ -24,6 +24,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ),
         docs_url=None if runtime.environment == "production" else "/docs",
         redoc_url=None if runtime.environment == "production" else "/redoc",
+        openapi_url=None if runtime.environment == "production" else "/openapi.json",
     )
     application.add_middleware(RequestBodyLimitMiddleware)
     application.state.engine = build_engine(runtime.database_url)
