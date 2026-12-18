@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 
 class Settings(BaseSettings):
@@ -24,10 +25,16 @@ class Settings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def validate_production_database(cls, value: str, info):
-        if info.data.get("environment") == "production" and not value.startswith(
-            ("postgresql+psycopg://",)
-        ):
-            raise ValueError("production requires a PostgreSQL database URL")
+        if info.data.get("environment") == "production":
+            if not value.startswith("postgresql+psycopg://"):
+                raise ValueError("production requires a PostgreSQL database URL")
+            database_url = make_url(value)
+            sslmode = database_url.query.get("sslmode")
+            if sslmode not in {"require", "verify-ca", "verify-full"}:
+                raise ValueError(
+                    "production PostgreSQL connections require sslmode=require, "
+                    "verify-ca, or verify-full"
+                )
         return value
 
 
