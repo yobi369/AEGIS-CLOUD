@@ -34,10 +34,13 @@ other hardware-backed boundary.
   material. It returns a digest and minimal verified metadata to its caller.
 
 The module is intentionally not exposed as a public HTTP endpoint in this
-milestone. A future endpoint must add bounded request size, per-agent issuance
-and verification quotas, append-only audit handling for accepted and rejected
-attempts, transactional key registration, and explicit runtime trust-store
-configuration before exposure.
+milestone. Challenge issuance is a separate authenticated endpoint and now has
+a dedicated per-agent quota (5 requests per minute and 30 per day by default).
+Production uses the shared Redis limiter and fails closed if it is unavailable;
+local development uses a process-local limiter. A future evidence endpoint must
+add bounded request size, per-agent verification quotas, append-only audit
+handling for accepted and rejected attempts, transactional key registration,
+and explicit runtime trust-store configuration before exposure.
 
 ## Hardware attestation remains unimplemented
 
