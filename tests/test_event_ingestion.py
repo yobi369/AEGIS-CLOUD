@@ -131,11 +131,7 @@ def test_client_cannot_supply_or_override_tenant_identity(tenant_environment):
     client, factory, tokens, ids = tenant_environment
     body = event_body()
     body["organization_id"] = str(ids[1])
-    response = client.post(
-        "/v1/events",
-        json=body,
-        headers={"Authorization": "Bearer " + tokens[0]["token"]},
-    )
+    response = post_event(client, body, tokens[0])
     assert response.status_code == 422
     with factory() as session:
         assert session.scalar(select(TelemetryEvent)) is None
@@ -238,8 +234,6 @@ def test_five_failed_logins_create_one_persisted_alert_with_evidence(tenant_envi
     client, factory, tokens, ids = tenant_environment
     organization_id, _other_org_id, agent_id, _other_agent_id = ids
     base_time = datetime.now(UTC).replace(second=0, microsecond=0)
-    headers = {"Authorization": f"Bearer {tokens[0]}"}
-
     for minute in range(5):
         body = {
             "event_id": str(uuid4()),
@@ -248,7 +242,7 @@ def test_five_failed_logins_create_one_persisted_alert_with_evidence(tenant_envi
             "occurred_at": (base_time + timedelta(minutes=minute)).isoformat(),
             "payload": {"source_ip": "203.0.113.25"},
         }
-        response = client.post("/v1/events", json=body, headers=headers)
+        response = post_event(client, body, tokens[0])
         assert response.status_code == 202
 
     with factory() as session:
@@ -310,7 +304,6 @@ def test_ingestion_returns_429_after_agent_quota_is_exhausted(tenant_environment
     client.app.state.agent_quota_limiter = AgentQuotaLimiter(
         None, per_minute=1, per_day=100
     )
-    headers = {"Authorization": f"Bearer {tokens[0]}"}
     assert post_event(client, event_body(), tokens[0]).status_code == 202
     limited = post_event(client, event_body(), tokens[0])
     assert limited.status_code == 429
