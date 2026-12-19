@@ -36,3 +36,19 @@ a production hardware-attestation endpoint and is not exposed as a public API.
 A production verifier must replace the test profile with hardware evidence
 validation, trust-chain and revocation policy, device identity checks, and
 hardware-in-the-loop testing before any production enrollment route is enabled.
+
+
+## Concurrency and transaction guarantees
+
+The enrollment service acquires the authenticated agent row lock before
+verifying and consuming the challenge. This serializes enrollment and rotation
+state checks for the same agent on databases that support row-level locking.
+The challenge consumption, signing-key mutation, and audit insert remain in
+the caller's single transaction. The caller must roll back after every
+exception and after any commit failure.
+
+Tests cover wrong-organization and revoked-agent rejection before challenge
+consumption, plus rollback proving that challenge consumption, key mutation,
+and the audit record are reverted together. SQLite-based tests exercise
+functional behavior; PostgreSQL CI migration verification does not replace
+a dedicated multi-connection concurrency test against PostgreSQL.
