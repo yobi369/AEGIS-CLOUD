@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     tenant_ingest_per_minute: int = 1000
     tenant_ingest_per_day: int = 50000
     api_ip_per_minute: int = 600
+    event_max_age_seconds: int = 86400
+    event_max_future_skew_seconds: int = 300
 
     @field_validator("database_url")
     @classmethod
@@ -59,6 +61,8 @@ class Settings(BaseSettings):
         "tenant_ingest_per_minute",
         "tenant_ingest_per_day",
         "api_ip_per_minute",
+        "event_max_age_seconds",
+        "event_max_future_skew_seconds",
     )
     @classmethod
     def validate_positive_quotas(cls, value: int):
