@@ -44,16 +44,9 @@ def enroll_attested_signing_key(
     registration, and audit record together. Any exception or failed commit must
     roll the entire transaction back. This function deliberately never commits.
     """
-    verified = verify_software_test_attestation(
-        session,
-        authenticated_agent_id=authenticated_agent_id,
-        evidence=evidence,
-        trusted_roots=trusted_roots,
-        revoked_root_ids=revoked_root_ids,
-        allow_software_test_profile=allow_software_test_profile,
-        now=now,
-    )
-
+    # Serialize enrollment and rotation decisions before consuming the challenge.
+    # Otherwise two concurrent requests could both verify/consume separate challenges
+    # before either observes the other's signing-key state transition.
     agent = session.scalar(
         select(Agent)
         .where(
@@ -65,6 +58,16 @@ def enroll_attested_signing_key(
     )
     if agent is None:
         raise AttestedEnrollmentError("agent_unavailable")
+
+    verified = verify_software_test_attestation(
+        session,
+        authenticated_agent_id=authenticated_agent_id,
+        evidence=evidence,
+        trusted_roots=trusted_roots,
+        revoked_root_ids=revoked_root_ids,
+        allow_software_test_profile=allow_software_test_profile,
+        now=now,
+    )
 
     if verified.purpose == "device_enrollment":
         if agent.signing_key_id is not None:
