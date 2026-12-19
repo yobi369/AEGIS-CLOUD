@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -64,14 +66,22 @@ def signed_headers(credential, body_bytes, *, nonce=None, timestamp=None):
     private_bytes = base64.urlsafe_b64decode(
         credential["private_key"] + "=" * (-len(credential["private_key"]) % 4)
     )
-    private_key = Ed25519PrivateKey.from_private_bytes(private_bytes)
+    algorithm = credential.get("algorithm", "ed25519")
+    if algorithm == "ed25519":
+        private_key = Ed25519PrivateKey.from_private_bytes(private_bytes)
+        signer = lambda message: private_key.sign(message)
+    elif algorithm == "ecdsa-p256-sha256":
+        private_key = serialization.load_der_private_key(private_bytes, password=None)
+        signer = lambda message: private_key.sign(message, ec.ECDSA(__import__("cryptography").hazmat.primitives.hashes.SHA256()))
+    else:
+        raise AssertionError("unsupported test signing algorithm")
     message = agent_event_signing_message(
         key_id=credential["key_id"],
         timestamp=timestamp,
         nonce=nonce,
         body=body_bytes,
     )
-    signature = base64.urlsafe_b64encode(private_key.sign(message)).rstrip(b"=").decode()
+    signature = base64.urlsafe_b64encode(signer(message)).rstrip(b"=").decode()
     return {
         "Authorization": "Bearer " + credential["token"],
         "Content-Type": "application/json",
