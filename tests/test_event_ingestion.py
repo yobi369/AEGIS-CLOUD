@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
@@ -72,7 +72,7 @@ def signed_headers(credential, body_bytes, *, nonce=None, timestamp=None):
         signer = lambda message: private_key.sign(message)
     elif algorithm == "ecdsa-p256-sha256":
         private_key = serialization.load_der_private_key(private_bytes, password=None)
-        signer = lambda message: private_key.sign(message, ec.ECDSA(__import__("cryptography").hazmat.primitives.hashes.SHA256()))
+        signer = lambda message: private_key.sign(message, ec.ECDSA(hashes.SHA256()))
     else:
         raise AssertionError("unsupported test signing algorithm")
     message = agent_event_signing_message(
@@ -212,6 +212,60 @@ def test_unknown_registered_signature_algorithm_fails_closed(tenant_environment)
         session.commit()
 
     response = post_event(client, event_body(), tokens[0])
+    assert response.status_code == 401
+
+
+
+def test_ecdsa_p256_agent_signature_is_accepted_and_bound_to_registered_algorithm(
+    tenant_environment,
+):
+    client, factory, tokens, ids = tenant_environment
+    with factory() as session:
+        agent = session.get(Agent, ids[2])
+        key_id, private_key = issue_agent_signing_key(
+            session, agent, algorithm="ecdsa-p256-sha256"
+        )
+        session.commit()
+        ecdsa_credential = {
+            "token": tokens[0]["token"],
+            "key_id": str(key_id),
+            "private_key": private_key,
+            "algorithm": "ecdsa-p256-sha256",
+        }
+
+    body = event_body()
+    response = post_event(client, body, ecdsa_credential)
+    assert response.status_code == 202
+
+    with factory() as session:
+        agent = session.get(Agent, ids[2])
+        assert agent.signing_key_algorithm == "ecdsa-p256-sha256"
+        assert len(agent.signing_public_key) > 64
+
+
+def test_ecdsa_p256_signature_rejects_body_tampering(tenant_environment):
+    client, factory, tokens, ids = tenant_environment
+    with factory() as session:
+        agent = session.get(Agent, ids[2])
+        key_id, private_key = issue_agent_signing_key(
+            session, agent, algorithm="ecdsa-p256-sha256"
+        )
+        session.commit()
+    credential = {
+        "token": tokens[0]["token"],
+        "key_id": str(key_id),
+        "private_key": private_key,
+        "algorithm": "ecdsa-p256-sha256",
+    }
+    body = event_body()
+    original = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    headers = signed_headers(credential, original)
+    tampered = json.dumps(
+        {**body, "payload": {"changed": True}},
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    response = client.post("/v1/events", content=tampered, headers=headers)
     assert response.status_code == 401
 
 
