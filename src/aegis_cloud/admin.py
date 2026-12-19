@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from aegis_cloud.config import get_settings
 from aegis_cloud.db import build_engine
 from aegis_cloud.models import Agent, Operator, Organization, OrganizationMembership
-from aegis_cloud.security import hash_token, issue_agent_token
+from aegis_cloud.security import hash_token, issue_agent_signing_key, issue_agent_token
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -35,6 +35,11 @@ def create_parser() -> argparse.ArgumentParser:
     create_agent = commands.add_parser("issue-agent", help="Issue a one-time agent token")
     create_agent.add_argument("--organization-id", required=True, type=UUID)
     create_agent.add_argument("--name", required=True)
+
+    rotate_signing = commands.add_parser(
+        "rotate-agent-signing-key", help="Rotate an agent Ed25519 telemetry signing key"
+    )
+    rotate_signing.add_argument("--agent-id", required=True, type=UUID)
 
     revoke_agent = commands.add_parser("revoke-agent", help="Revoke an agent credential")
     revoke_agent.add_argument("--agent-id", required=True, type=UUID)
@@ -71,6 +76,8 @@ def main() -> None:
                 )
             elif args.command == "issue-agent":
                 issue_agent_credential(session, args.organization_id, args.name)
+            elif args.command == "rotate-agent-signing-key":
+                rotate_agent_signing_key(session, args.agent_id)
             elif args.command == "revoke-agent":
                 revoke_agent_credential(session, args.agent_id)
             elif args.command == "rotate-agent":
@@ -149,6 +156,8 @@ def create_operator_credential(
                 "email": normalized_email,
                 "role": role,
                 "token": token,
+                "signing_key_id": str(signing_key_id),
+                "signing_private_key": signing_private_key,
             }
         )
     )
@@ -167,6 +176,7 @@ def issue_agent_credential(session: Session, organization_id: UUID, name: str) -
         organization_id=organization_id,
         name=normalized,
     )
+    signing_key_id, signing_private_key = issue_agent_signing_key(session, agent)
     session.commit()
     print(
         json.dumps(
@@ -174,6 +184,29 @@ def issue_agent_credential(session: Session, organization_id: UUID, name: str) -
                 "agent_id": str(agent.id),
                 "organization_id": str(organization_id),
                 "token": token,
+            }
+        )
+    )
+
+
+def rotate_agent_signing_key(session: Session, agent_id: UUID) -> None:
+    """Rotate an active agent's Ed25519 key and reveal the private key once."""
+    agent = session.get(Agent, agent_id)
+    if agent is None:
+        raise SystemExit("Agent not found.")
+    if agent.revoked_at is not None:
+        raise SystemExit("Agent credential is revoked; issue a new agent instead.")
+    organization = session.get(Organization, agent.organization_id)
+    if organization is None or not organization.is_active:
+        raise SystemExit("Organization not found or inactive.")
+    key_id, private_key = issue_agent_signing_key(session, agent)
+    session.commit()
+    print(
+        json.dumps(
+            {
+                "agent_id": str(agent.id),
+                "signing_key_id": str(key_id),
+                "signing_private_key": private_key,
             }
         )
     )
