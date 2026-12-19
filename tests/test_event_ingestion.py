@@ -194,7 +194,6 @@ def test_signed_event_rejects_replayed_nonce(tenant_environment):
     assert replay.json()["detail"] == "Signed event nonce has already been used"
 
 
-
 def test_unknown_registered_signature_algorithm_fails_closed(tenant_environment):
     client, factory, tokens, ids = tenant_environment
     with factory() as session:
@@ -214,6 +213,7 @@ def test_noncanonical_signature_encoding_is_rejected(tenant_environment):
     headers["X-AEGIS-Signature"] += "="
     response = client.post("/v1/events", content=body_bytes, headers=headers)
     assert response.status_code == 401
+
 
 def test_signing_key_rotation_invalidates_previous_key(tenant_environment):
     client, factory, tokens, ids = tenant_environment
