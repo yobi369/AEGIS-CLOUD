@@ -1,13 +1,15 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from sqlalchemy import select
+
 from aegis_cloud.attestation_challenges import (
     ATTESTATION_CHALLENGE_TTL,
     consume_attestation_challenge,
     issue_attestation_challenge,
 )
 from aegis_cloud.attestation_models import AttestationChallenge
-from aegis_cloud.models import Organization
+from aegis_cloud.models import AuditRecord, Organization
 from aegis_cloud.security import issue_agent_token
 
 
@@ -110,7 +112,7 @@ def test_invalid_purpose_and_unknown_challenge_fail_closed(db_session):
 
 
 def test_api_requires_agent_auth_and_returns_one_time_challenge(tenant_environment):
-    client, _factory, credentials, _ids = tenant_environment
+    client, factory, credentials, ids = tenant_environment
     unauthenticated = client.post(
         "/v1/attestation/challenges", json={"purpose": "device_enrollment"}
     )
@@ -126,6 +128,17 @@ def test_api_requires_agent_auth_and_returns_one_time_challenge(tenant_environme
     assert len(body["challenge"]) >= 40
     assert body["challenge_id"]
     assert body["expires_at"]
+    with factory() as session:
+        audit = session.scalar(
+            select(AuditRecord).where(
+                AuditRecord.action == "attestation.challenge.issued",
+                AuditRecord.target_id == body["challenge_id"],
+            )
+        )
+        assert audit is not None
+        assert audit.organization_id == ids[0]
+        assert audit.actor_id == ids[2]
+        assert audit.details["purpose"] == "device_enrollment"
 
 
 def test_revoked_agent_cannot_consume_challenge(db_session):
