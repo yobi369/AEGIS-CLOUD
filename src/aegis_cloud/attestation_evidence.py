@@ -125,7 +125,7 @@ def verify_software_test_attestation(
         raise AttestationVerificationError("agent_binding_mismatch")
 
     purpose = evidence.get("purpose")
-    if purpose not in {"device_enrollment", "signing_key_rotation"}:
+    if not isinstance(purpose, str) or purpose not in {"device_enrollment", "signing_key_rotation"}:
         raise AttestationVerificationError("unsupported_purpose")
     challenge = evidence.get("challenge")
     if not isinstance(challenge, str) or not 32 <= len(challenge) <= 128:
