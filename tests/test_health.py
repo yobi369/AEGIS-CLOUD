@@ -112,6 +112,8 @@ def test_tenant_and_global_rate_limit_settings_must_be_positive():
         "tenant_ingest_per_minute",
         "tenant_ingest_per_day",
         "api_ip_per_minute",
+        "event_max_age_seconds",
+        "event_max_future_skew_seconds",
     ):
         try:
             Settings(**{field: 0})
