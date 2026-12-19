@@ -126,3 +126,19 @@ def test_api_requires_agent_auth_and_returns_one_time_challenge(tenant_environme
     assert len(body["challenge"]) >= 40
     assert body["challenge_id"]
     assert body["expires_at"]
+
+
+def test_revoked_agent_cannot_consume_challenge(db_session):
+    agent, _ = _agent(db_session, "edge-revoked")
+    challenge_id, challenge, _ = issue_attestation_challenge(
+        db_session, agent_id=agent.id, purpose="device_enrollment"
+    )
+    agent.revoked_at = datetime.now(UTC)
+    db_session.flush()
+    assert not consume_attestation_challenge(
+        db_session,
+        agent_id=agent.id,
+        challenge_id=challenge_id,
+        challenge=challenge,
+        purpose="device_enrollment",
+    )
