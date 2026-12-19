@@ -4,14 +4,16 @@ import base64
 import hashlib
 import re
 import secrets
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-from dataclasses import dataclass
-from uuid import UUID
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
 
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -114,7 +116,11 @@ def verify_agent_event_signature(
         signed_at = int(timestamp)
         if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", nonce):
             raise ValueError("invalid nonce")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{86}", signature):
+            raise ValueError("invalid signature encoding")
         signature_bytes = _b64url_decode(signature)
+        if len(signature_bytes) != 64:
+            raise ValueError("invalid signature length")
         now = datetime.now(UTC)
         if abs(now.timestamp() - signed_at) > 300:
             raise ValueError("signature timestamp outside allowed clock skew")
