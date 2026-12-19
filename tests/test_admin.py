@@ -13,6 +13,7 @@ from aegis_cloud.admin import (
     revoke_agent_credential,
     revoke_operator_credential,
     rotate_agent_credential,
+    rotate_agent_signing_key,
     rotate_operator_credential,
 )
 from aegis_cloud.models import Agent, Operator, Organization, OrganizationMembership
@@ -34,6 +35,9 @@ def test_local_provisioning_creates_org_and_stores_only_token_hash(
     assert output["organization_id"] == str(organization.id)
     assert stored_agent.token_hash == hash_token(output["token"])
     assert stored_agent.token_hash != output["token"]
+    assert stored_agent.signing_key_id == UUID(output["signing_key_id"])
+    assert stored_agent.signing_public_key is not None
+    assert output["signing_private_key"]
 
 
 def test_local_provisioning_rejects_inactive_organization(db_session: Session):
@@ -78,6 +82,29 @@ def test_rotation_replaces_token_without_changing_agent_identity(db_session: Ses
     assert agent.token_hash == hash_token(replacement["token"])
     assert agent.token_hash != original_hash
     assert agent.revoked_at is None
+
+
+def test_signing_key_rotation_replaces_public_key_and_reveals_private_key_once(
+    db_session: Session, capsys
+):
+    organization = Organization(name="Signing Rotation Org")
+    db_session.add(organization)
+    db_session.commit()
+    issue_agent_credential(db_session, organization.id, "edge-signed")
+    original = json.loads(capsys.readouterr().out)
+    agent_id = UUID(original["agent_id"])
+    old_key_id = UUID(original["signing_key_id"])
+    old_public_key = db_session.get(Agent, agent_id).signing_public_key
+
+    rotate_agent_signing_key(db_session, agent_id)
+    replacement = json.loads(capsys.readouterr().out)
+    agent = db_session.get(Agent, agent_id)
+
+    assert replacement["agent_id"] == str(agent_id)
+    assert UUID(replacement["signing_key_id"]) != old_key_id
+    assert replacement["signing_private_key"] != original["signing_private_key"]
+    assert agent.signing_key_id == UUID(replacement["signing_key_id"])
+    assert agent.signing_public_key != old_public_key
 
 
 def test_rotation_rejects_revoked_agent_without_reactivating_it(db_session: Session, capsys):
