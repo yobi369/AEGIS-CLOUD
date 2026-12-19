@@ -1,7 +1,7 @@
 import base64
 import json
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -15,7 +15,7 @@ from aegis_cloud.attestation_enrollment import (
 )
 from aegis_cloud.attestation_evidence import SOFTWARE_TEST_PROFILE
 from aegis_cloud.attestation_models import AttestationChallenge
-from aegis_cloud.models import Agent, AuditRecord, Organization
+from aegis_cloud.models import AuditRecord, Organization
 from aegis_cloud.security import issue_agent_token
 
 _DOMAIN = b"AEGIS-ATTESTATION-TEST-V1\\n"
@@ -92,7 +92,7 @@ def test_enrollment_registers_key_consumes_challenge_and_audits_atomically(db_se
     assert agent.signing_key_id == result.key_id
     assert agent.signing_public_key == evidence["signing_public_key"]
     assert agent.signing_key_algorithm == "ed25519"
-    challenge = db_session.get(AttestationChallenge, result_challenge_id(evidence))
+    challenge = db_session.get(AttestationChallenge, UUID(evidence["challenge_id"]))
     assert challenge.consumed_at is not None
     audit = db_session.scalar(
         select(AuditRecord).where(
@@ -103,12 +103,6 @@ def test_enrollment_registers_key_consumes_challenge_and_audits_atomically(db_se
     assert audit is not None
     assert audit.details["evidence_digest"] == result.evidence_digest
     db_session.commit()
-
-
-def result_challenge_id(evidence):
-    from uuid import UUID
-
-    return UUID(evidence["challenge_id"])
 
 
 def test_enrollment_rejects_reenrollment_without_consuming_challenge(db_session):
@@ -123,7 +117,7 @@ def test_enrollment_rejects_reenrollment_without_consuming_challenge(db_session)
             allow_software_test_profile=True,
         )
     db_session.rollback()
-    challenge = db_session.get(AttestationChallenge, result_challenge_id(evidence))
+    challenge = db_session.get(AttestationChallenge, UUID(evidence["challenge_id"]))
     assert challenge.consumed_at is None
 
 
