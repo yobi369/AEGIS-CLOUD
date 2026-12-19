@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from aegis_cloud.authorization import AuthorizationDenied, Permission, require_permission
@@ -113,6 +114,8 @@ def verify_agent_event_signature(
     )
     try:
         parsed_key_id = UUID(key_id)
+        if not re.fullmatch(r"[0-9]{10,12}", timestamp):
+            raise ValueError("invalid timestamp")
         signed_at = int(timestamp)
         if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", nonce):
             raise ValueError("invalid nonce")
@@ -162,16 +165,12 @@ def verify_agent_event_signature(
     )
     try:
         session.flush()
-    except Exception as exc:
-        from sqlalchemy.exc import IntegrityError
-
-        if isinstance(exc, IntegrityError):
-            session.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Signed event nonce has already been used",
-            ) from exc
-        raise
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Signed event nonce has already been used",
+        ) from exc
 
 
 def issue_agent_token(
