@@ -69,10 +69,16 @@ def signed_headers(credential, body_bytes, *, nonce=None, timestamp=None):
     algorithm = credential.get("algorithm", "ed25519")
     if algorithm == "ed25519":
         private_key = Ed25519PrivateKey.from_private_bytes(private_bytes)
-        signer = lambda message: private_key.sign(message)
+
+        def sign(message):
+            return private_key.sign(message)
+
     elif algorithm == "ecdsa-p256-sha256":
         private_key = serialization.load_der_private_key(private_bytes, password=None)
-        signer = lambda message: private_key.sign(message, ec.ECDSA(hashes.SHA256()))
+
+        def sign(message):
+            return private_key.sign(message, ec.ECDSA(hashes.SHA256()))
+
     else:
         raise AssertionError("unsupported test signing algorithm")
     message = agent_event_signing_message(
@@ -81,7 +87,7 @@ def signed_headers(credential, body_bytes, *, nonce=None, timestamp=None):
         nonce=nonce,
         body=body_bytes,
     )
-    signature = base64.urlsafe_b64encode(signer(message)).rstrip(b"=").decode()
+    signature = base64.urlsafe_b64encode(sign(message)).rstrip(b"=").decode()
     return {
         "Authorization": "Bearer " + credential["token"],
         "Content-Type": "application/json",
