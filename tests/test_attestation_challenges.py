@@ -181,3 +181,48 @@ def test_revoked_agent_cannot_consume_challenge(db_session):
         challenge=challenge,
         purpose="device_enrollment",
     )
+
+
+
+def test_challenge_endpoint_enforces_per_agent_quota_and_returns_retry_after():
+    database_url = os.environ.get("AEGIS_TEST_DATABASE_URL", "sqlite://")
+    app = create_app(
+        Settings(
+            environment="test",
+            database_url=database_url,
+            attestation_challenge_per_minute=1,
+            attestation_challenge_per_day=10,
+        )
+    )
+    Base.metadata.drop_all(app.state.engine)
+    Base.metadata.create_all(app.state.engine)
+    factory = sessionmaker(bind=app.state.engine, expire_on_commit=False)
+    try:
+        with factory() as session:
+            organization = Organization(name="attestation-quota-tenant")
+            session.add(organization)
+            session.flush()
+            _agent_record, token = issue_agent_token(
+                session, organization_id=organization.id, name="quota-agent"
+            )
+            session.commit()
+
+        with TestClient(app) as client:
+            headers = {"Authorization": "Bearer " + token}
+            first = client.post(
+                "/v1/attestation/challenges",
+                json={"purpose": "device_enrollment"},
+                headers=headers,
+            )
+            assert first.status_code == 201
+            limited = client.post(
+                "/v1/attestation/challenges",
+                json={"purpose": "device_enrollment"},
+                headers=headers,
+            )
+            assert limited.status_code == 429
+            assert limited.json()["detail"] == "Attestation challenge issuance limit exceeded"
+            assert limited.headers["retry-after"].isdigit()
+    finally:
+        Base.metadata.drop_all(app.state.engine)
+        app.state.engine.dispose()
