@@ -156,8 +156,6 @@ def create_operator_credential(
                 "email": normalized_email,
                 "role": role,
                 "token": token,
-                "signing_key_id": str(signing_key_id),
-                "signing_private_key": signing_private_key,
             }
         )
     )
@@ -184,6 +182,8 @@ def issue_agent_credential(session: Session, organization_id: UUID, name: str) -
                 "agent_id": str(agent.id),
                 "organization_id": str(organization_id),
                 "token": token,
+                "signing_key_id": str(signing_key_id),
+                "signing_private_key": signing_private_key,
             }
         )
     )
