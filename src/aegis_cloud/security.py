@@ -9,8 +9,8 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import utils
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
@@ -87,6 +87,9 @@ def _verify_ecdsa_p256_signature(public_key: str, signature: bytes, message: byt
     """Verify an ECDSA P-256/SHA-256 signature using canonical DER public-key encoding."""
     if not 8 <= len(signature) <= 80:
         raise ValueError("invalid ECDSA signature length")
+    r_value, s_value = utils.decode_dss_signature(signature)
+    if utils.encode_dss_signature(r_value, s_value) != signature:
+        raise ValueError("non-canonical ECDSA signature")
     loaded = serialization.load_der_public_key(_b64url_decode(public_key))
     if not isinstance(loaded, ec.EllipticCurvePublicKey):
         raise ValueError("registered key is not an EC public key")
