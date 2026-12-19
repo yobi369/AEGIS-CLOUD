@@ -23,7 +23,7 @@ Agent and operator credentials are stored as SHA-256 digests and are not interch
 
 ## Agent and tenant telemetry ingestion
 
-All HTTP request bodies are capped at 1 MiB before application parsing. Oversized requests receive HTTP `413`; this also applies when a client omits `Content-Length`. The event payload retains its separate 262,144-byte JSON limit.
+All HTTP request bodies are capped at 1 MiB before application parsing. Oversized requests receive HTTP `413`; this also applies when a client omits `Content-Length`. The event payload retains its separate 262,144-byte JSON limit. Event timestamps must also fall within the configured freshness window: 24 hours old by default, with up to 5 minutes of future clock skew.
 
 ### `POST /v1/events`
 
@@ -42,7 +42,7 @@ Exceeding an agent or tenant quota returns HTTP `429` with `Retry-After`. Invali
 
 In production, `AEGIS_REDIS_URL` is mandatory and must use TLS (`rediss://`). Redis failures fail closed with HTTP `503`; readiness checks Redis connectivity. Local development without Redis uses process-local counters, which are not suitable for multi-worker or production deployments.
 
-Accepted requests return HTTP `202`. A repeated event ID from the same agent returns `409`. Missing or invalid credentials return `401`; invalid schemas return `422`.
+Events outside the freshness window return HTTP `422` and are not persisted or audited. Accepted requests return HTTP `202`. A repeated event ID from the same agent returns `409`. Missing or invalid credentials return `401`; invalid schemas return `422`.
 
 Example request:
 
@@ -63,7 +63,7 @@ Constraints:
 - `event_id` must be a UUID.
 - `schema_version` is currently exactly `1`.
 - `event_type` is 1–100 characters and restricted to letters, digits, dot, underscore, colon, and hyphen.
-- `occurred_at` must include a timezone.
+- `occurred_at` must include a timezone and be no older than `AEGIS_EVENT_MAX_AGE_SECONDS` (default 86,400 seconds) or farther in the future than `AEGIS_EVENT_MAX_FUTURE_SKEW_SECONDS` (default 300 seconds).
 - `payload` must be a JSON object whose serialized UTF-8 representation is no larger than 262,144 bytes.
 - Unknown top-level fields are rejected.
 
