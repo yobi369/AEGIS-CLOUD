@@ -6,15 +6,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from aegis_cloud.config import Settings
-from aegis_cloud.main import create_app
-
 from aegis_cloud.attestation_challenges import (
     ATTESTATION_CHALLENGE_TTL,
     consume_attestation_challenge,
     issue_attestation_challenge,
 )
 from aegis_cloud.attestation_models import AttestationChallenge
+from aegis_cloud.config import Settings
+from aegis_cloud.main import create_app
 from aegis_cloud.models import AuditRecord, Base, Organization
 from aegis_cloud.security import issue_agent_token
 
