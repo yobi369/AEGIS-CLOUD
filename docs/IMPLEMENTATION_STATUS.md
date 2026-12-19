@@ -36,6 +36,7 @@
 - [x] Version-1 event envelope with timezone validation, strict fields, a 262,144-byte JSON payload bound, and configurable stale/future timestamp rejection.
 - [x] Signed telemetry requests bound to the authenticated agent, exact raw request body, key ID, timestamp, and unique nonce; verification dispatches from a server-stored algorithm identifier (currently Ed25519 only).
 - [x] Persistent per-agent nonce replay protection with unique database constraint, expiry cleanup, and bounded signature clock skew.
+- [x] Agent-bound attestation challenge issuance with 256-bit random challenges, hash-only persistence, allowlisted purposes, 120-second expiry, and atomic single-use consumption primitive. TPM/HSM evidence verification remains unimplemented.
 - [x] One-time agent credential bundle export through trusted local provisioning to exclusive POSIX files with owner-only (`0600`) permissions; secret values are not printed to standard output in CLI mode, existing output paths are never overwritten, and failed database commits remove the handoff file.
 - [x] Agent bearer-token and signing-key rotation can deliver replacement secrets through the same protected file workflow.
 - [x] Event acceptance and audit record committed in one transaction; per-agent event idempotency.
