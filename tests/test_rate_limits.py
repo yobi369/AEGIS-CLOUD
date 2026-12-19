@@ -107,3 +107,40 @@ def test_global_api_middleware_limits_requests_but_keeps_health_probes_available
     limited = client.get("/docs")
     assert limited.status_code == 429
     assert limited.headers["retry-after"].isdigit()
+
+
+
+def test_attestation_challenge_quota_is_agent_scoped_and_separate():
+    limiter = AgentQuotaLimiter(
+        None,
+        per_minute=100,
+        per_day=1000,
+        attestation_per_minute=1,
+        attestation_per_day=5,
+    )
+    first_agent, second_agent = uuid4(), uuid4()
+    assert limiter.check(first_agent)[0] is True
+    assert limiter.check_attestation_challenge(first_agent)[0] is True
+    allowed, retry_after = limiter.check_attestation_challenge(first_agent)
+    assert allowed is False
+    assert retry_after >= 1
+    assert limiter.check_attestation_challenge(second_agent)[0] is True
+
+
+def test_attestation_challenge_quota_fails_closed_when_redis_is_unavailable():
+    class BrokenRedis:
+        def eval(self, *_args):
+            raise ConnectionError("redis unavailable")
+
+    limiter = AgentQuotaLimiter(
+        None,
+        attestation_per_minute=1,
+        attestation_per_day=5,
+        redis_client=BrokenRedis(),
+    )
+    try:
+        limiter.check_attestation_challenge(uuid4())
+    except ConnectionError:
+        pass
+    else:
+        raise AssertionError("Redis failure was incorrectly treated as allowed")
