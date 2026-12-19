@@ -32,7 +32,7 @@ def _is_supported_backend(backend: object) -> bool:
     module = type(backend).__module__
     priority = getattr(backend, "priority", 0)
     try:
-        return priority > 0 and module.startswith(_SUPPORTED_BACKEND_MODULES)
+        return priority > 0 and any(module == prefix or module.startswith(prefix + ".") for prefix in _SUPPORTED_BACKEND_MODULES)
     except (TypeError, ValueError):
         return False
 
@@ -80,12 +80,19 @@ class OSKeyringEd25519Signer:
         Ed25519PrivateKey.from_private_bytes(raw_key)
         username = self._username(agent_id, key_id)
         try:
+            existing = self._backend.get_password(self._service_name, username)
+            if existing is not None:
+                raise SigningKeyStoreError(
+                    "A signing key already exists for this agent and key ID"
+                )
             self._backend.set_password(
                 self._service_name,
                 username,
                 base64.urlsafe_b64encode(raw_key).decode("ascii"),
             )
             stored = self._backend.get_password(self._service_name, username)
+        except SigningKeyStoreError:
+            raise
         except Exception as exc:
             raise SigningKeyStoreError(
                 "Unable to store the signing key in the OS key store"
