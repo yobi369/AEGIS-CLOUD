@@ -157,7 +157,7 @@ def test_event_outside_freshness_window_is_rejected_without_persistence(
     response = client.post(
         "/v1/events",
         json=body,
-        headers={"Authorization": f"Bearer {tokens[0]}"},
+        headers={"Authorization": "Bearer " + tokens[0]["token"]},
     )
     assert response.status_code == 422
     assert response.json()["detail"] == (
@@ -166,6 +166,31 @@ def test_event_outside_freshness_window_is_rejected_without_persistence(
     with factory() as session:
         assert session.scalar(select(TelemetryEvent)) is None
         assert session.scalar(select(AuditRecord)) is None
+
+
+def test_signed_event_rejects_body_tampering(tenant_environment):
+    client, _factory, tokens, _ids = tenant_environment
+    body = event_body()
+    original = json.dumps(body, separators=(",", ":")).encode("utf-8")
+    tampered = json.dumps({**body, "payload": {"source": "changed"}}, separators=(",", ":")).encode("utf-8")
+    headers = signed_headers(tokens[0], original)
+    response = client.post("/v1/events", content=tampered, headers=headers)
+    assert response.status_code == 401
+
+
+def test_signed_event_rejects_replayed_nonce(tenant_environment):
+    client, _factory, tokens, _ids = tenant_environment
+    nonce = secrets.token_urlsafe(24)
+    assert post_event(client, event_body(), tokens[0], nonce=nonce).status_code == 202
+    replay = post_event(client, event_body(), tokens[0], nonce=nonce)
+    assert replay.status_code == 409
+    assert replay.json()["detail"] == "Signed event nonce has already been used"
+
+
+def test_signed_event_rejects_expired_signature_timestamp(tenant_environment):
+    client, _factory, tokens, _ids = tenant_environment
+    response = post_event(client, event_body(), tokens[0], timestamp=str(int(datetime.now(UTC).timestamp()) - 600))
+    assert response.status_code == 401
 
 
 def test_duplicate_event_is_rejected_idempotently(tenant_environment):
