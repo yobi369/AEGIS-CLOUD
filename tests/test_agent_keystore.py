@@ -7,8 +7,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from aegis_cloud.agent_keystore import (
-    OSKeyringEd25519Signer,
     OSKeyringECDSAP256Signer,
+    OSKeyringEd25519Signer,
     SigningKeyStoreError,
     _is_supported_backend,
 )
