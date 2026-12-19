@@ -174,7 +174,10 @@ def test_signed_event_rejects_body_tampering(tenant_environment):
     client, _factory, tokens, _ids = tenant_environment
     body = event_body()
     original = json.dumps(body, separators=(",", ":")).encode("utf-8")
-    tampered = json.dumps({**body, "payload": {"source": "changed"}}, separators=(",", ":")).encode("utf-8")
+    tampered_body = {**body, "payload": {"source": "changed"}}
+    tampered = json.dumps(
+        tampered_body, separators=(",", ":")
+    ).encode("utf-8")
     headers = signed_headers(tokens[0], original)
     response = client.post("/v1/events", content=tampered, headers=headers)
     assert response.status_code == 401
@@ -201,7 +204,10 @@ def test_signing_key_rotation_invalidates_previous_key(tenant_environment):
 
 def test_signed_event_rejects_expired_signature_timestamp(tenant_environment):
     client, _factory, tokens, _ids = tenant_environment
-    response = post_event(client, event_body(), tokens[0], timestamp=str(int(datetime.now(UTC).timestamp()) - 600))
+    stale_timestamp = str(int(datetime.now(UTC).timestamp()) - 600)
+    response = post_event(
+        client, event_body(), tokens[0], timestamp=stale_timestamp
+    )
     assert response.status_code == 401
 
 
