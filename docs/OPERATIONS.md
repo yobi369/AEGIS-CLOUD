@@ -57,7 +57,7 @@ aegis-admin issue-agent --organization-id <ORGANIZATION_UUID> --name "edge-site-
 
 The command prints a JSON object containing the agent ID, organization ID, bearer token, signing-key ID, and Ed25519 signing private key. Both secrets are shown once; only the bearer-token digest and signing public key are stored by the service. Transfer them to the agent through an approved secret-delivery mechanism and protect the private key in a secret manager or hardware-backed store.
 
-If the output is lost, rotate the active credential or revoke and re-enroll the agent; do not attempt to recover the original token from the database.
+If the output is lost, rotate the active credential or revoke and re-enroll the agent; do not attempt to recover the original token or private signing key from the database. Agents created before signing-key support must be upgraded with `aegis-admin rotate-agent-signing-key --agent-id <AGENT_UUID>` before they can submit telemetry.
 
 ## 6. Rotate an agent credential
 
