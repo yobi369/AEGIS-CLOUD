@@ -4,11 +4,7 @@
 
 ## Authentication and tenant selection
 
-Agent ingestion requires an agent bearer token:
-
-```http
-Authorization: Bearer <agent-token>
-```
+Agent ingestion requires an agent bearer token and an Ed25519 signature over the exact raw request body. The signing private key is issued once through the trusted local provisioning CLI; only the public key is stored by AEGIS.
 
 Operator endpoints require an operator bearer token and an explicit tenant selector:
 
@@ -27,6 +23,25 @@ All HTTP request bodies are capped at 1 MiB before application parsing. Oversize
 
 ### `POST /v1/events`
 
+Required headers in addition to `Authorization: Bearer <agent-token>`:
+
+- `X-AEGIS-Key-Id`: current signing-key UUID returned by local provisioning.
+- `X-AEGIS-Timestamp`: Unix timestamp in seconds; must be within ±300 seconds of server time.
+- `X-AEGIS-Nonce`: unique URL-safe random value (16–128 characters).
+- `X-AEGIS-Signature`: unpadded Base64URL Ed25519 signature.
+
+The signature covers this exact UTF-8 byte sequence, including newline separators, followed by the exact raw HTTP body:
+
+```text
+AEGIS-EVENT-V1\n
+<key-id>\n
+<timestamp>\n
+<nonce>\n
+<raw-request-body>
+```
+
+The server verifies the signature against the public key registered to the authenticated agent and active key ID. It reserves a SHA-256 hash of the nonce in the database; reuse returns HTTP `409`. Nonce records expire after 10 minutes and expired records are cleaned during ingestion. Invalid/missing signatures or timestamps return HTTP `401`. Key rotation immediately invalidates the previous signing key. The private key is never stored by the service and must be protected by the agent.
+
 The endpoint accepts an event from an authenticated agent and derives the organization from that agent record. Organization IDs are not accepted in the event body.
 
 Atomic Redis fixed-window quotas are applied to both the verified agent and its organization across API instances:
@@ -42,7 +57,7 @@ Exceeding an agent or tenant quota returns HTTP `429` with `Retry-After`. Invali
 
 In production, `AEGIS_REDIS_URL` is mandatory and must use TLS (`rediss://`). Redis failures fail closed with HTTP `503`; readiness checks Redis connectivity. Local development without Redis uses process-local counters, which are not suitable for multi-worker or production deployments.
 
-Events outside the freshness window return HTTP `422` and are not persisted or audited. Accepted requests return HTTP `202`. A repeated event ID from the same agent returns `409`. Missing or invalid credentials return `401`; invalid schemas return `422`.
+Events outside the event freshness window return HTTP `422` and are not persisted or audited. Accepted requests return HTTP `202`. A repeated event ID or replayed nonce returns `409`. Missing or invalid bearer credentials/signatures return `401`; invalid schemas return `422`.
 
 Example request:
 
