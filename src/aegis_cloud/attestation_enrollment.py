@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Mapping
+from collections.abc import Mapping
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
