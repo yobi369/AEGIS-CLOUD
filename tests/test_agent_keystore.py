@@ -99,3 +99,28 @@ def test_signer_deletes_retired_key(monkeypatch):
     )
     signer.delete_key(agent_id=agent_id, key_id=key_id)
     assert not backend.values
+
+
+
+def test_signer_refuses_to_overwrite_an_existing_key(monkeypatch):
+    import aegis_cloud.agent_keystore as module
+
+    backend = SecretServiceBackend()
+    monkeypatch.setattr(module.keyring, "get_keyring", lambda: backend)
+    signer = OSKeyringEd25519Signer()
+    agent_id, key_id = uuid4(), uuid4()
+    first_key = Ed25519PrivateKey.generate()
+    second_key = Ed25519PrivateKey.generate()
+    signer.import_private_key(
+        agent_id=agent_id,
+        key_id=key_id,
+        private_key_b64url=_private_key_b64url(first_key),
+    )
+    with pytest.raises(SigningKeyStoreError, match="already exists"):
+        signer.import_private_key(
+            agent_id=agent_id,
+            key_id=key_id,
+            private_key_b64url=_private_key_b64url(second_key),
+        )
+    signature = signer.sign(agent_id=agent_id, key_id=key_id, message=b"original")
+    first_key.public_key().verify(signature, b"original")
