@@ -2,8 +2,10 @@
 
 import argparse
 import json
+import os
 import secrets
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import select
@@ -35,11 +37,13 @@ def create_parser() -> argparse.ArgumentParser:
     create_agent = commands.add_parser("issue-agent", help="Issue a one-time agent token")
     create_agent.add_argument("--organization-id", required=True, type=UUID)
     create_agent.add_argument("--name", required=True)
+    create_agent.add_argument("--output-file", required=True, type=Path)
 
     rotate_signing = commands.add_parser(
         "rotate-agent-signing-key", help="Rotate an agent Ed25519 telemetry signing key"
     )
     rotate_signing.add_argument("--agent-id", required=True, type=UUID)
+    rotate_signing.add_argument("--output-file", required=True, type=Path)
 
     revoke_agent = commands.add_parser("revoke-agent", help="Revoke an agent credential")
     revoke_agent.add_argument("--agent-id", required=True, type=UUID)
@@ -48,6 +52,7 @@ def create_parser() -> argparse.ArgumentParser:
         "rotate-agent", help="Replace an active agent token; old token stops working immediately"
     )
     rotate_agent.add_argument("--agent-id", required=True, type=UUID)
+    rotate_agent.add_argument("--output-file", required=True, type=Path)
 
     revoke_operator = commands.add_parser(
         "revoke-operator", help="Revoke an operator credential"
@@ -75,19 +80,56 @@ def main() -> None:
                     session, args.organization_id, args.email, args.display_name, args.role
                 )
             elif args.command == "issue-agent":
-                issue_agent_credential(session, args.organization_id, args.name)
+                issue_agent_credential(
+                    session, args.organization_id, args.name, output_file=args.output_file
+                )
             elif args.command == "rotate-agent-signing-key":
-                rotate_agent_signing_key(session, args.agent_id)
+                rotate_agent_signing_key(
+                    session, args.agent_id, output_file=args.output_file
+                )
             elif args.command == "revoke-agent":
                 revoke_agent_credential(session, args.agent_id)
             elif args.command == "rotate-agent":
-                rotate_agent_credential(session, args.agent_id)
+                rotate_agent_credential(session, args.agent_id, output_file=args.output_file)
             elif args.command == "revoke-operator":
                 revoke_operator_credential(session, args.operator_id)
             elif args.command == "rotate-operator":
                 rotate_operator_credential(session, args.operator_id)
     finally:
         engine.dispose()
+
+
+
+def commit_secret_bundle(
+    session: Session, payload: dict[str, str], output_file: Path | None
+) -> None:
+    """Commit a credential change and deliver its plaintext only to a protected file."""
+    if output_file is None:
+        session.commit()
+        print(json.dumps(payload))
+        return
+
+    if os.name != "posix":
+        raise SystemExit("Protected credential files currently require a POSIX host.")
+
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    flags |= getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(output_file, flags, 0o600)
+    except FileExistsError:
+        raise SystemExit("Credential output already exists; refusing to overwrite it.") from None
+
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as secret_file:
+            secret_file.write(json.dumps(payload) + "\\n")
+            secret_file.flush()
+            os.fsync(secret_file.fileno())
+        session.commit()
+    except Exception:
+        output_file.unlink(missing_ok=True)
+        raise
+    print(f"Credential bundle written to {output_file}; file mode set to 0600.")
 
 
 def create_organization(session: Session, name: str) -> Organization:
@@ -161,7 +203,9 @@ def create_operator_credential(
     )
 
 
-def issue_agent_credential(session: Session, organization_id: UUID, name: str) -> None:
+def issue_agent_credential(
+    session: Session, organization_id: UUID, name: str, output_file: Path | None = None
+) -> None:
     """Issue a high-entropy agent token and print it once for secure handoff."""
     normalized = name.strip()
     if not normalized or len(normalized) > 120:
@@ -175,21 +219,22 @@ def issue_agent_credential(session: Session, organization_id: UUID, name: str) -
         name=normalized,
     )
     signing_key_id, signing_private_key = issue_agent_signing_key(session, agent)
-    session.commit()
-    print(
-        json.dumps(
-            {
-                "agent_id": str(agent.id),
-                "organization_id": str(organization_id),
-                "token": token,
-                "signing_key_id": str(signing_key_id),
-                "signing_private_key": signing_private_key,
-            }
-        )
+    commit_secret_bundle(
+        session,
+        {
+            "agent_id": str(agent.id),
+            "organization_id": str(organization_id),
+            "token": token,
+            "signing_key_id": str(signing_key_id),
+            "signing_private_key": signing_private_key,
+        },
+        output_file,
     )
 
 
-def rotate_agent_signing_key(session: Session, agent_id: UUID) -> None:
+def rotate_agent_signing_key(
+    session: Session, agent_id: UUID, output_file: Path | None = None
+) -> None:
     """Rotate an active agent's Ed25519 key and reveal the private key once."""
     agent = session.get(Agent, agent_id)
     if agent is None:
@@ -200,15 +245,14 @@ def rotate_agent_signing_key(session: Session, agent_id: UUID) -> None:
     if organization is None or not organization.is_active:
         raise SystemExit("Organization not found or inactive.")
     key_id, private_key = issue_agent_signing_key(session, agent)
-    session.commit()
-    print(
-        json.dumps(
-            {
-                "agent_id": str(agent.id),
-                "signing_key_id": str(key_id),
-                "signing_private_key": private_key,
-            }
-        )
+    commit_secret_bundle(
+        session,
+        {
+            "agent_id": str(agent.id),
+            "signing_key_id": str(key_id),
+            "signing_private_key": private_key,
+        },
+        output_file,
     )
 
 
@@ -223,7 +267,9 @@ def revoke_agent_credential(session: Session, agent_id: UUID) -> None:
     print(str(agent.id))
 
 
-def rotate_agent_credential(session: Session, agent_id: UUID) -> None:
+def rotate_agent_credential(
+    session: Session, agent_id: UUID, output_file: Path | None = None
+) -> None:
     """Atomically replace an active agent token and reveal the replacement once."""
     agent = session.get(Agent, agent_id)
     if agent is None:
@@ -236,8 +282,9 @@ def rotate_agent_credential(session: Session, agent_id: UUID) -> None:
 
     token = secrets.token_urlsafe(32)
     agent.token_hash = hash_token(token)
-    session.commit()
-    print(json.dumps({"agent_id": str(agent.id), "token": token}))
+    commit_secret_bundle(
+        session, {"agent_id": str(agent.id), "token": token}, output_file
+    )
 
 
 if __name__ == "__main__":
