@@ -61,8 +61,39 @@ def _b64url_encode(value: bytes) -> str:
 
 
 def _b64url_decode(value: str) -> bytes:
-    """Decode unpadded URL-safe Base64, rejecting malformed input."""
-    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    """Decode canonical unpadded URL-safe Base64 and reject malformed input."""
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+        raise ValueError("invalid Base64URL value")
+    padded = value + "=" * (-len(value) % 4)
+    decoded = base64.b64decode(padded, altchars=b"-_", validate=True)
+    if _b64url_encode(decoded) != value:
+        raise ValueError("non-canonical Base64URL value")
+    return decoded
+
+
+def _verify_ed25519_signature(public_key: str, signature: bytes, message: bytes) -> None:
+    """Verify the currently supported Ed25519 signing profile."""
+    if len(signature) != 64:
+        raise ValueError("invalid Ed25519 signature length")
+    raw_public_key = _b64url_decode(public_key)
+    if len(raw_public_key) != 32:
+        raise ValueError("invalid Ed25519 public key length")
+    Ed25519PublicKey.from_public_bytes(raw_public_key).verify(signature, message)
+
+
+_SIGNATURE_VERIFIERS = {
+    "ed25519": _verify_ed25519_signature,
+}
+
+
+def _verify_registered_signature(
+    algorithm: str, public_key: str, signature: bytes, message: bytes
+) -> None:
+    """Dispatch only through the algorithm stored with the registered agent key."""
+    verifier = _SIGNATURE_VERIFIERS.get(algorithm)
+    if verifier is None:
+        raise ValueError("unsupported signing algorithm")
+    verifier(public_key, signature, message)
 
 
 def issue_agent_signing_key(session: Session, agent: Agent) -> tuple[UUID, str]:
@@ -81,6 +112,7 @@ def issue_agent_signing_key(session: Session, agent: Agent) -> tuple[UUID, str]:
     )
     agent.signing_key_id = key_id
     agent.signing_public_key = _b64url_encode(raw_public)
+    agent.signing_key_algorithm = "ed25519"
     session.flush()
     return key_id, _b64url_encode(raw_private)
 
@@ -124,11 +156,9 @@ def verify_agent_event_signature(
         signed_at = int(timestamp)
         if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", nonce):
             raise ValueError("invalid nonce")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{86}", signature):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,2048}", signature):
             raise ValueError("invalid signature encoding")
         signature_bytes = _b64url_decode(signature)
-        if len(signature_bytes) != 64:
-            raise ValueError("invalid signature length")
         now = datetime.now(UTC)
         if abs(now.timestamp() - signed_at) > 300:
             raise ValueError("signature timestamp outside allowed clock skew")
@@ -140,16 +170,16 @@ def verify_agent_event_signature(
             Agent.id == agent_id,
             Agent.signing_key_id == parsed_key_id,
             Agent.signing_public_key.is_not(None),
+            Agent.signing_key_algorithm.is_not(None),
             Agent.revoked_at.is_(None),
         )
     )
     if agent is None:
         raise unauthorized
     try:
-        public_key = Ed25519PublicKey.from_public_bytes(
-            _b64url_decode(agent.signing_public_key)
-        )
-        public_key.verify(
+        _verify_registered_signature(
+            agent.signing_key_algorithm,
+            agent.signing_public_key,
             signature_bytes,
             agent_event_signing_message(
                 key_id=key_id, timestamp=timestamp, nonce=nonce, body=body

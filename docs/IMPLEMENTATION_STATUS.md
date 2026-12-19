@@ -34,7 +34,7 @@
 - [x] Bounded offset pagination (limit 1–100), deterministic newest-first ordering, and tenant-scoped result counts for agent, telemetry, and audit read APIs.
 - [x] Protected tenant-scoped agent revocation with atomic operator-attributed audit record.
 - [x] Version-1 event envelope with timezone validation, strict fields, a 262,144-byte JSON payload bound, and configurable stale/future timestamp rejection.
-- [x] Ed25519-signed telemetry requests bound to the authenticated agent, exact raw request body, key ID, timestamp, and unique nonce.
+- [x] Signed telemetry requests bound to the authenticated agent, exact raw request body, key ID, timestamp, and unique nonce; verification dispatches from a server-stored algorithm identifier (currently Ed25519 only).
 - [x] Persistent per-agent nonce replay protection with unique database constraint, expiry cleanup, and bounded signature clock skew.
 - [x] One-time agent credential bundle export through trusted local provisioning to exclusive POSIX files with owner-only (`0600`) permissions; secret values are not printed to standard output in CLI mode, existing output paths are never overwritten, and failed database commits remove the handoff file.
 - [x] Agent bearer-token and signing-key rotation can deliver replacement secrets through the same protected file workflow.
@@ -57,7 +57,7 @@
 - [ ] Tamper-evident hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export.
 - [ ] Production PostgreSQL deployment, backup/restore drills, monitoring, and operational failover verification.
 - [x] Agent-side Ed25519 signing provider backed by an allowlisted OS keyring (Linux Secret Service, Windows Credential Manager, macOS Keychain), with fail-closed backend selection, import/read-back verification, signing, and key deletion.
-- [ ] Hardware-backed non-exportable Ed25519 keys (TPM/HSM provider), device key attestation, edge mTLS, and automated fleet-wide key rotation/rollout. OS keyring storage is not claimed to be hardware-backed; protected local credential files remain provisioning handoff artifacts only.
+- [ ] Hardware-backed non-exportable signing keys (TPM/HSM provider), device key attestation, edge mTLS, and automated fleet-wide key rotation/rollout. Algorithm-agile key registration is in place, but only Ed25519 is currently enabled; a hardware-compatible signature profile and verifier remain unimplemented. OS keyring storage is not claimed to be hardware-backed; protected local credential files remain provisioning handoff artifacts only.
 - [x] Hardware-key and device-attestation architecture decision documented; implementation and hardware-in-the-loop verification remain outstanding. See [Hardware-backed agent keys and device attestation](HARDWARE_KEY_ATTESTATION_DESIGN.md).
 - [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.
 
