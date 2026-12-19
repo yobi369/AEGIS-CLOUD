@@ -1,5 +1,6 @@
 """Authenticated telemetry ingestion and operator routes."""
 
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -7,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from aegis_cloud.authorization import Permission
+from aegis_cloud.config import get_settings
 from aegis_cloud.db import get_db
 from aegis_cloud.models import AuditRecord, TelemetryEvent
 from aegis_cloud.rate_limits import enforce_agent_quota
@@ -89,7 +91,17 @@ def ingest_event(
     session: Session = Depends(get_db),  # noqa: B008
     agent: AuthenticatedAgent = Depends(enforce_agent_quota),  # noqa: B008
 ) -> TelemetryEventAccepted:
-    """Persist a tenant-bound event and audit record in one transaction."""
+    """Persist a fresh, tenant-bound event and audit record atomically."""
+    settings = get_settings()
+    now = datetime.now(UTC)
+    oldest_allowed = now - timedelta(seconds=settings.event_max_age_seconds)
+    newest_allowed = now + timedelta(seconds=settings.event_max_future_skew_seconds)
+    if event.occurred_at < oldest_allowed or event.occurred_at > newest_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Event timestamp is outside the accepted freshness window",
+        )
+
     record = TelemetryEvent(
         organization_id=agent.organization_id,
         agent_id=agent.agent_id,
