@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -174,7 +174,7 @@ def verify_agent_event_signature(
     signature: str,
     body: bytes,
 ) -> None:
-    """Verify an Ed25519 request signature and atomically reserve its nonce."""
+    """Verify a registered agent signature and atomically reserve its nonce."""
     unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Valid signed agent event required",
@@ -216,7 +216,7 @@ def verify_agent_event_signature(
                 key_id=key_id, timestamp=timestamp, nonce=nonce, body=body
             ),
         )
-    except (InvalidSignature, ValueError):
+    except (InvalidSignature, ValueError, TypeError, UnsupportedAlgorithm):
         raise unauthorized from None
 
     session.execute(
