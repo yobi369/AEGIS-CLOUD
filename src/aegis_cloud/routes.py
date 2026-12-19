@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -82,23 +83,18 @@ from aegis_cloud.services import (
 router = APIRouter(prefix="/v1", tags=["telemetry"])
 
 
-@router.post(
-    "/events",
-    response_model=TelemetryEventAccepted,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-async def ingest_event(
+async def verify_signed_agent_event(
     request: Request,
-    event: TelemetryEventCreate,
     key_id: str | None = Header(default=None, alias="X-AEGIS-Key-Id"),
     signature_timestamp: str | None = Header(default=None, alias="X-AEGIS-Timestamp"),
     nonce: str | None = Header(default=None, alias="X-AEGIS-Nonce"),
     signature: str | None = Header(default=None, alias="X-AEGIS-Signature"),
     session: Session = Depends(get_db),  # noqa: B008
     agent: AuthenticatedAgent = Depends(enforce_agent_quota),  # noqa: B008
-) -> TelemetryEventAccepted:
-    """Persist a fresh, signed, tenant-bound event and audit record atomically."""
-    verify_agent_event_signature(
+) -> AuthenticatedAgent:
+    """Verify the signed raw request body without blocking the async request loop."""
+    await run_in_threadpool(
+        verify_agent_event_signature,
         session,
         agent_id=agent.agent_id,
         key_id=key_id,
@@ -107,6 +103,20 @@ async def ingest_event(
         signature=signature,
         body=await request.body(),
     )
+    return agent
+
+
+@router.post(
+    "/events",
+    response_model=TelemetryEventAccepted,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def ingest_event(
+    event: TelemetryEventCreate,
+    session: Session = Depends(get_db),  # noqa: B008
+    agent: AuthenticatedAgent = Depends(verify_signed_agent_event),  # noqa: B008
+) -> TelemetryEventAccepted:
+    """Persist a fresh, signed, tenant-bound event and audit record atomically."""
     settings = get_settings()
     now = datetime.now(UTC)
     oldest_allowed = now - timedelta(seconds=settings.event_max_age_seconds)
