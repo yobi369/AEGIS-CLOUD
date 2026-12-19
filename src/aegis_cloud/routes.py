@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -46,6 +46,7 @@ from aegis_cloud.security import (
     AuthenticatedAgent,
     AuthenticatedOperator,
     require_operator_permission,
+    verify_agent_event_signature,
 )
 from aegis_cloud.services import (
     AgentAlreadyRevoked,
@@ -86,12 +87,26 @@ router = APIRouter(prefix="/v1", tags=["telemetry"])
     response_model=TelemetryEventAccepted,
     status_code=status.HTTP_202_ACCEPTED,
 )
-def ingest_event(
+async def ingest_event(
+    request: Request,
     event: TelemetryEventCreate,
+    key_id: str = Header(alias="X-AEGIS-Key-Id"),
+    signature_timestamp: str = Header(alias="X-AEGIS-Timestamp"),
+    nonce: str = Header(alias="X-AEGIS-Nonce"),
+    signature: str = Header(alias="X-AEGIS-Signature"),
     session: Session = Depends(get_db),  # noqa: B008
     agent: AuthenticatedAgent = Depends(enforce_agent_quota),  # noqa: B008
 ) -> TelemetryEventAccepted:
-    """Persist a fresh, tenant-bound event and audit record atomically."""
+    """Persist a fresh, signed, tenant-bound event and audit record atomically."""
+    verify_agent_event_signature(
+        session,
+        agent_id=agent.agent_id,
+        key_id=key_id,
+        timestamp=signature_timestamp,
+        nonce=nonce,
+        signature=signature,
+        body=await request.body(),
+    )
     settings = get_settings()
     now = datetime.now(UTC)
     oldest_allowed = now - timedelta(seconds=settings.event_max_age_seconds)
