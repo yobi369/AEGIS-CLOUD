@@ -39,6 +39,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         per_day=runtime.agent_ingest_per_day,
         tenant_per_minute=runtime.tenant_ingest_per_minute,
         tenant_per_day=runtime.tenant_ingest_per_day,
+        attestation_per_minute=runtime.attestation_challenge_per_minute,
+        attestation_per_day=runtime.attestation_challenge_per_day,
     )
     application.state.api_ip_rate_limiter = GlobalIPRateLimiter(
         runtime.redis_url, per_minute=runtime.api_ip_per_minute
