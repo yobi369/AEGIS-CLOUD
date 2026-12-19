@@ -100,6 +100,33 @@ def test_client_cannot_supply_or_override_tenant_identity(tenant_environment):
         assert session.scalar(select(TelemetryEvent)) is None
 
 
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        datetime.now(UTC) - timedelta(days=2),
+        datetime.now(UTC) + timedelta(minutes=10),
+    ],
+)
+def test_event_outside_freshness_window_is_rejected_without_persistence(
+    tenant_environment, timestamp
+):
+    client, factory, tokens, _ids = tenant_environment
+    body = event_body()
+    body["occurred_at"] = timestamp.isoformat()
+    response = client.post(
+        "/v1/events",
+        json=body,
+        headers={"Authorization": f"Bearer {tokens[0]}"},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "Event timestamp is outside the accepted freshness window"
+    )
+    with factory() as session:
+        assert session.scalar(select(TelemetryEvent)) is None
+        assert session.scalar(select(AuditRecord)) is None
+
+
 def test_duplicate_event_is_rejected_idempotently(tenant_environment):
     client, factory, tokens, _ = tenant_environment
     body = event_body()
