@@ -32,7 +32,10 @@ def _is_supported_backend(backend: object) -> bool:
     module = type(backend).__module__
     priority = getattr(backend, "priority", 0)
     try:
-        return priority > 0 and any(module == prefix or module.startswith(prefix + ".") for prefix in _SUPPORTED_BACKEND_MODULES)
+        return priority > 0 and any(
+            module == prefix or module.startswith(prefix + ".")
+            for prefix in _SUPPORTED_BACKEND_MODULES
+        )
     except (TypeError, ValueError):
         return False
 
