@@ -33,7 +33,7 @@
 - [x] Tenant-scoped audit history API.
 - [x] Bounded offset pagination (limit 1–100), deterministic newest-first ordering, and tenant-scoped result counts for agent, telemetry, and audit read APIs.
 - [x] Protected tenant-scoped agent revocation with atomic operator-attributed audit record.
-- [x] Version-1 event envelope with timezone validation, strict fields, and a 262,144-byte JSON payload bound.
+- [x] Version-1 event envelope with timezone validation, strict fields, a 262,144-byte JSON payload bound, and configurable stale/future timestamp rejection.
 - [x] Event acceptance and audit record committed in one transaction; per-agent event idempotency.
 - [x] PostgreSQL trigger rejects UPDATE and DELETE against audit records for ordinary database roles.
 - [x] Automated tests for authentication, membership, permission policy, tenant isolation, credential lifecycle, API read/write behavior, pagination bounds, and audit rollback.
@@ -52,7 +52,7 @@
 - [ ] Trusted-proxy-aware end-client IP attribution, transport-level connection/concurrency limits, adaptive abuse detection, and retention/deletion policies.
 - [ ] Tamper-evident hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export.
 - [ ] Production PostgreSQL deployment, backup/restore drills, monitoring, and operational failover verification.
-- [ ] Edge-agent signing/mTLS, replay windows, and clock-skew policy.
+- [ ] Edge-agent signing/mTLS and cryptographic replay protection. The current configurable event timestamp freshness window is a basic ingestion guard, not cryptographic replay protection.
 - [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.
 
 Response proposal and dry-run details: [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).
