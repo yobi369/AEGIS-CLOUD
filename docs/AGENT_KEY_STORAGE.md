@@ -59,3 +59,15 @@ retiring the previous local key.
 A successful key-store read-back proves that the backend retained the value;
 it does not prove hardware isolation, backup safety, or resistance to a
 compromised privileged host.
+
+
+## ECDSA P-256 signing
+
+The agent keyring module also provides `OSKeyringECDSAP256Signer` for the
+server-registered `ecdsa-p256-sha256` profile. It imports the one-time
+DER-encoded PKCS#8 private key into the same allowlisted OS keyring backends,
+checks that the key is NIST P-256, verifies key read-back, and signs telemetry
+messages with ECDSA/SHA-256. It does not export the private key after import.
+
+This remains OS-keyring storage, not TPM/HSM custody. The class does not claim
+hardware non-exportability, device identity, or attestation.

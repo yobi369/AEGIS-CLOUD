@@ -2,10 +2,12 @@ import base64
 from uuid import uuid4
 
 import pytest
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from aegis_cloud.agent_keystore import (
+    OSKeyringECDSAP256Signer,
     OSKeyringEd25519Signer,
     SigningKeyStoreError,
     _is_supported_backend,
@@ -124,3 +126,45 @@ def test_signer_refuses_to_overwrite_an_existing_key(monkeypatch):
         )
     signature = signer.sign(agent_id=agent_id, key_id=key_id, message=b"original")
     first_key.public_key().verify(signature, b"original")
+
+
+
+def test_ecdsa_signer_imports_and_uses_p256_key(monkeypatch):
+    import aegis_cloud.agent_keystore as module
+
+    backend = SecretServiceBackend()
+    monkeypatch.setattr(module.keyring, "get_keyring", lambda: backend)
+    signer = OSKeyringECDSAP256Signer()
+    agent_id, key_id = uuid4(), uuid4()
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    raw = private_key.private_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    encoded = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    signer.import_private_key(
+        agent_id=agent_id, key_id=key_id, private_key_b64url=encoded
+    )
+    message = b"AEGIS ECDSA test message"
+    signature = signer.sign(agent_id=agent_id, key_id=key_id, message=message)
+    private_key.public_key().verify(signature, message, ec.ECDSA(hashes.SHA256()))
+    assert len(backend.values) == 1
+
+
+def test_ecdsa_signer_rejects_non_p256_key(monkeypatch):
+    import aegis_cloud.agent_keystore as module
+
+    monkeypatch.setattr(module.keyring, "get_keyring", lambda: SecretServiceBackend())
+    signer = OSKeyringECDSAP256Signer()
+    private_key = ec.generate_private_key(ec.SECP384R1())
+    raw = private_key.private_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    encoded = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    with pytest.raises(ValueError, match="not NIST P-256"):
+        signer.import_private_key(
+            agent_id=uuid4(), key_id=uuid4(), private_key_b64url=encoded
+        )
