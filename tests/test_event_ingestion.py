@@ -1,4 +1,7 @@
+import base64
+import json
 import os
+import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -12,7 +15,12 @@ from aegis_cloud.config import Settings
 from aegis_cloud.main import create_app
 from aegis_cloud.models import Agent, AuditRecord, Base, Organization, SecurityAlert, TelemetryEvent
 from aegis_cloud.rate_limits import AgentQuotaLimiter
-from aegis_cloud.security import issue_agent_token
+from aegis_cloud.security import (
+    agent_event_signing_message,
+    issue_agent_signing_key,
+    issue_agent_token,
+)
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 
 @pytest.fixture
@@ -33,13 +41,50 @@ def tenant_environment():
         agent_two, token_two = issue_agent_token(
             session, organization_id=org_two.id, name="edge-two"
         )
+        key_id_one, private_key_one = issue_agent_signing_key(session, agent_one)
+        key_id_two, private_key_two = issue_agent_signing_key(session, agent_two)
         session.commit()
         ids = (org_one.id, org_two.id, agent_one.id, agent_two.id)
+        credentials = (
+            {"token": token_one, "key_id": str(key_id_one), "private_key": private_key_one},
+            {"token": token_two, "key_id": str(key_id_two), "private_key": private_key_two},
+        )
     try:
-        yield TestClient(app), factory, (token_one, token_two), ids
+        yield TestClient(app), factory, credentials, ids
     finally:
         Base.metadata.drop_all(app.state.engine)
         app.state.engine.dispose()
+
+
+def signed_headers(credential, body_bytes, *, nonce=None, timestamp=None):
+    timestamp = timestamp or str(int(datetime.now(UTC).timestamp()))
+    nonce = nonce or secrets.token_urlsafe(24)
+    private_bytes = base64.urlsafe_b64decode(
+        credential["private_key"] + "=" * (-len(credential["private_key"]) % 4)
+    )
+    private_key = Ed25519PrivateKey.from_private_bytes(private_bytes)
+    message = agent_event_signing_message(
+        key_id=credential["key_id"],
+        timestamp=timestamp,
+        nonce=nonce,
+        body=body_bytes,
+    )
+    signature = base64.urlsafe_b64encode(private_key.sign(message)).rstrip(b"=").decode()
+    return {
+        "Authorization": "Bearer " + credential["token"],
+        "Content-Type": "application/json",
+        "X-AEGIS-Key-Id": credential["key_id"],
+        "X-AEGIS-Timestamp": timestamp,
+        "X-AEGIS-Nonce": nonce,
+        "X-AEGIS-Signature": signature,
+    }
+
+
+def post_event(client, body, credential, *, nonce=None, timestamp=None, signature_body=None):
+    body_bytes = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    signed_body = body_bytes if signature_body is None else signature_body
+    headers = signed_headers(credential, signed_body, nonce=nonce, timestamp=timestamp)
+    return client.post("/v1/events", content=body_bytes, headers=headers)
 
 
 def event_body(event_id=None):
@@ -62,11 +107,7 @@ def test_event_is_bound_to_credential_tenant_and_audited(tenant_environment):
     client, factory, tokens, ids = tenant_environment
     org_one_id, org_two_id, agent_one_id, _ = ids
     body = event_body()
-    response = client.post(
-        "/v1/events",
-        json=body,
-        headers={"Authorization": f"Bearer {tokens[0]}"},
-    )
+    response = post_event(client, body, tokens[0])
     assert response.status_code == 202
     assert response.json()["accepted"] is True
 
@@ -93,7 +134,7 @@ def test_client_cannot_supply_or_override_tenant_identity(tenant_environment):
     response = client.post(
         "/v1/events",
         json=body,
-        headers={"Authorization": f"Bearer {tokens[0]}"},
+        headers={"Authorization": "Bearer " + tokens[0]["token"]},
     )
     assert response.status_code == 422
     with factory() as session:
@@ -130,9 +171,8 @@ def test_event_outside_freshness_window_is_rejected_without_persistence(
 def test_duplicate_event_is_rejected_idempotently(tenant_environment):
     client, factory, tokens, _ = tenant_environment
     body = event_body()
-    headers = {"Authorization": f"Bearer {tokens[0]}"}
-    assert client.post("/v1/events", json=body, headers=headers).status_code == 202
-    assert client.post("/v1/events", json=body, headers=headers).status_code == 409
+    assert post_event(client, body, tokens[0]).status_code == 202
+    assert post_event(client, body, tokens[0]).status_code == 409
     with factory() as session:
         assert len(session.scalars(select(TelemetryEvent)).all()) == 1
         assert len(session.scalars(select(AuditRecord)).all()) == 1
@@ -144,11 +184,7 @@ def test_revoked_agent_credential_is_rejected(tenant_environment):
         agent = session.get(Agent, ids[2])
         agent.revoked_at = datetime.now(UTC)
         session.commit()
-    response = client.post(
-        "/v1/events",
-        json=event_body(),
-        headers={"Authorization": f"Bearer {tokens[0]}"},
-    )
+    response = post_event(client, event_body(), tokens[0])
     assert response.status_code == 401
 
 
@@ -216,16 +252,16 @@ def test_five_failed_logins_create_one_persisted_alert_with_evidence(tenant_envi
         alerts[0].resolution_summary = "Previously investigated."
         session.commit()
 
-    reopened = client.post(
-        "/v1/events",
-        json={
+    reopened = post_event(
+        client,
+        {
             "event_id": str(uuid4()),
             "schema_version": 1,
             "event_type": "auth.login.failed",
             "occurred_at": (base_time + timedelta(minutes=5)).isoformat(),
             "payload": {"source_ip": "203.0.113.25"},
         },
-        headers=headers,
+        tokens[0],
     )
     assert reopened.status_code == 202
     with factory() as session:
@@ -250,8 +286,8 @@ def test_ingestion_returns_429_after_agent_quota_is_exhausted(tenant_environment
         None, per_minute=1, per_day=100
     )
     headers = {"Authorization": f"Bearer {tokens[0]}"}
-    assert client.post("/v1/events", json=event_body(), headers=headers).status_code == 202
-    limited = client.post("/v1/events", json=event_body(), headers=headers)
+    assert post_event(client, event_body(), tokens[0]).status_code == 202
+    limited = post_event(client, event_body(), tokens[0])
     assert limited.status_code == 429
     assert int(limited.headers["retry-after"]) >= 1
     assert limited.json()["detail"] == "Agent or tenant ingestion quota exceeded"
