@@ -1,18 +1,26 @@
 """Credential issuance and authentication helpers for agents and operators."""
 
+import base64
 import hashlib
+import re
 import secrets
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from aegis_cloud.authorization import AuthorizationDenied, Permission, require_permission
 from aegis_cloud.db import get_db
-from aegis_cloud.models import Agent, Operator, Organization, OrganizationMembership
+from aegis_cloud.models import Agent, AgentEventNonce, Operator, Organization, OrganizationMembership
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -37,6 +45,127 @@ class AuthenticatedOperator:
 def hash_token(token: str) -> str:
     """Hash a high-entropy bearer token before it is persisted."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _b64url_encode(value: bytes) -> str:
+    """Encode bytes as unpadded URL-safe Base64."""
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(value: str) -> bytes:
+    """Decode unpadded URL-safe Base64, rejecting malformed input."""
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def issue_agent_signing_key(session: Session, agent: Agent) -> tuple[UUID, str]:
+    """Create or rotate an Ed25519 key; return its private key exactly once."""
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key()
+    key_id = uuid4()
+    raw_private = private_key.private_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PrivateFormat.Raw,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    raw_public = public_key.public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    agent.signing_key_id = key_id
+    agent.signing_public_key = _b64url_encode(raw_public)
+    session.flush()
+    return key_id, _b64url_encode(raw_private)
+
+
+def agent_event_signing_message(
+    *, key_id: str, timestamp: str, nonce: str, body: bytes
+) -> bytes:
+    """Return the exact versioned byte sequence an agent must sign."""
+    return (
+        b"AEGIS-EVENT-V1\\n"
+        + key_id.encode("ascii")
+        + b"\\n"
+        + timestamp.encode("ascii")
+        + b"\\n"
+        + nonce.encode("ascii")
+        + b"\\n"
+        + body
+    )
+
+
+def verify_agent_event_signature(
+    session: Session,
+    *,
+    agent_id: UUID,
+    key_id: str,
+    timestamp: str,
+    nonce: str,
+    signature: str,
+    body: bytes,
+) -> None:
+    """Verify an Ed25519 request signature and atomically reserve its nonce."""
+    unauthorized = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Valid signed agent event required",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        parsed_key_id = UUID(key_id)
+        signed_at = int(timestamp)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", nonce):
+            raise ValueError("invalid nonce")
+        signature_bytes = _b64url_decode(signature)
+        now = datetime.now(UTC)
+        if abs(now.timestamp() - signed_at) > 300:
+            raise ValueError("signature timestamp outside allowed clock skew")
+    except (ValueError, TypeError):
+        raise unauthorized from None
+
+    agent = session.scalar(
+        select(Agent).where(
+            Agent.id == agent_id,
+            Agent.signing_key_id == parsed_key_id,
+            Agent.signing_public_key.is_not(None),
+            Agent.revoked_at.is_(None),
+        )
+    )
+    if agent is None:
+        raise unauthorized
+    try:
+        public_key = Ed25519PublicKey.from_public_bytes(
+            _b64url_decode(agent.signing_public_key)
+        )
+        public_key.verify(
+            signature_bytes,
+            agent_event_signing_message(
+                key_id=key_id, timestamp=timestamp, nonce=nonce, body=body
+            ),
+        )
+    except (InvalidSignature, ValueError):
+        raise unauthorized from None
+
+    session.execute(
+        delete(AgentEventNonce).where(AgentEventNonce.expires_at <= now)
+    )
+    session.add(
+        AgentEventNonce(
+            agent_id=agent_id,
+            nonce_hash=hashlib.sha256(nonce.encode("ascii")).hexdigest(),
+            expires_at=now + timedelta(minutes=10),
+        )
+    )
+    try:
+        session.flush()
+    except Exception as exc:
+        from sqlalchemy.exc import IntegrityError
+
+        if isinstance(exc, IntegrityError):
+            session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Signed event nonce has already been used",
+            ) from exc
+        raise
 
 
 def issue_agent_token(
