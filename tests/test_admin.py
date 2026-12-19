@@ -1,4 +1,6 @@
 import json
+import stat
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -263,3 +265,62 @@ def test_operator_rotation_rejects_revoked_identity(db_session: Session, capsys)
 
     with pytest.raises(SystemExit, match="inactive or revoked"):
         rotate_operator_credential(db_session, operator_id)
+
+
+def test_agent_issuance_writes_owner_only_bundle_without_printing_secrets(
+    db_session: Session, capsys, tmp_path: Path
+):
+    organization = Organization(name="Protected Bundle Tenant")
+    db_session.add(organization)
+    db_session.commit()
+    output_file = tmp_path / "edge-01.credentials.json"
+
+    issue_agent_credential(
+        db_session, organization.id, "edge-01", output_file=output_file
+    )
+
+    captured = capsys.readouterr().out
+    assert "signing_private_key" not in captured
+    assert str(output_file) in captured
+    assert stat.S_IMODE(output_file.stat().st_mode) == 0o600
+    bundle = json.loads(output_file.read_text(encoding="utf-8"))
+    agent = db_session.get(Agent, UUID(bundle["agent_id"]))
+    assert agent.token_hash == hash_token(bundle["token"])
+    assert agent.signing_public_key is not None
+    assert bundle["signing_private_key"]
+
+
+def test_agent_bundle_refuses_to_overwrite_existing_file(
+    db_session: Session, tmp_path: Path
+):
+    organization = Organization(name="No Overwrite Tenant")
+    db_session.add(organization)
+    db_session.commit()
+    output_file = tmp_path / "already-exists.json"
+    output_file.write_text("preserve-me", encoding="utf-8")
+
+    with pytest.raises(SystemExit, match="refusing to overwrite"):
+        issue_agent_credential(
+            db_session, organization.id, "edge-02", output_file=output_file
+        )
+
+    assert output_file.read_text(encoding="utf-8") == "preserve-me"
+
+
+def test_signing_key_rotation_writes_protected_bundle(
+    db_session: Session, capsys, tmp_path: Path
+):
+    organization = Organization(name="Protected Rotation Tenant")
+    db_session.add(organization)
+    db_session.commit()
+    issue_agent_credential(db_session, organization.id, "edge-03")
+    agent_id = UUID(json.loads(capsys.readouterr().out)["agent_id"])
+    output_file = tmp_path / "edge-03-signing-key.json"
+
+    rotate_agent_signing_key(db_session, agent_id, output_file=output_file)
+
+    assert "signing_private_key" not in capsys.readouterr().out
+    assert stat.S_IMODE(output_file.stat().st_mode) == 0o600
+    bundle = json.loads(output_file.read_text(encoding="utf-8"))
+    assert bundle["agent_id"] == str(agent_id)
+    assert bundle["signing_private_key"]
