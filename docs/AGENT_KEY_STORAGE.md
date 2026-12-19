@@ -2,6 +2,8 @@
 
 ## Scope
 
+CI validates the provider and its tests on the supported Python matrix.
+
 The agent-side OSKeyringEd25519Signer stores Ed25519 private keys in a
 supported operating-system key store and signs telemetry messages without
 writing private-key bytes to application files. It is separate from the cloud
