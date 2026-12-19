@@ -4,9 +4,9 @@ import base64
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Mapping
 from uuid import UUID
 
 from cryptography.exceptions import InvalidSignature
@@ -146,7 +146,7 @@ def verify_software_test_attestation(
     if evidence.get("signing_key_algorithm") != "ed25519":
         raise AttestationVerificationError("unsupported_signing_algorithm")
     public_key_text = evidence.get("signing_public_key")
-    public_key_bytes = _decode_b64url(public_key_text, expected_length=32)
+    _public_key_bytes = _decode_b64url(public_key_text, expected_length=32)
     subject = evidence.get("subject")
     if not isinstance(subject, str) or not 1 <= len(subject) <= 128:
         raise AttestationVerificationError("invalid_subject")
