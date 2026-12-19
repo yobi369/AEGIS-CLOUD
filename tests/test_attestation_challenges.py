@@ -1,15 +1,13 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import select
-
 from aegis_cloud.attestation_challenges import (
     ATTESTATION_CHALLENGE_TTL,
     consume_attestation_challenge,
     issue_attestation_challenge,
 )
 from aegis_cloud.attestation_models import AttestationChallenge
-from aegis_cloud.models import Agent, Organization
+from aegis_cloud.models import Organization
 from aegis_cloud.security import issue_agent_token
 
 
