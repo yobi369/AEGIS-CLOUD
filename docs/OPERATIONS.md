@@ -49,31 +49,47 @@ aegis-admin create-operator \
 
 Allowed roles are `owner`, `admin`, `security_operator`, and `auditor`. The command normalizes the email address, requires an active organization, rejects duplicate operator email addresses, stores only a SHA-256 digest of a high-entropy token, and prints the plaintext token once. Deliver it through an approved secret channel. The token authenticates operator endpoints only when the operator has an active membership in the organization selected by `X-AEGIS-Organization` and the membership role grants the requested permission.
 
-## 5. Issue an agent credential
+## 5. Issue an agent credential bundle
+
+Run provisioning on a trusted POSIX host and write the output to a new file in a private directory:
 
 ```bash
-aegis-admin issue-agent --organization-id <ORGANIZATION_UUID> --name "edge-site-01"
+umask 077
+mkdir -p "$HOME/.aegis-credentials"
+chmod 700 "$HOME/.aegis-credentials"
+aegis-admin issue-agent \
+  --organization-id <ORGANIZATION_UUID> \
+  --name "edge-site-01" \
+  --output-file "$HOME/.aegis-credentials/edge-site-01.json"
 ```
 
-The command prints a JSON object containing the agent ID, organization ID, bearer token, signing-key ID, and Ed25519 signing private key. Both secrets are shown once; only the bearer-token digest and signing public key are stored by the service. Transfer them to the agent through an approved secret-delivery mechanism and protect the private key in a secret manager or hardware-backed store.
+The CLI refuses to overwrite an existing path, creates the file with mode `0600`, and does not print the credential values to standard output. The bundle contains the agent ID, organization ID, bearer token, signing-key ID, and Ed25519 signing private key. Only the bearer-token digest and signing public key are stored by the service. The file is created before the database transaction commits; if the commit fails, the CLI removes the incomplete bundle. Keep the containing directory private as well.
 
-If the output is lost, rotate the active credential or revoke and re-enroll the agent; do not attempt to recover the original token or private signing key from the database. Agents created before signing-key support must be upgraded with `aegis-admin rotate-agent-signing-key --agent-id <AGENT_UUID>` before they can submit telemetry.
+The protected file is a provisioning handoff artifact, not a device-side secrets manager. Transfer it only through an approved encrypted secret-delivery channel. On the edge agent, store the bearer token and private key in the platform secret manager or hardware-backed keystore, restrict process and operator access, and never place them in source control, logs, shell history, container images, or ordinary configuration files. Verify successful enrollment before securely deleting temporary handoff copies.
+
+If the output is lost, rotate the active credential or revoke and re-enroll the agent; do not attempt to recover the original token or private signing key from the database. Agents created before signing-key support must be upgraded with the signing-key rotation command before they can submit telemetry.
 
 ## 6. Rotate an agent credential
 
 ```bash
-aegis-admin rotate-agent --agent-id <AGENT_UUID>
+umask 077
+aegis-admin rotate-agent --agent-id <AGENT_UUID> \
+  --output-file "$HOME/.aegis-credentials/edge-site-01-token-rotation.json"
 ```
 
-Rotation atomically replaces the stored token digest. The old token stops authenticating after commit, and the new plaintext token is printed once. Deliver it through an approved secret channel. Rotation is not available for revoked agents or agents belonging to inactive organizations.
+Rotation atomically replaces the stored token digest. The old token stops authenticating after commit. The replacement is written to a new mode-`0600` file and is not printed to standard output. Use a fresh output path; existing files are never overwritten. Deliver the replacement through an approved secret channel. Rotation is not available for revoked agents or agents belonging to inactive organizations.
 
 ## 7. Rotate an agent signing key
 
 ```bash
-aegis-admin rotate-agent-signing-key --agent-id <AGENT_UUID>
+umask 077
+aegis-admin rotate-agent-signing-key --agent-id <AGENT_UUID> \
+  --output-file "$HOME/.aegis-credentials/edge-site-01-signing-rotation.json"
 ```
 
-This replaces the active Ed25519 public key and returns the new key ID and private key once. The previous key stops verifying signatures immediately after commit. Reconfigure the agent securely; requests signed with its old key are rejected. This operation is separate from bearer-token rotation.
+This replaces the active Ed25519 public key and writes the new key ID and private key to a new mode-`0600` file without printing secrets to standard output. The previous key stops verifying signatures immediately after commit. Reconfigure the agent securely and verify that it signs successfully before retiring the old handoff artifact. This operation is separate from bearer-token rotation.
+
+The protected-file export currently requires a POSIX host. It relies on exclusive file creation, rejects pre-existing paths, and applies owner-only file permissions. It does not encrypt the file against a compromised host or protect against a privileged local administrator.
 
 ## 7. Revoke an agent credential
 
