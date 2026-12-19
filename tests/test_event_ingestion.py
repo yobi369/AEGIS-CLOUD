@@ -214,7 +214,7 @@ def test_unknown_registered_signature_algorithm_fails_closed(tenant_environment)
     client, factory, tokens, ids = tenant_environment
     with factory() as session:
         agent = session.get(Agent, ids[2])
-        agent.signing_key_algorithm = "ecdsa-p256-sha256"
+        agent.signing_key_algorithm = "unsupported-v99"
         session.commit()
 
     response = post_event(client, event_body(), tokens[0])
