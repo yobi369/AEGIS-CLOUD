@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +21,6 @@ from aegis_cloud.security import (
     issue_agent_signing_key,
     issue_agent_token,
 )
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 
 @pytest.fixture
@@ -100,6 +100,16 @@ def event_body(event_id=None):
 def test_event_requires_agent_authentication(tenant_environment):
     client, _, _, _ = tenant_environment
     response = client.post("/v1/events", json=event_body())
+    assert response.status_code == 401
+
+
+def test_valid_bearer_without_signature_is_rejected(tenant_environment):
+    client, _factory, tokens, _ids = tenant_environment
+    response = client.post(
+        "/v1/events",
+        json=event_body(),
+        headers={"Authorization": "Bearer " + tokens[0]["token"]},
+    )
     assert response.status_code == 401
 
 
