@@ -76,14 +76,21 @@ class AgentQuotaLimiter:
         per_day: int = 10000,
         tenant_per_minute: int = 1000,
         tenant_per_day: int = 50000,
+        attestation_per_minute: int = 5,
+        attestation_per_day: int = 30,
         redis_client=None,
     ):
-        if min(per_minute, per_day, tenant_per_minute, tenant_per_day) < 1:
+        if min(
+            per_minute, per_day, tenant_per_minute, tenant_per_day,
+            attestation_per_minute, attestation_per_day,
+        ) < 1:
             raise ValueError("quota limits must be positive")
         self.per_minute = per_minute
         self.per_day = per_day
         self.tenant_per_minute = tenant_per_minute
         self.tenant_per_day = tenant_per_day
+        self.attestation_per_minute = attestation_per_minute
+        self.attestation_per_day = attestation_per_day
         self._local = _LocalFixedWindows()
         self._redis = redis_client
         if self._redis is None and redis_url:
@@ -119,6 +126,24 @@ class AgentQuotaLimiter:
         tag = str(organization_id or agent_id)
         keys = [
             f"aegis:quota:{{{tag}}}:{identity}:{window}"
+            for identity, window, _limit in limits
+        ]
+        args = []
+        for _identity, window, limit in limits:
+            args.extend((str(limit), str(window)))
+        result = self._redis.eval(_FIXED_WINDOW_SCRIPT, len(keys), *keys, *args)
+        return bool(int(result[0])), max(1, int(result[1]))
+
+    def check_attestation_challenge(self, agent_id: UUID) -> tuple[bool, int]:
+        """Apply a dedicated, agent-scoped quota to challenge issuance."""
+        limits = [
+            (f"attestation-agent:{agent_id}:minute", 60, self.attestation_per_minute),
+            (f"attestation-agent:{agent_id}:day", 86400, self.attestation_per_day),
+        ]
+        if self._redis is None:
+            return self._local.check(limits)
+        keys = [
+            f"aegis:attestation-quota:{{{agent_id}}}:{identity}:{window}"
             for identity, window, _limit in limits
         ]
         args = []
@@ -187,6 +212,30 @@ class GlobalIPRateLimitMiddleware(BaseHTTPMiddleware):
                     headers={"Retry-After": str(retry_after)},
                 )
         return await call_next(request)
+
+
+def enforce_attestation_challenge_quota(
+    request: Request,
+    agent: AuthenticatedAgent = Depends(authenticate_agent),  # noqa: B008
+) -> AuthenticatedAgent:
+    """Authenticate first, then apply a strict per-agent challenge issuance quota."""
+    try:
+        allowed, retry_after = request.app.state.agent_quota_limiter.check_attestation_challenge(
+            agent.agent_id
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Attestation issuance protection temporarily unavailable",
+            headers={"Retry-After": "5"},
+        ) from exc
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Attestation challenge issuance limit exceeded",
+            headers={"Retry-After": str(retry_after)},
+        )
+    return agent
 
 
 def enforce_agent_quota(
