@@ -1,5 +1,5 @@
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
@@ -132,7 +132,7 @@ def test_api_requires_agent_auth_and_returns_one_time_challenge(tenant_environme
         audit = session.scalar(
             select(AuditRecord).where(
                 AuditRecord.action == "attestation.challenge.issued",
-                AuditRecord.target_id == body["challenge_id"],
+                AuditRecord.target_id == UUID(body["challenge_id"]),
             )
         )
         assert audit is not None
