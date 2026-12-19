@@ -62,6 +62,7 @@
 - [x] Atomic attestation enrollment service stages challenge consumption, Ed25519 public-key registration/rotation, and audit in one caller-owned transaction; software-test profile remains explicitly disabled by default and no public enrollment endpoint is exposed. See [Atomic attestation enrollment](ATTESTATION_ENROLLMENT.md).
 - [x] Hardware-key and device-attestation architecture decision documented; implementation and hardware-in-the-loop verification remain outstanding. See [Hardware-backed agent keys and device attestation](HARDWARE_KEY_ATTESTATION_DESIGN.md).
 - [x] Fail-closed, versioned attestation-provider dispatch boundary with explicit profile enablement, evidence-type matching, authenticated identity/challenge/purpose binding, provider assurance checks, and no fallback. No TPM/HSM verifier is included. See [Attestation provider boundary](ATTESTATION_PROVIDER_BOUNDARY.md).
+- [x] TPM 2.0 quote-plus-certify profile decision: server-pinned AK trust, PCR policy, challenge/key binding, TPM Name validation, and explicit Ed25519 compatibility gate documented. The profile is not implemented, registered, or enabled. See [TPM 2.0 attestation profile](TPM2_ATTESTATION_PROFILE.md).
 - [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.
 
 Response proposal and dry-run details: [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).
