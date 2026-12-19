@@ -21,7 +21,7 @@ The API readiness endpoint verifies database and Redis connectivity. It does not
 
 ## API abuse protection and quotas
 
-Production requires a shared Redis-compatible backend over TLS (`rediss://`). Per-agent defaults are 120 requests/minute and 10,000 per 24 hours. Per-tenant aggregate defaults are 1,000 requests/minute and 50,000 per 24 hours across all agents. Configure them with `AEGIS_AGENT_INGEST_PER_MINUTE`, `AEGIS_AGENT_INGEST_PER_DAY`, `AEGIS_TENANT_INGEST_PER_MINUTE`, and `AEGIS_TENANT_INGEST_PER_DAY`.
+Production requires a shared Redis-compatible backend over TLS (`rediss://`). Per-agent defaults are 120 requests/minute and 10,000 per 24 hours. Per-tenant aggregate defaults are 1,000 requests/minute and 50,000 per 24 hours across all agents. Configure them with `AEGIS_AGENT_INGEST_PER_MINUTE`, `AEGIS_AGENT_INGEST_PER_DAY`, `AEGIS_TENANT_INGEST_PER_MINUTE`, and `AEGIS_TENANT_INGEST_PER_DAY`. Event timestamps are accepted up to 24 hours old and 5 minutes ahead by default; configure `AEGIS_EVENT_MAX_AGE_SECONDS` and `AEGIS_EVENT_MAX_FUTURE_SKEW_SECONDS` to match edge buffering and clock-synchronization policy. Events outside the window receive HTTP 422 and are not stored.
 
 A global API request limit defaults to 600 requests per network peer IP per minute; configure with `AEGIS_API_IP_PER_MINUTE`. Requests exceeding any applicable limit receive HTTP 429 and a `Retry-After` header. Redis errors fail closed with HTTP 503. The local development fallback is process-local and is not suitable for multiple workers or production.
 
