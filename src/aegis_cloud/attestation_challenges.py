@@ -70,7 +70,10 @@ def consume_attestation_challenge(
     consumed_at = now or datetime.now(UTC)
     if consumed_at.tzinfo is None or consumed_at.utcoffset() is None:
         return False
-    digest = hashlib.sha256(challenge.encode("ascii", errors="strict")).hexdigest()
+    try:
+        digest = hashlib.sha256(challenge.encode("ascii")).hexdigest()
+    except UnicodeEncodeError:
+        return False
     result = session.execute(
         update(AttestationChallenge)
         .where(
