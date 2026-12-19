@@ -56,7 +56,8 @@
 - [ ] Trusted-proxy-aware end-client IP attribution, transport-level connection/concurrency limits, adaptive abuse detection, and retention/deletion policies.
 - [ ] Tamper-evident hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export.
 - [ ] Production PostgreSQL deployment, backup/restore drills, monitoring, and operational failover verification.
-- [ ] Edge mTLS, device-side secret-manager or hardware-backed private-key storage, key attestation, and automated fleet-wide key rotation/rollout. Protected local credential files are provisioning handoff artifacts only; they are not device keystores.
+- [x] Agent-side Ed25519 signing provider backed by an allowlisted OS keyring (Linux Secret Service, Windows Credential Manager, macOS Keychain), with fail-closed backend selection, import/read-back verification, signing, and key deletion.
+- [ ] Hardware-backed non-exportable Ed25519 keys (TPM/HSM provider), device key attestation, edge mTLS, and automated fleet-wide key rotation/rollout. OS keyring storage is not claimed to be hardware-backed; protected local credential files remain provisioning handoff artifacts only.
 - [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.
 
 Response proposal and dry-run details: [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).
