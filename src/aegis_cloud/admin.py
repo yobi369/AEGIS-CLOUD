@@ -38,11 +38,17 @@ def create_parser() -> argparse.ArgumentParser:
     create_agent.add_argument("--organization-id", required=True, type=UUID)
     create_agent.add_argument("--name", required=True)
     create_agent.add_argument("--output-file", required=True, type=Path)
+    create_agent.add_argument(
+        "--signing-algorithm", choices=("ed25519", "ecdsa-p256-sha256"), default="ed25519"
+    )
 
     rotate_signing = commands.add_parser(
         "rotate-agent-signing-key", help="Rotate an agent Ed25519 telemetry signing key"
     )
     rotate_signing.add_argument("--agent-id", required=True, type=UUID)
+    rotate_signing.add_argument(
+        "--signing-algorithm", choices=("ed25519", "ecdsa-p256-sha256"), default="ed25519"
+    )
     rotate_signing.add_argument("--output-file", required=True, type=Path)
 
     revoke_agent = commands.add_parser("revoke-agent", help="Revoke an agent credential")
@@ -81,11 +87,13 @@ def main() -> None:
                 )
             elif args.command == "issue-agent":
                 issue_agent_credential(
-                    session, args.organization_id, args.name, output_file=args.output_file
+                    session, args.organization_id, args.name, output_file=args.output_file,
+                    signing_algorithm=args.signing_algorithm
                 )
             elif args.command == "rotate-agent-signing-key":
                 rotate_agent_signing_key(
-                    session, args.agent_id, output_file=args.output_file
+                    session, args.agent_id, output_file=args.output_file,
+                    signing_algorithm=args.signing_algorithm
                 )
             elif args.command == "revoke-agent":
                 revoke_agent_credential(session, args.agent_id)
@@ -204,7 +212,8 @@ def create_operator_credential(
 
 
 def issue_agent_credential(
-    session: Session, organization_id: UUID, name: str, output_file: Path | None = None
+    session: Session, organization_id: UUID, name: str, output_file: Path | None = None,
+    signing_algorithm: str = "ed25519",
 ) -> None:
     """Issue a high-entropy agent token and print it once for secure handoff."""
     normalized = name.strip()
@@ -218,7 +227,9 @@ def issue_agent_credential(
         organization_id=organization_id,
         name=normalized,
     )
-    signing_key_id, signing_private_key = issue_agent_signing_key(session, agent)
+    signing_key_id, signing_private_key = issue_agent_signing_key(
+        session, agent, algorithm=signing_algorithm
+    )
     commit_secret_bundle(
         session,
         {
@@ -233,7 +244,8 @@ def issue_agent_credential(
 
 
 def rotate_agent_signing_key(
-    session: Session, agent_id: UUID, output_file: Path | None = None
+    session: Session, agent_id: UUID, output_file: Path | None = None,
+    signing_algorithm: str = "ed25519",
 ) -> None:
     """Rotate an active agent's Ed25519 key and reveal the private key once."""
     agent = session.get(Agent, agent_id)
@@ -244,7 +256,9 @@ def rotate_agent_signing_key(
     organization = session.get(Organization, agent.organization_id)
     if organization is None or not organization.is_active:
         raise SystemExit("Organization not found or inactive.")
-    key_id, private_key = issue_agent_signing_key(session, agent)
+    key_id, private_key = issue_agent_signing_key(
+        session, agent, algorithm=signing_algorithm
+    )
     commit_secret_bundle(
         session,
         {
