@@ -36,7 +36,8 @@
 - [x] Version-1 event envelope with timezone validation, strict fields, a 262,144-byte JSON payload bound, and configurable stale/future timestamp rejection.
 - [x] Ed25519-signed telemetry requests bound to the authenticated agent, exact raw request body, key ID, timestamp, and unique nonce.
 - [x] Persistent per-agent nonce replay protection with unique database constraint, expiry cleanup, and bounded signature clock skew.
-- [x] One-time signing private-key delivery through trusted local provisioning and immediate public-key replacement through a dedicated rotation command.
+- [x] One-time agent credential bundle export through trusted local provisioning to exclusive POSIX files with owner-only (`0600`) permissions; secret values are not printed to standard output in CLI mode, existing output paths are never overwritten, and failed database commits remove the handoff file.
+- [x] Agent bearer-token and signing-key rotation can deliver replacement secrets through the same protected file workflow.
 - [x] Event acceptance and audit record committed in one transaction; per-agent event idempotency.
 - [x] PostgreSQL trigger rejects UPDATE and DELETE against audit records for ordinary database roles.
 - [x] Automated tests for authentication, membership, permission policy, tenant isolation, credential lifecycle, API read/write behavior, pagination bounds, and audit rollback.
@@ -55,7 +56,7 @@
 - [ ] Trusted-proxy-aware end-client IP attribution, transport-level connection/concurrency limits, adaptive abuse detection, and retention/deletion policies.
 - [ ] Tamper-evident hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export.
 - [ ] Production PostgreSQL deployment, backup/restore drills, monitoring, and operational failover verification.
-- [ ] Edge mTLS, secure private-key storage on agents, key attestation, and automated fleet-wide key rotation/rollout.
+- [ ] Edge mTLS, device-side secret-manager or hardware-backed private-key storage, key attestation, and automated fleet-wide key rotation/rollout. Protected local credential files are provisioning handoff artifacts only; they are not device keystores.
 - [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.
 
 Response proposal and dry-run details: [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).
