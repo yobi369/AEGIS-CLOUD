@@ -1,7 +1,13 @@
+import os
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
+
+from aegis_cloud.config import Settings
+from aegis_cloud.main import create_app
 
 from aegis_cloud.attestation_challenges import (
     ATTESTATION_CHALLENGE_TTL,
@@ -9,7 +15,7 @@ from aegis_cloud.attestation_challenges import (
     issue_attestation_challenge,
 )
 from aegis_cloud.attestation_models import AttestationChallenge
-from aegis_cloud.models import AuditRecord, Organization
+from aegis_cloud.models import AuditRecord, Base, Organization
 from aegis_cloud.security import issue_agent_token
 
 
@@ -111,34 +117,55 @@ def test_invalid_purpose_and_unknown_challenge_fail_closed(db_session):
     )
 
 
-def test_api_requires_agent_auth_and_returns_one_time_challenge(tenant_environment):
-    client, factory, credentials, ids = tenant_environment
-    unauthenticated = client.post(
-        "/v1/attestation/challenges", json={"purpose": "device_enrollment"}
-    )
-    assert unauthenticated.status_code == 401
-    response = client.post(
-        "/v1/attestation/challenges",
-        json={"purpose": "device_enrollment"},
-        headers={"Authorization": "Bearer " + credentials[0]["token"]},
-    )
-    assert response.status_code == 201
-    body = response.json()
-    assert body["purpose"] == "device_enrollment"
-    assert len(body["challenge"]) >= 40
-    assert body["challenge_id"]
-    assert body["expires_at"]
-    with factory() as session:
-        audit = session.scalar(
-            select(AuditRecord).where(
-                AuditRecord.action == "attestation.challenge.issued",
-                AuditRecord.target_id == UUID(body["challenge_id"]),
+def test_api_requires_agent_auth_and_returns_one_time_challenge():
+    database_url = os.environ.get("AEGIS_TEST_DATABASE_URL", "sqlite://")
+    app = create_app(Settings(environment="test", database_url=database_url))
+    Base.metadata.drop_all(app.state.engine)
+    Base.metadata.create_all(app.state.engine)
+    factory = sessionmaker(bind=app.state.engine, expire_on_commit=False)
+    try:
+        with factory() as session:
+            organization = Organization(name="attestation-api-tenant")
+            session.add(organization)
+            session.flush()
+            agent, token = issue_agent_token(
+                session, organization_id=organization.id, name="attestation-api-agent"
             )
-        )
-        assert audit is not None
-        assert audit.organization_id == ids[0]
-        assert audit.actor_id == ids[2]
-        assert audit.details["purpose"] == "device_enrollment"
+            organization_id = organization.id
+            agent_id = agent.id
+            session.commit()
+
+        with TestClient(app) as client:
+            unauthenticated = client.post(
+                "/v1/attestation/challenges", json={"purpose": "device_enrollment"}
+            )
+            assert unauthenticated.status_code == 401
+            response = client.post(
+                "/v1/attestation/challenges",
+                json={"purpose": "device_enrollment"},
+                headers={"Authorization": "Bearer " + token},
+            )
+            assert response.status_code == 201
+            body = response.json()
+            assert body["purpose"] == "device_enrollment"
+            assert len(body["challenge"]) >= 40
+            assert body["challenge_id"]
+            assert body["expires_at"]
+
+        with factory() as session:
+            audit = session.scalar(
+                select(AuditRecord).where(
+                    AuditRecord.action == "attestation.challenge.issued",
+                    AuditRecord.target_id == UUID(body["challenge_id"]),
+                )
+            )
+            assert audit is not None
+            assert audit.organization_id == organization_id
+            assert audit.actor_id == agent_id
+            assert audit.details["purpose"] == "device_enrollment"
+    finally:
+        Base.metadata.drop_all(app.state.engine)
+        app.state.engine.dispose()
 
 
 def test_revoked_agent_cannot_consume_challenge(db_session):
