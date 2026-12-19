@@ -43,7 +43,7 @@ def create_parser() -> argparse.ArgumentParser:
     )
 
     rotate_signing = commands.add_parser(
-        "rotate-agent-signing-key", help="Rotate an agent Ed25519 telemetry signing key"
+        "rotate-agent-signing-key", help="Rotate an agent telemetry signing key"
     )
     rotate_signing.add_argument("--agent-id", required=True, type=UUID)
     rotate_signing.add_argument(
