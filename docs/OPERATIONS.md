@@ -55,7 +55,7 @@ Allowed roles are `owner`, `admin`, `security_operator`, and `auditor`. The comm
 aegis-admin issue-agent --organization-id <ORGANIZATION_UUID> --name "edge-site-01"
 ```
 
-The command prints a JSON object containing the agent ID, organization ID, and bearer token. The plaintext token is shown once and is not stored by the service. Transfer it to the agent through an approved secret-delivery mechanism and store it in a secret manager or protected local secret store.
+The command prints a JSON object containing the agent ID, organization ID, bearer token, signing-key ID, and Ed25519 signing private key. Both secrets are shown once; only the bearer-token digest and signing public key are stored by the service. Transfer them to the agent through an approved secret-delivery mechanism and protect the private key in a secret manager or hardware-backed store.
 
 If the output is lost, rotate the active credential or revoke and re-enroll the agent; do not attempt to recover the original token from the database.
 
@@ -66,6 +66,14 @@ aegis-admin rotate-agent --agent-id <AGENT_UUID>
 ```
 
 Rotation atomically replaces the stored token digest. The old token stops authenticating after commit, and the new plaintext token is printed once. Deliver it through an approved secret channel. Rotation is not available for revoked agents or agents belonging to inactive organizations.
+
+## 7. Rotate an agent signing key
+
+```bash
+aegis-admin rotate-agent-signing-key --agent-id <AGENT_UUID>
+```
+
+This replaces the active Ed25519 public key and returns the new key ID and private key once. The previous key stops verifying signatures immediately after commit. Reconfigure the agent securely; requests signed with its old key are rejected. This operation is separate from bearer-token rotation.
 
 ## 7. Revoke an agent credential
 
@@ -83,22 +91,9 @@ uvicorn aegis_cloud.main:app --host 127.0.0.1 --port 8000
 
 The local API documentation is available at `/docs` outside production mode. Liveness is `/health`; database connectivity is checked by `/ready`.
 
-## 11. Send a test event
+## 11. Signed event client requirement
 
-```bash
-curl --fail-with-body http://127.0.0.1:8000/v1/events \
-  -H "Authorization: Bearer <AGENT_TOKEN>" \
-  -H "Content-Type: application/json" \
-  --data '{
-    "event_id": "d6b7a8a0-32d8-4b9c-bf5e-6b1c4d2a2a01",
-    "schema_version": 1,
-    "event_type": "network.flow.observed",
-    "occurred_at": "2026-11-25T08:30:00Z",
-    "payload": {"source": "local-test"}
-  }'
-```
-
-Do not use real customer telemetry during this foundation stage.
+The previous unsigned `curl` example is intentionally removed. Event producers must sign the exact serialized request body using Ed25519 and send the four `X-AEGIS-*` headers described in [the API contract](API_CONTRACT.md). Do not send unsigned telemetry; do not put signing private keys in shell history, source control, tickets, or logs.
 
 ## Operational caveats
 
