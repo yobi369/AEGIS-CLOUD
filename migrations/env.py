@@ -3,6 +3,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from aegis_cloud.attestation_models import AttestationChallenge  # noqa: F401
 from aegis_cloud.config import get_settings
 from aegis_cloud.models import Base
 from aegis_cloud.response_proposals import ResponseProposal  # noqa: F401
