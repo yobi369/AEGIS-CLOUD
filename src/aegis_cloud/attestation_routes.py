@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from aegis_cloud.attestation_challenges import issue_attestation_challenge
 from aegis_cloud.db import get_db
 from aegis_cloud.models import AuditRecord
-from aegis_cloud.security import AuthenticatedAgent, authenticate_agent
+from aegis_cloud.rate_limits import enforce_attestation_challenge_quota
+from aegis_cloud.security import AuthenticatedAgent
 
 router = APIRouter(prefix="/v1/attestation", tags=["agent-attestation"])
 
@@ -36,7 +37,7 @@ class AttestationChallengeResponse(BaseModel):
 def create_attestation_challenge(
     request: AttestationChallengeRequest,
     session: Session = Depends(get_db),  # noqa: B008
-    agent: AuthenticatedAgent = Depends(authenticate_agent),  # noqa: B008
+    agent: AuthenticatedAgent = Depends(enforce_attestation_challenge_quota),  # noqa: B008
 ) -> AttestationChallengeResponse:
     """Issue a short-lived challenge and audit it in the same transaction."""
     challenge_id, challenge, expires_at = issue_attestation_challenge(
