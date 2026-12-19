@@ -84,13 +84,13 @@ def agent_event_signing_message(
 ) -> bytes:
     """Return the exact versioned byte sequence an agent must sign."""
     return (
-        b"AEGIS-EVENT-V1\\n"
+        b"AEGIS-EVENT-V1\n"
         + key_id.encode("ascii")
-        + b"\\n"
+        + b"\n"
         + timestamp.encode("ascii")
-        + b"\\n"
+        + b"\n"
         + nonce.encode("ascii")
-        + b"\\n"
+        + b"\n"
         + body
     )
 
