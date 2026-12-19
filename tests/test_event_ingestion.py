@@ -150,11 +150,7 @@ def test_event_outside_freshness_window_is_rejected_without_persistence(
     client, factory, tokens, _ids = tenant_environment
     body = event_body()
     body["occurred_at"] = timestamp.isoformat()
-    response = client.post(
-        "/v1/events",
-        json=body,
-        headers={"Authorization": "Bearer " + tokens[0]["token"]},
-    )
+    response = post_event(client, body, tokens[0])
     assert response.status_code == 422
     assert response.json()["detail"] == (
         "Event timestamp is outside the accepted freshness window"
@@ -181,6 +177,16 @@ def test_signed_event_rejects_replayed_nonce(tenant_environment):
     replay = post_event(client, event_body(), tokens[0], nonce=nonce)
     assert replay.status_code == 409
     assert replay.json()["detail"] == "Signed event nonce has already been used"
+
+
+def test_signing_key_rotation_invalidates_previous_key(tenant_environment):
+    client, factory, tokens, ids = tenant_environment
+    with factory() as session:
+        agent = session.get(Agent, ids[2])
+        issue_agent_signing_key(session, agent)
+        session.commit()
+    response = post_event(client, event_body(), tokens[0])
+    assert response.status_code == 401
 
 
 def test_signed_event_rejects_expired_signature_timestamp(tenant_environment):
