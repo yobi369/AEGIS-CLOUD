@@ -46,6 +46,9 @@ These are architectural goals, not claims that every capability is implemented t
 AEGIS CLOUD is not yet a production security product. Do not connect it to production networks, ingest real customer data, or enable automated changes until the relevant controls have been implemented, independently reviewed, and tested.
 
 See:
+- [Implementation status](docs/IMPLEMENTATION_STATUS.md)
+- [Telemetry API contract](docs/API_CONTRACT.md)
+- [Operator guide](docs/OPERATIONS.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Threat model](docs/THREAT_MODEL.md)
 - [Development plan](docs/DEVELOPMENT_PLAN.md)
@@ -54,9 +57,9 @@ See:
 
 ## Repository status
 
-**Stage:** Foundation and architecture.
+**Stage:** v0.1 secure foundation in progress.
 
-The repository currently establishes project direction and engineering constraints. A working ingestion service, production identity system, tenant isolation guarantees, or automated remediation engine must not be inferred from this documentation.
+The `foundation/secure-service-skeleton` branch contains a FastAPI service, SQLAlchemy tenant/event models, Alembic migrations, hashed agent-token authentication, authenticated event ingestion with Ed25519 request signatures and nonce replay protection, transactional audit records, configurable event timestamp freshness bounds, request-body bounds, per-agent and per-tenant Redis-backed ingestion quotas, and global peer-IP API rate limiting. Agent provisioning and agent token/signing-key rotation can export one-time credential bundles to exclusive POSIX files with owner-only permissions instead of writing secrets to terminal output. CI runs linting, PostgreSQL migrations, and the automated test suite against PostgreSQL 16 and Redis 7 on Python 3.11 and 3.12. These are foundational controls, not a complete production identity or security system. Trusted-proxy-aware end-client IP attribution, transport-level connection controls, tamper-evident external audit anchoring, mTLS, edge private-key protection, and PacketWhisperer integration remain outstanding. See [implementation status](docs/IMPLEMENTATION_STATUS.md) for the verified scope.
 
 ## License
 
