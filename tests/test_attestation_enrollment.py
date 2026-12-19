@@ -1,5 +1,6 @@
 import base64
 import json
+import threading
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -7,6 +8,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
 
 from aegis_cloud.attestation_challenges import issue_attestation_challenge
 from aegis_cloud.attestation_enrollment import (
@@ -222,3 +224,72 @@ def test_transaction_rollback_reverts_challenge_key_and_audit_together(db_sessio
     assert persisted_agent.signing_key_id is None
     assert challenge.consumed_at is None
     assert audit is None
+
+
+
+def test_postgres_concurrent_enrollment_serializes_agent_state(db_session):
+    if db_session.get_bind().dialect.name != "postgresql":
+        pytest.skip("row-lock concurrency requires PostgreSQL")
+
+    organization, agent, evidence, roots = _fixture(db_session)
+    agent_id = agent.id
+    organization_id = organization.id
+    challenge_id = UUID(evidence["challenge_id"])
+    db_session.commit()
+
+    # Hold the agent row lock and transition it to the enrolled state while a
+    # second transaction attempts the same first-enrollment operation.
+    locked_agent = db_session.scalar(
+        select(type(agent)).where(type(agent).id == agent_id).with_for_update()
+    )
+    locked_agent.signing_key_id = uuid4()
+    locked_agent.signing_public_key = evidence["signing_public_key"]
+    locked_agent.signing_key_algorithm = "ed25519"
+    db_session.flush()
+
+    started = threading.Event()
+    finished = threading.Event()
+    outcome = {}
+    factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
+
+    def concurrent_enrollment():
+        started.set()
+        with factory() as other_session:
+            try:
+                enroll_attested_signing_key(
+                    other_session,
+                    authenticated_agent_id=agent_id,
+                    organization_id=organization_id,
+                    evidence=evidence,
+                    trusted_roots=roots,
+                    allow_software_test_profile=True,
+                )
+            except AttestedEnrollmentError as exc:
+                outcome["error"] = str(exc)
+                other_session.rollback()
+            except Exception as exc:  # Preserve unexpected failures for assertion.
+                outcome["unexpected"] = repr(exc)
+                other_session.rollback()
+            else:
+                outcome["success"] = True
+                other_session.commit()
+            finally:
+                finished.set()
+
+    worker = threading.Thread(target=concurrent_enrollment, daemon=True)
+    worker.start()
+    assert started.wait(timeout=2)
+    # The second transaction must wait for the first transaction's agent lock.
+    assert not finished.wait(timeout=0.25)
+
+    db_session.commit()
+    worker.join(timeout=5)
+    assert not worker.is_alive(), "concurrent enrollment did not unblock"
+    assert "unexpected" not in outcome
+    assert outcome.get("error") == "signing_key_already_enrolled"
+    assert "success" not in outcome
+
+    challenge = db_session.get(AttestationChallenge, challenge_id)
+    assert challenge.consumed_at is None
+    persisted_agent = db_session.get(type(agent), agent_id)
+    assert persisted_agent.signing_key_id == locked_agent.signing_key_id
