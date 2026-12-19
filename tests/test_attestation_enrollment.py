@@ -157,3 +157,68 @@ def test_enrollment_never_enables_test_profile_implicitly(db_session):
         )
     db_session.rollback()
     assert agent.signing_key_id is None
+
+
+
+def test_wrong_organization_is_rejected_before_challenge_consumption(db_session):
+    organization, agent, evidence, roots = _fixture(db_session)
+    with pytest.raises(AttestedEnrollmentError, match="agent_unavailable"):
+        enroll_attested_signing_key(
+            db_session,
+            authenticated_agent_id=agent.id,
+            organization_id=uuid4(),
+            evidence=evidence,
+            trusted_roots=roots,
+            allow_software_test_profile=True,
+        )
+    challenge = db_session.get(AttestationChallenge, UUID(evidence["challenge_id"]))
+    assert challenge.consumed_at is None
+    assert agent.signing_key_id is None
+
+
+def test_revoked_agent_is_rejected_before_challenge_consumption(db_session):
+    organization, agent, evidence, roots = _fixture(db_session)
+    agent.revoked_at = datetime.now(UTC)
+    db_session.flush()
+    with pytest.raises(AttestedEnrollmentError, match="agent_unavailable"):
+        enroll_attested_signing_key(
+            db_session,
+            authenticated_agent_id=agent.id,
+            organization_id=organization.id,
+            evidence=evidence,
+            trusted_roots=roots,
+            allow_software_test_profile=True,
+        )
+    challenge = db_session.get(AttestationChallenge, UUID(evidence["challenge_id"]))
+    assert challenge.consumed_at is None
+    assert agent.signing_key_id is None
+
+
+def test_transaction_rollback_reverts_challenge_key_and_audit_together(db_session):
+    organization, agent, evidence, roots = _fixture(db_session)
+    agent_id = agent.id
+    challenge_id = UUID(evidence["challenge_id"])
+    db_session.commit()
+
+    result = enroll_attested_signing_key(
+        db_session,
+        authenticated_agent_id=agent_id,
+        organization_id=organization.id,
+        evidence=evidence,
+        trusted_roots=roots,
+        allow_software_test_profile=True,
+    )
+    assert result.key_id is not None
+    db_session.rollback()
+
+    persisted_agent = db_session.get(type(agent), agent_id)
+    challenge = db_session.get(AttestationChallenge, challenge_id)
+    audit = db_session.scalar(
+        select(AuditRecord).where(
+            AuditRecord.target_id == result.key_id,
+            AuditRecord.action == "attestation.signing_key.enrolled",
+        )
+    )
+    assert persisted_agent.signing_key_id is None
+    assert challenge.consumed_at is None
+    assert audit is None
