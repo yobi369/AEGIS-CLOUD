@@ -18,7 +18,7 @@ from aegis_cloud.attestation_models import AttestationChallenge
 from aegis_cloud.models import AuditRecord, Organization
 from aegis_cloud.security import issue_agent_token
 
-_DOMAIN = b"AEGIS-ATTESTATION-TEST-V1\\n"
+_DOMAIN = b"AEGIS-ATTESTATION-TEST-V1\n"
 
 
 def _b64(value: bytes) -> str:
