@@ -323,7 +323,7 @@ def test_ingestion_fails_closed_when_shared_quota_backend_is_unavailable(tenant_
     response = client.post(
         "/v1/events",
         json=event_body(),
-        headers={"Authorization": f"Bearer {tokens[0]}"},
+        headers={"Authorization": "Bearer " + tokens[0]["token"]},
     )
     assert response.status_code == 503
     assert response.headers["retry-after"] == "5"
