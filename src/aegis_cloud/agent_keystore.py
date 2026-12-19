@@ -1,4 +1,4 @@
-"""Agent-side Ed25519 key storage backed by supported operating-system keyrings."""
+"""Agent-side signing-key storage backed by supported operating-system keyrings."""
 
 import base64
 import binascii
