@@ -122,7 +122,7 @@ def commit_secret_bundle(
     try:
         os.fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as secret_file:
-            secret_file.write(json.dumps(payload) + "\\n")
+            secret_file.write(json.dumps(payload) + "\n")
             secret_file.flush()
             os.fsync(secret_file.fileno())
         session.commit()
