@@ -90,6 +90,28 @@ class Agent(Base):
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    signing_key_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    signing_public_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class AgentEventNonce(Base):
+    """Short-lived per-agent nonce used to reject replayed signed event requests."""
+
+    __tablename__ = "agent_event_nonces"
+    __table_args__ = (
+        UniqueConstraint("agent_id", "nonce_hash", name="uq_agent_event_nonce"),
+        Index("ix_agent_event_nonces_expires", "expires_at"),
+        ForeignKeyConstraint(
+            ["agent_id"], ["agents.id"], ondelete="CASCADE",
+            name="fk_agent_event_nonce_agent",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    agent_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    nonce_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
 class TelemetryEvent(Base):
