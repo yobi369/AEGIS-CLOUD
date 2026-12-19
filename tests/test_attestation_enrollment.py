@@ -107,6 +107,7 @@ def test_enrollment_registers_key_consumes_challenge_and_audits_atomically(db_se
 
 def test_enrollment_rejects_reenrollment_without_consuming_challenge(db_session):
     organization, agent, evidence, roots = _fixture(db_session, existing_key=True)
+    db_session.commit()  # Persist the fixture so rollback isolates enrollment changes.
     with pytest.raises(AttestedEnrollmentError, match="already_enrolled"):
         enroll_attested_signing_key(
             db_session,
