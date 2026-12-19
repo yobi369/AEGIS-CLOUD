@@ -10,6 +10,8 @@ from uuid import UUID, uuid4
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
@@ -81,8 +83,21 @@ def _verify_ed25519_signature(public_key: str, signature: bytes, message: bytes)
     Ed25519PublicKey.from_public_bytes(raw_public_key).verify(signature, message)
 
 
+def _verify_ecdsa_p256_signature(public_key: str, signature: bytes, message: bytes) -> None:
+    """Verify an ECDSA P-256/SHA-256 signature using canonical DER public-key encoding."""
+    if not 8 <= len(signature) <= 80:
+        raise ValueError("invalid ECDSA signature length")
+    loaded = serialization.load_der_public_key(_b64url_decode(public_key))
+    if not isinstance(loaded, ec.EllipticCurvePublicKey):
+        raise ValueError("registered key is not an EC public key")
+    if not isinstance(loaded.curve, ec.SECP256R1):
+        raise ValueError("unsupported EC curve")
+    loaded.verify(signature, message, ec.ECDSA(hashes.SHA256()))
+
+
 _SIGNATURE_VERIFIERS = {
     "ed25519": _verify_ed25519_signature,
+    "ecdsa-p256-sha256": _verify_ecdsa_p256_signature,
 }
 
 
@@ -96,23 +111,39 @@ def _verify_registered_signature(
     verifier(public_key, signature, message)
 
 
-def issue_agent_signing_key(session: Session, agent: Agent) -> tuple[UUID, str]:
-    """Create or rotate an Ed25519 key; return its private key exactly once."""
-    private_key = Ed25519PrivateKey.generate()
-    public_key = private_key.public_key()
+def issue_agent_signing_key(
+    session: Session, agent: Agent, *, algorithm: str = "ed25519"
+) -> tuple[UUID, str]:
+    """Create or rotate a supported signing key; return its private key exactly once."""
+    if algorithm == "ed25519":
+        private_key = Ed25519PrivateKey.generate()
+        raw_private = private_key.private_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PrivateFormat.Raw,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        raw_public = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+    elif algorithm == "ecdsa-p256-sha256":
+        private_key = ec.generate_private_key(ec.SECP256R1())
+        raw_private = private_key.private_bytes(
+            encoding=serialization.Encoding.DER,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        raw_public = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.DER,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    else:
+        raise ValueError("unsupported agent signing algorithm")
+
     key_id = uuid4()
-    raw_private = private_key.private_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PrivateFormat.Raw,
-        encryption_algorithm=serialization.NoEncryption(),
-    )
-    raw_public = public_key.public_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PublicFormat.Raw,
-    )
     agent.signing_key_id = key_id
     agent.signing_public_key = _b64url_encode(raw_public)
-    agent.signing_key_algorithm = "ed25519"
+    agent.signing_key_algorithm = algorithm
     session.flush()
     return key_id, _b64url_encode(raw_private)
 
