@@ -14,7 +14,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
-
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import delete, select
@@ -23,7 +22,13 @@ from sqlalchemy.orm import Session
 
 from aegis_cloud.authorization import AuthorizationDenied, Permission, require_permission
 from aegis_cloud.db import get_db
-from aegis_cloud.models import Agent, AgentEventNonce, Operator, Organization, OrganizationMembership
+from aegis_cloud.models import (
+    Agent,
+    AgentEventNonce,
+    Operator,
+    Organization,
+    OrganizationMembership,
+)
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
