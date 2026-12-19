@@ -90,10 +90,10 @@ router = APIRouter(prefix="/v1", tags=["telemetry"])
 async def ingest_event(
     request: Request,
     event: TelemetryEventCreate,
-    key_id: str = Header(alias="X-AEGIS-Key-Id"),
-    signature_timestamp: str = Header(alias="X-AEGIS-Timestamp"),
-    nonce: str = Header(alias="X-AEGIS-Nonce"),
-    signature: str = Header(alias="X-AEGIS-Signature"),
+    key_id: str | None = Header(default=None, alias="X-AEGIS-Key-Id"),
+    signature_timestamp: str | None = Header(default=None, alias="X-AEGIS-Timestamp"),
+    nonce: str | None = Header(default=None, alias="X-AEGIS-Nonce"),
+    signature: str | None = Header(default=None, alias="X-AEGIS-Signature"),
     session: Session = Depends(get_db),  # noqa: B008
     agent: AuthenticatedAgent = Depends(enforce_agent_quota),  # noqa: B008
 ) -> TelemetryEventAccepted:
