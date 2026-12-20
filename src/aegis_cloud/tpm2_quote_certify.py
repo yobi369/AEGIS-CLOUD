@@ -135,7 +135,12 @@ def verify_tpm2_quote_certify_evidence(
         raise TPM2TrustError("pinned_ak_qualified_name_required")
 
     try:
-        from tpm2_pytss.types import TPM2B_PUBLIC, TPMT_PUBLIC, TPMT_SIGNATURE, TPMS_ATTEST
+        from tpm2_pytss.types import (
+            TPM2B_PUBLIC,
+            TPMT_PUBLIC,
+            TPMT_SIGNATURE,
+            TPMS_ATTEST,
+        )
     except ImportError:
         raise TPM2TrustError("tpm2_pytss_unavailable") from None
 
