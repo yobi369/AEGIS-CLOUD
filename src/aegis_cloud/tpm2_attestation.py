@@ -13,7 +13,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
-
 TPM2_PROFILE_ID = "aegis-tpm2-quote-certify-v1"
 TPM2_EVIDENCE_TYPE = "tpm2-quote-certify-v1"
 _QUALIFYING_DATA_DOMAIN = b"AEGIS-TPM2-QUALIFYING-DATA-V1\x00"
