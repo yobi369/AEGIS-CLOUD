@@ -9,8 +9,8 @@ import base64
 import binascii
 import hashlib
 import json
-from dataclasses import dataclass
 from collections.abc import Mapping
+from dataclasses import dataclass
 from uuid import UUID
 
 
@@ -74,7 +74,8 @@ def decode_canonical_base64url(value: str, *, max_bytes: int) -> bytes:
     """Decode unpadded Base64URL with strict alphabet, size, and canonical checks."""
     if not isinstance(value, str) or not value or len(value) > ((max_bytes + 2) // 3) * 4:
         raise ValueError("invalid_base64url")
-    if any(char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for char in value):
+    allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    if any(char not in allowed for char in value):
         raise ValueError("invalid_base64url")
     try:
         decoded = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
