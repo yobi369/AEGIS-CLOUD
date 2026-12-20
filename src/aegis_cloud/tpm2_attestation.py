@@ -31,6 +31,7 @@ class PinnedAttestationKey:
     device_identity: str
     public_key_der: bytes
     revoked: bool = False
+    qualified_name: bytes | None = None
 
     def __post_init__(self) -> None:
         if not self.device_identity or len(self.device_identity) > 256:
@@ -39,6 +40,11 @@ class PinnedAttestationKey:
             1 <= len(self.public_key_der) <= _MAX_PUBLIC_KEY_DER_BYTES
         ):
             raise ValueError("AK public key must be 1–8192 DER bytes")
+        if self.qualified_name is not None and (
+            not isinstance(self.qualified_name, bytes)
+            or not 1 <= len(self.qualified_name) <= 128
+        ):
+            raise ValueError("AK qualified name must be 1–128 bytes")
 
 
 def attestation_key_fingerprint(public_key_der: bytes) -> str:
