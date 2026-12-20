@@ -3,7 +3,7 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0011_agent_signing_public_key_size"
+revision = "0011_agent_key_size"
 down_revision = "0010_attestation_challenges"
 branch_labels = None
 depends_on = None
