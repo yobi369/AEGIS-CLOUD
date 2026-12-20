@@ -57,7 +57,9 @@ def test_qualifying_data_rejects_unsupported_purpose_and_short_challenge():
         "signing_public_area": b"public-area",
     }
     with pytest.raises(ValueError, match="challenge_secret"):
-        derive_tpm2_qualifying_data(**common, challenge_secret=b"short", purpose="device_enrollment")
+        derive_tpm2_qualifying_data(
+            **common, challenge_secret=b"short", purpose="device_enrollment"
+        )
     with pytest.raises(ValueError, match="purpose"):
         derive_tpm2_qualifying_data(**common, challenge_secret=b"x" * 32, purpose="other")
 
