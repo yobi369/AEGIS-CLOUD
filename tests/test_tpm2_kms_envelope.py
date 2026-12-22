@@ -65,7 +65,7 @@ def test_kms_key_version_substitution_fails_closed() -> None:
     cipher = TpmKmsEnvelopeCipher(FakeKms(), key_id="kms-key-version-7")
     blob = EncryptedBlob(b"n" * 12, b"ciphertext", "kms-key-version-6", b"wrapped")
 
-    with pytest.raises(TpmKeyStoreError, match="different KMS key version"):
+    with pytest.raises(TpmKeyStoreError, match="different KMS key identifier"):
         cipher.decrypt(
             blob, organization_id=uuid4(), agent_id=uuid4(), key_id=uuid4(), version=1,
         )
