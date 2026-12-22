@@ -30,7 +30,9 @@ class AwsKmsProvider:
 
     def __init__(self, client: Any, *, key_arn: str) -> None:
         if not isinstance(key_arn, str) or not _KEY_ARN.fullmatch(key_arn):
-            raise ValueError("AWS KMS requires a full customer-managed key ARN; aliases are forbidden")
+            raise ValueError(
+                "AWS KMS requires a full customer-managed key ARN; aliases are forbidden"
+            )
         if not callable(getattr(client, "encrypt", None)) or not callable(
             getattr(client, "decrypt", None)
         ):
@@ -101,8 +103,11 @@ class AwsKmsProvider:
             )
             resolved_id = response.get("KeyId")
             plaintext = response.get("Plaintext")
-            if resolved_id != self.key_arn or not isinstance(plaintext, bytes) or len(plaintext) != 32:
-                raise TpmKeyStoreError("AWS KMS returned an unexpected key ARN or invalid AES-256 DEK")
+            valid_plaintext = isinstance(plaintext, bytes) and len(plaintext) == 32
+            if resolved_id != self.key_arn or not valid_plaintext:
+                raise TpmKeyStoreError(
+                    "AWS KMS returned an unexpected key ARN or invalid AES-256 DEK"
+                )
             return plaintext
         except TpmKeyStoreError:
             raise
