@@ -1,7 +1,7 @@
 from aegis_cloud.tpm2_capabilities import detect_tpm2_capabilities
 
 
-def test_tpm2_discovery_reports_missing_prerequisites(monkeypatch):
+def test_tpm2_discovery_reports_missing_prerequisites():
     report = detect_tpm2_capabilities(
         platform="linux",
         device_paths=("/definitely/not/a/tpm/device",),
