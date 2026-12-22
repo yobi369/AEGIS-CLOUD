@@ -15,42 +15,50 @@ def _p1363_signature(private_key, message):
     return r.to_bytes(32, "big") + s.to_bytes(32, "big")
 
 
-def test_p256_signature_verifies_with_registered_algorithm():
-    private_key = ec.generate_private_key(ec.SECP256R1())
-    public = private_key.public_key().public_bytes(
+def _public_bytes(private_key):
+    return private_key.public_key().public_bytes(
         encoding=serialization.Encoding.X962,
         format=serialization.PublicFormat.UncompressedPoint,
     )
-    message = b"AEGIS-EVENT-V1\ninteroperability-test"
+
+
+def test_p256_signature_verifies_with_registered_algorithm():
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    public = _public_bytes(private_key)
+    message = b"AEGIS-EVENT-V1\\ninteroperability-test"
     signature = _p1363_signature(private_key, message)
-    _verify_registered_signature("ecdsa-p256-sha256", _b64url_encode(public), signature, message)
+    _verify_registered_signature(
+        "ecdsa-p256-sha256", _b64url_encode(public), signature, message
+    )
 
 
 def test_p256_rejects_tampered_message():
     private_key = ec.generate_private_key(ec.SECP256R1())
-    public = private_key.public_key().public_bytes(
-        encoding=__import__("cryptography").hazmat.primitives.serialization.Encoding.X962,
-        format=__import__("cryptography").hazmat.primitives.serialization.PublicFormat.UncompressedPoint,
-    )
+    public = _public_bytes(private_key)
     signature = _p1363_signature(private_key, b"original")
     with pytest.raises(InvalidSignature):
-        _verify_registered_signature(\n            "ecdsa-p256-sha256", _b64url_encode(public), signature, b"tampered"\n        )
+        _verify_registered_signature(
+            "ecdsa-p256-sha256", _b64url_encode(public), signature, b"tampered"
+        )
 
 
-@pytest.mark.parametrize("signature", [b"\x00" * 64, b"\xff" * 64, b"short"])
+@pytest.mark.parametrize("signature", [b"\\x00" * 64, b"\\xff" * 64, b"short"])
 def test_p256_rejects_invalid_signature_scalars_or_length(signature):
     private_key = ec.generate_private_key(ec.SECP256R1())
-    public = private_key.public_key().public_bytes(
-        encoding=__import__("cryptography").hazmat.primitives.serialization.Encoding.X962,
-        format=__import__("cryptography").hazmat.primitives.serialization.PublicFormat.UncompressedPoint,
-    )
+    public = _public_bytes(private_key)
     with pytest.raises(ValueError):
-        _verify_registered_signature(\n            "ecdsa-p256-sha256", _b64url_encode(public), signature, b"message"\n        )
+        _verify_registered_signature(
+            "ecdsa-p256-sha256", _b64url_encode(public), signature, b"message"
+        )
 
 
 def test_p256_rejects_invalid_public_point():
+    invalid_point = b"\\x04" + b"\\x00" * 64
     with pytest.raises(ValueError):
-        _verify_registered_signature("ecdsa-p256-sha256", _b64url_encode(b"\x04" + b"\x00" * 64), b"\x01" * 64, b"message")
+        _verify_registered_signature(
+            "ecdsa-p256-sha256", _b64url_encode(invalid_point),
+            b"\\x01" * 64, b"message"
+        )
 
 
 def test_unknown_algorithm_fails_closed():
