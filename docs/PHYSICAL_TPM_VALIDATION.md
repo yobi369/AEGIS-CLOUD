@@ -93,3 +93,31 @@ Until then:
 - swtpm results remain software-integration evidence only.
 - The read-only probe result must be described as a capability/transport check,
   never as successful hardware attestation.
+
+
+## Windows 11 read-only status probe
+
+For Windows 11 hosts, the repository also provides a read-only status probe that
+uses the built-in TPM management cmdlet. It does not provision, clear, enable,
+disable, or otherwise change TPM state.
+
+Run from the repository root in PowerShell:
+
+```powershell
+python .\scripts\physical_tpm_probe_windows.py `
+  --output evidence\physical-tpm-windows.json
+```
+
+The script invokes `Get-Tpm` with PowerShell non-interactive/no-profile flags,
+records a small allowlist of status fields (presence, readiness, manufacturer
+identifier/version, and selected management state), and stores hashes rather
+than raw command output. It does not request endorsement-key material or perform
+cryptographic attestation. A successful result means Windows reports a TPM as
+present; it is not proof of a discrete TPM, non-exportable keys, trusted AK
+provenance, quote/certify validity, PCR policy compliance, or NIS certification.
+
+If the probe reports `NOT_VALIDATED`, preserve the JSON report and check that
+Windows PowerShell and the TPM management provider are available. If it reports
+`READ_ONLY_PROBES_FAILED` with `TpmPresent: false`, check firmware settings
+and Windows TPM visibility before repeating the test. Do not clear or reset the
+TPM as part of this validation step.
