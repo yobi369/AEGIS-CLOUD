@@ -91,3 +91,41 @@ def test_base64url_decoder_requires_canonical_unpadded_input():
         decode_canonical_base64url(encoded + "=", max_bytes=64)
     with pytest.raises(ValueError):
         decode_canonical_base64url("%%%", max_bytes=64)
+
+
+def test_tpm_quote_certify_rejects_missing_evidence_before_parsing():
+    from aegis_cloud.tpm2_quote_certify import verify_tpm2_quote_certify_evidence
+
+    with pytest.raises(TPM2TrustError, match="ak_public_key"):
+        verify_tpm2_quote_certify_evidence(
+            {},
+            trusted_pins={},
+            expected_qualifying_data=b"q" * 32,
+            expected_pcr_selection=b"selection",
+            expected_pcr_digest=b"digest",
+        )
+
+
+def test_tpm_quote_certify_requires_server_pinned_qualified_name():
+    from aegis_cloud.tpm2_quote_certify import verify_tpm2_quote_certify_evidence
+
+    public_key = b"DER-SPKI-public-key"
+    fingerprint = attestation_key_fingerprint(public_key)
+    encoded = base64.urlsafe_b64encode(public_key).decode("ascii").rstrip("=")
+    evidence = {
+        "ak_public_key": encoded,
+        "signing_public_area": encoded,
+        "quote": encoded,
+        "quote_signature": encoded,
+        "certify": encoded,
+        "certify_signature": encoded,
+    }
+    pin = PinnedAttestationKey("device-001", public_key)
+    with pytest.raises(TPM2TrustError, match="pinned_ak_qualified_name_required"):
+        verify_tpm2_quote_certify_evidence(
+            evidence,
+            trusted_pins={fingerprint: pin},
+            expected_qualifying_data=b"q" * 32,
+            expected_pcr_selection=b"selection",
+            expected_pcr_digest=b"digest",
+        )
