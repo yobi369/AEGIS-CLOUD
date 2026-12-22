@@ -4,11 +4,11 @@ Discovery is advisory only: it never claims that a TPM is provisioned, that a
 key is non-exportable, or that attestation evidence is valid.
 """
 
+import shutil
+import sys
 from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
-import shutil
-import sys
 
 
 @dataclass(frozen=True)
