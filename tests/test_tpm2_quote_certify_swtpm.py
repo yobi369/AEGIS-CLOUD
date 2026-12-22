@@ -29,9 +29,9 @@ def test_verifier_accepts_real_swtpm_quote_and_certify_vectors():
         TPM2_ALG,
         TPM2_SU,
         TPM2B_PUBLIC,
-        TPMT_SIG_SCHEME,
         TPML_PCR_SELECTION,
         TPMS_ATTEST,
+        TPMT_SIG_SCHEME,
     )
 
     qualifying_data = b"AEGIS-swtpm-positive-vector-0001"[:32]
