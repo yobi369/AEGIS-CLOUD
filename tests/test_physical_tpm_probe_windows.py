@@ -33,7 +33,9 @@ def test_collects_read_only_tpm_status(monkeypatch) -> None:
     calls = []
     monkeypatch.setattr(MODULE.platform, "system", lambda: "Windows")
     monkeypatch.setattr(
-        MODULE.shutil, "which", lambda name: "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+        MODULE.shutil,
+        "which",
+        lambda name: "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
     )
 
     def fake_run(command, **kwargs):
