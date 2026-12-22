@@ -24,8 +24,8 @@ def rewrap_agent_key_blobs(
     *,
     organization_id: UUID,
     agent_id: UUID,
-    old_keyring: Mapping[str, TpmKeyBlobCipher],
-    new_cipher: TpmKeyBlobCipher,
+    old_keyring: Mapping[str, object],
+    new_cipher: object,
 ) -> int:
     """Re-encrypt every retained blob for one agent under a new external key.
 
