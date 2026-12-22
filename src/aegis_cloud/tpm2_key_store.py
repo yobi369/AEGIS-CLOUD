@@ -190,7 +190,7 @@ def persist_active_key(
         id=record_id, organization_id=organization_id, agent_id=agent_id,
         key_version=key_version, key_state="active",
         encryption_key_id=encrypted.key_id, blob_nonce=encrypted.nonce,
-        encrypted_private_blob=encrypted.ciphertext, public_blob=report.public_blob,
+        encrypted_private_blob=encrypted.ciphertext,\n        wrapped_data_key=encrypted.wrapped_data_key, public_blob=report.public_blob,
         public_key_x=report.public_key_x, public_key_y=report.public_key_y,
         tpm_name=report.name, tpm_parent_name=parent_name,
         public_fingerprint=public_fingerprint,
