@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +27,7 @@ def collect_report(tcti: str, *, timeout: int = 15) -> dict[str, Any]:
     """Run only TPM2_GetCapability-backed read-only probes over an explicit device TCTI."""
     report: dict[str, Any] = {
         "schema_version": 1,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "host_platform": platform.platform(),
         "transport": tcti,
         "classification": "PHYSICAL_TPM_READ_ONLY_PROBE",
@@ -37,7 +37,8 @@ def collect_report(tcti: str, *, timeout: int = 15) -> dict[str, Any]:
         "probes": [],
         "limitations": [
             "Capability discovery is not proof of hardware key non-exportability.",
-            "This report does not validate AK provenance, Qualified Name provisioning, quote/certify signatures, or PCR event-log policy.",
+            "This report does not validate AK provenance, Qualified Name provisioning, "
+            "quote/certify signatures, or PCR event-log policy.",
             "The TPM provider remains disabled regardless of probe outcome.",
         ],
     }
