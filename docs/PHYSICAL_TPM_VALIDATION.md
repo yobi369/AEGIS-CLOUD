@@ -104,8 +104,8 @@ disable, or otherwise change TPM state.
 Run from the repository root in PowerShell:
 
 ```powershell
-python .\\scripts\\physical_tpm_probe_windows.py `
-  --output evidence\\physical-tpm-windows.json
+python .\scripts\physical_tpm_probe_windows.py `
+  --output evidence\physical-tpm-windows.json
 ```
 
 The script invokes `Get-Tpm` with PowerShell non-interactive/no-profile flags,
