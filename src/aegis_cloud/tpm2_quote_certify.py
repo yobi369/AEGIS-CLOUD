@@ -137,9 +137,9 @@ def verify_tpm2_quote_certify_evidence(
     try:
         from tpm2_pytss.types import (
             TPM2B_PUBLIC,
+            TPMS_ATTEST,
             TPMT_PUBLIC,
             TPMT_SIGNATURE,
-            TPMS_ATTEST,
         )
     except ImportError:
         raise TPM2TrustError("tpm2_pytss_unavailable") from None
