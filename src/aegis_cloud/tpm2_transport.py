@@ -1,4 +1,4 @@
-""""Explicit-TCTI TPM 2.0 transport boundary using tpm2-pytss ESAPI.
+"""Explicit-TCTI TPM 2.0 transport boundary using tpm2-pytss ESAPI.
 
 This module performs bounded, read-only capability/property queries. It does
 not create keys, read PCRs, produce attestation evidence, or enable a profile.
@@ -66,7 +66,7 @@ class Tpm2PytssTransport:
     ) -> None:
         if not isinstance(tcti, str) or not tcti.strip():
             raise ValueError("An explicit non-empty TCTI configuration is required")
-        if len(tcti) > 512 or "\\x00" in tcti:
+        if len(tcti) > 512 or "\x00" in tcti:
             raise ValueError("TCTI configuration is invalid")
         self._tcti = tcti
         self._esapi_factory = esapi_factory
@@ -99,7 +99,7 @@ class Tpm2PytssTransport:
     def _decode_tpm_text(value: int) -> str:
         return value.to_bytes(4, byteorder="big", signed=False).decode(
             "ascii", errors="replace"
-        ).rstrip("\\x00 ")
+        ).rstrip("\x00 ")
 
     def probe_algorithm_capability(self) -> Tpm2TransportProbe:
         """Issue TPM2_GetCapability for at most 64 algorithm properties."""
