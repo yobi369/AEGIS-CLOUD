@@ -3,6 +3,7 @@ from fastapi import FastAPI, HTTPException, status
 from sqlalchemy import text
 
 from aegis_cloud import __version__
+from aegis_cloud.attestation_routes import router as attestation_router
 from aegis_cloud.config import Settings, get_settings
 from aegis_cloud.db import build_engine
 from aegis_cloud.execution_gate import router as execution_gate_router
@@ -38,6 +39,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         per_day=runtime.agent_ingest_per_day,
         tenant_per_minute=runtime.tenant_ingest_per_minute,
         tenant_per_day=runtime.tenant_ingest_per_day,
+        attestation_per_minute=runtime.attestation_challenge_per_minute,
+        attestation_per_day=runtime.attestation_challenge_per_day,
     )
     application.state.api_ip_rate_limiter = GlobalIPRateLimiter(
         runtime.redis_url, per_minute=runtime.api_ip_per_minute
@@ -46,6 +49,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         GlobalIPRateLimitMiddleware, limiter=application.state.api_ip_rate_limiter
     )
     application.include_router(router)
+    application.include_router(attestation_router)
     application.include_router(response_proposals_router)
     application.include_router(execution_gate_router)
 

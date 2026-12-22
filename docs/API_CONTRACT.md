@@ -4,7 +4,7 @@
 
 ## Authentication and tenant selection
 
-Agent ingestion requires an agent bearer token and an Ed25519 signature over the exact raw request body. The signing private key is issued once through the trusted local provisioning CLI; only the public key is stored by AEGIS.
+Agent ingestion requires an agent bearer token and a signature over the exact raw request body. Each registered agent signing key has a server-stored algorithm identifier; verification dispatches only from that stored identifier, never from a client-controlled algorithm header. The supported server verification profiles are `ed25519` and `ecdsa-p256-sha256`. The signing private key is issued once through the trusted local provisioning CLI; only the public key and algorithm identifier are stored by AEGIS.
 
 Operator endpoints require an operator bearer token and an explicit tenant selector:
 
@@ -17,6 +17,22 @@ The server verifies the operator token, active organization, and active membersh
 
 Agent and operator credentials are stored as SHA-256 digests and are not interchangeable. Credential plaintext is shown once by trusted local provisioning commands.
 
+## Device-attestation challenge lifecycle
+
+### `POST /v1/attestation/challenges`
+
+Requires an active agent bearer token. The request body contains one allowlisted purpose:
+
+```json
+{"purpose":"device_enrollment"}
+```
+
+Supported purposes are `device_enrollment` and `signing_key_rotation`. The server derives the agent identity from the bearer credential; callers cannot select an agent or tenant. A successful response contains a random 256-bit challenge, challenge UUID, purpose, and expiry. The raw challenge is returned once and only its SHA-256 digest is persisted. Challenges expire after 120 seconds and are bound to the authenticated agent and purpose. Expired records for that agent are cleaned when a new challenge is issued.
+
+The internal consumption primitive performs one conditional database UPDATE requiring the challenge ID, agent ID, digest, purpose, unexpired timestamp, and `consumed_at IS NULL` to match. This makes consumption single-use under concurrent requests. A mismatch, expiry, or replay returns false; database errors propagate so the caller must fail closed. A future attestation verifier must validate evidence, trust chain, revocation, device claims, and policy before invoking consumption.
+
+**Important boundary:** this milestone issues and protects challenges; it does not verify TPM quotes, endorsement certificates, HSM evidence, firmware measurements, or hardware-backed key properties. There is deliberately no public challenge-consumption endpoint. The internal consumption primitive must only be called by a trusted verifier after successful evidence validation. Challenge issuance is covered by the existing global API peer-IP rate limit; a dedicated per-agent attestation issuance quota remains a hardening item before production exposure.
+
 ## Agent and tenant telemetry ingestion
 
 All HTTP request bodies are capped at 1 MiB before application parsing. Oversized requests receive HTTP `413`; this also applies when a client omits `Content-Length`. The event payload retains its separate 262,144-byte JSON limit. Event timestamps must also fall within the configured freshness window: 24 hours old by default, with up to 5 minutes of future clock skew.
@@ -28,7 +44,7 @@ Required headers in addition to `Authorization: Bearer <agent-token>`:
 - `X-AEGIS-Key-Id`: current signing-key UUID returned by local provisioning.
 - `X-AEGIS-Timestamp`: Unix timestamp in seconds; must be within ±300 seconds of server time.
 - `X-AEGIS-Nonce`: unique URL-safe random value (16–128 characters).
-- `X-AEGIS-Signature`: unpadded Base64URL Ed25519 signature.
+- `X-AEGIS-Signature`: canonical unpadded Base64URL signature for the registered key algorithm (Ed25519: 64 bytes; P-256: 64-byte IEEE P1363 `r||s`, low-S canonical form).
 
 The signature covers this exact UTF-8 byte sequence, including newline separators, followed by the exact raw HTTP body:
 
@@ -40,7 +56,7 @@ AEGIS-EVENT-V1\n
 <raw-request-body>
 ```
 
-The server verifies the signature against the public key registered to the authenticated agent and active key ID. It reserves a SHA-256 hash of the nonce in the database; reuse returns HTTP `409`. Nonce records expire after 10 minutes and expired records are cleaned during ingestion. Invalid/missing signatures or timestamps return HTTP `401`. Key rotation immediately invalidates the previous signing key. The private key is never stored by the service and must be protected by the agent.
+The server verifies the signature against the public key and algorithm registered to the authenticated agent and active key ID. Unknown or unsupported registered algorithms fail closed; clients cannot request an algorithm or trigger a downgrade. P-256 public keys use a 65-byte uncompressed SEC1 point encoded as canonical unpadded Base64URL. P-256 signatures use SHA-256 ECDSA in fixed-width IEEE P1363 `r||s` form; high-S signatures are rejected. Agent-side P-256 provisioning and signing are available through the trusted local CLI and OS-keyring provider. Provisioning explicitly selects `ecdsa-p256-sha256`; existing agents default to Ed25519 unless an operator deliberately selects P-256. It reserves a SHA-256 hash of the nonce in the database; reuse returns HTTP `409`. Nonce records expire after 10 minutes and expired records are cleaned during ingestion. Invalid/missing signatures or timestamps return HTTP `401`. Key rotation immediately invalidates the previous signing key. The private key is never stored by the service and must be protected by the agent.
 
 The endpoint accepts an event from an authenticated agent and derives the organization from that agent record. Organization IDs are not accepted in the event body.
 
@@ -113,4 +129,3 @@ Requires `agent.read`. Returns only agents belonging to the authenticated organi
 ### `DELETE /v1/agents/{agent_id}`
 
 Requires `agent.revoke`. The target lookup is scoped to the authenticated organization. A missing or cross-tenant agent returns `404`; an already-revoked agent returns `409`. Success returns the agent UUID and `revoked: true`. The mutation and operator-attributed audit record commit atomically.
-

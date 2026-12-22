@@ -34,8 +34,9 @@
 - [x] Bounded offset pagination (limit 1–100), deterministic newest-first ordering, and tenant-scoped result counts for agent, telemetry, and audit read APIs.
 - [x] Protected tenant-scoped agent revocation with atomic operator-attributed audit record.
 - [x] Version-1 event envelope with timezone validation, strict fields, a 262,144-byte JSON payload bound, and configurable stale/future timestamp rejection.
-- [x] Ed25519-signed telemetry requests bound to the authenticated agent, exact raw request body, key ID, timestamp, and unique nonce.
+- [x] Signed telemetry requests bound to the authenticated agent, exact raw request body, key ID, timestamp, and unique nonce; verification dispatches from a server-stored algorithm identifier (Ed25519 and server-side P-256/SHA-256 verification).
 - [x] Persistent per-agent nonce replay protection with unique database constraint, expiry cleanup, and bounded signature clock skew.
+- [x] Agent-bound attestation challenge issuance with 256-bit random challenges, hash-only persistence, allowlisted purposes, 120-second expiry, atomic single-use consumption, and dedicated per-agent issuance quotas (5/minute, 30/day by default; shared Redis in production; fail-closed on backend errors). TPM/HSM evidence verification remains unimplemented.
 - [x] One-time agent credential bundle export through trusted local provisioning to exclusive POSIX files with owner-only (`0600`) permissions; secret values are not printed to standard output in CLI mode, existing output paths are never overwritten, and failed database commits remove the handoff file.
 - [x] Agent bearer-token and signing-key rotation can deliver replacement secrets through the same protected file workflow.
 - [x] Event acceptance and audit record committed in one transaction; per-agent event idempotency.
@@ -56,7 +57,12 @@
 - [ ] Trusted-proxy-aware end-client IP attribution, transport-level connection/concurrency limits, adaptive abuse detection, and retention/deletion policies.
 - [ ] Tamper-evident hash chaining, externally anchored checkpoints, restricted database roles, and independent audit export.
 - [ ] Production PostgreSQL deployment, backup/restore drills, monitoring, and operational failover verification.
-- [ ] Edge mTLS, device-side secret-manager or hardware-backed private-key storage, key attestation, and automated fleet-wide key rotation/rollout. Protected local credential files are provisioning handoff artifacts only; they are not device keystores.
+- [x] Agent-side Ed25519 and P-256/SHA-256 signing providers backed by an allowlisted OS keyring (Linux Secret Service, Windows Credential Manager, macOS Keychain), with fail-closed backend selection, import/read-back verification, public-key export, canonical low-S P1363 signatures, signing, and key deletion. Local agent issuance/rotation CLI supports explicit algorithm selection; Ed25519 remains the default.
+- [ ] Hardware-backed non-exportable signing keys (TPM/HSM provider), device key attestation, edge mTLS, and automated fleet-wide key rotation/rollout. P-256 agent signing currently uses the OS keyring and is not claimed to be hardware-backed; TPM key custody and TPM evidence verification remain outstanding. Protected local credential files remain provisioning handoff artifacts only.
+- [x] Atomic attestation enrollment service stages challenge consumption, Ed25519 public-key registration/rotation, and audit in one caller-owned transaction; software-test profile remains explicitly disabled by default and no public enrollment endpoint is exposed. See [Atomic attestation enrollment](ATTESTATION_ENROLLMENT.md).
+- [x] Hardware-key and device-attestation architecture decision documented; implementation and hardware-in-the-loop verification remain outstanding. See [Hardware-backed agent keys and device attestation](HARDWARE_KEY_ATTESTATION_DESIGN.md).
+- [x] Fail-closed, versioned attestation-provider dispatch boundary with explicit profile enablement, evidence-type matching, authenticated identity/challenge/purpose binding, provider assurance checks, and no fallback. No TPM/HSM verifier is included. See [Attestation provider boundary](ATTESTATION_PROVIDER_BOUNDARY.md).
+- [x] TPM 2.0 quote-plus-certify profile decision: server-pinned AK trust, PCR policy, challenge/key binding, TPM Name validation, and explicit Ed25519 compatibility gate documented. The profile is not implemented, registered, or enabled. See [TPM 2.0 attestation profile](TPM2_ATTESTATION_PROFILE.md).
 - [ ] PacketWhisperer adapter and controlled integration with other AEGIS components.
 
 Response proposal and dry-run details: [Response execution safety](RESPONSE_EXECUTION_SAFETY.md).

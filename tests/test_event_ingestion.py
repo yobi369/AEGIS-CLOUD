@@ -43,6 +43,8 @@ def tenant_environment():
         )
         key_id_one, private_key_one = issue_agent_signing_key(session, agent_one)
         key_id_two, private_key_two = issue_agent_signing_key(session, agent_two)
+        assert agent_one.signing_key_algorithm == "ed25519"
+        assert agent_two.signing_key_algorithm == "ed25519"
         session.commit()
         ids = (org_one.id, org_two.id, agent_one.id, agent_two.id)
         credentials = (
@@ -190,6 +192,27 @@ def test_signed_event_rejects_replayed_nonce(tenant_environment):
     replay = post_event(client, event_body(), tokens[0], nonce=nonce)
     assert replay.status_code == 409
     assert replay.json()["detail"] == "Signed event nonce has already been used"
+
+
+def test_unknown_registered_signature_algorithm_fails_closed(tenant_environment):
+    client, factory, tokens, ids = tenant_environment
+    with factory() as session:
+        agent = session.get(Agent, ids[2])
+        agent.signing_key_algorithm = "ecdsa-p256-sha256"
+        session.commit()
+
+    response = post_event(client, event_body(), tokens[0])
+    assert response.status_code == 401
+
+
+def test_noncanonical_signature_encoding_is_rejected(tenant_environment):
+    client, _factory, tokens, _ids = tenant_environment
+    body = event_body()
+    body_bytes = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    headers = signed_headers(tokens[0], body_bytes)
+    headers["X-AEGIS-Signature"] += "="
+    response = client.post("/v1/events", content=body_bytes, headers=headers)
+    assert response.status_code == 401
 
 
 def test_signing_key_rotation_invalidates_previous_key(tenant_environment):

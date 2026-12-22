@@ -80,6 +80,13 @@ class Agent(Base):
     __table_args__ = (
         UniqueConstraint("organization_id", "id", name="uq_agents_org_id"),
         Index("ix_agents_token_hash", "token_hash", unique=True),
+        CheckConstraint(
+            "(signing_key_id IS NULL AND signing_public_key IS NULL "
+            "AND signing_key_algorithm IS NULL) OR "
+            "(signing_key_id IS NOT NULL AND signing_public_key IS NOT NULL "
+            "AND signing_key_algorithm IS NOT NULL)",
+            name="ck_agent_signing_key_fields",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -91,7 +98,8 @@ class Agent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     signing_key_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
-    signing_public_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    signing_public_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    signing_key_algorithm: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class AgentEventNonce(Base):

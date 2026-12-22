@@ -9,7 +9,8 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, utils
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
@@ -61,26 +62,87 @@ def _b64url_encode(value: bytes) -> str:
 
 
 def _b64url_decode(value: str) -> bytes:
-    """Decode unpadded URL-safe Base64, rejecting malformed input."""
-    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    """Decode canonical unpadded URL-safe Base64 and reject malformed input."""
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+        raise ValueError("invalid Base64URL value")
+    padded = value + "=" * (-len(value) % 4)
+    decoded = base64.b64decode(padded, altchars=b"-_", validate=True)
+    if _b64url_encode(decoded) != value:
+        raise ValueError("non-canonical Base64URL value")
+    return decoded
 
 
-def issue_agent_signing_key(session: Session, agent: Agent) -> tuple[UUID, str]:
-    """Create or rotate an Ed25519 key; return its private key exactly once."""
-    private_key = Ed25519PrivateKey.generate()
-    public_key = private_key.public_key()
+def _verify_ed25519_signature(public_key: str, signature: bytes, message: bytes) -> None:
+    """Verify the currently supported Ed25519 signing profile."""
+    if len(signature) != 64:
+        raise ValueError("invalid Ed25519 signature length")
+    raw_public_key = _b64url_decode(public_key)
+    if len(raw_public_key) != 32:
+        raise ValueError("invalid Ed25519 public key length")
+    Ed25519PublicKey.from_public_bytes(raw_public_key).verify(signature, message)
+
+
+_P256_ORDER = int("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16)
+
+
+def _verify_p256_signature(public_key: str, signature: bytes, message: bytes) -> None:
+    """Verify P-256/SHA-256 using SEC1 uncompressed keys and P1363 r||s signatures."""
+    raw_public_key = _b64url_decode(public_key)
+    if len(raw_public_key) != 65 or raw_public_key[0] != 4:
+        raise ValueError("invalid P-256 public-key encoding")
+    if len(signature) != 64:
+        raise ValueError("invalid P-256 signature length")
+    r, scalar_s = int.from_bytes(signature[:32], "big"), int.from_bytes(signature[32:], "big")
+    if not (1 <= r < _P256_ORDER and 1 <= scalar_s <= _P256_ORDER // 2):
+        raise ValueError("invalid or non-canonical P-256 signature scalars")
+    key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw_public_key)
+    key.verify(utils.encode_dss_signature(r, scalar_s), message, ec.ECDSA(hashes.SHA256()))
+
+
+_SIGNATURE_VERIFIERS = {
+    "ed25519": _verify_ed25519_signature,
+    "ecdsa-p256-sha256": _verify_p256_signature,
+}
+
+
+def _verify_registered_signature(
+    algorithm: str, public_key: str, signature: bytes, message: bytes
+) -> None:
+    """Dispatch only through the algorithm stored with the registered agent key."""
+    verifier = _SIGNATURE_VERIFIERS.get(algorithm)
+    if verifier is None:
+        raise ValueError("unsupported signing algorithm")
+    verifier(public_key, signature, message)
+
+
+def issue_agent_signing_key(
+    session: Session, agent: Agent, algorithm: str = "ed25519"
+) -> tuple[UUID, str]:
+    """Create an explicitly selected signing key; return its private value once."""
     key_id = uuid4()
-    raw_private = private_key.private_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PrivateFormat.Raw,
-        encryption_algorithm=serialization.NoEncryption(),
-    )
-    raw_public = public_key.public_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PublicFormat.Raw,
-    )
+    if algorithm == "ed25519":
+        private_key = Ed25519PrivateKey.generate()
+        raw_private = private_key.private_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PrivateFormat.Raw,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        raw_public = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+    elif algorithm == "ecdsa-p256-sha256":
+        private_key = ec.generate_private_key(ec.SECP256R1())
+        raw_private = private_key.private_numbers().private_value.to_bytes(32, "big")
+        raw_public = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.X962,
+            format=serialization.PublicFormat.UncompressedPoint,
+        )
+    else:
+        raise ValueError("unsupported agent signing algorithm")
     agent.signing_key_id = key_id
     agent.signing_public_key = _b64url_encode(raw_public)
+    agent.signing_key_algorithm = algorithm
     session.flush()
     return key_id, _b64url_encode(raw_private)
 
@@ -124,11 +186,9 @@ def verify_agent_event_signature(
         signed_at = int(timestamp)
         if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", nonce):
             raise ValueError("invalid nonce")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{86}", signature):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,2048}", signature):
             raise ValueError("invalid signature encoding")
         signature_bytes = _b64url_decode(signature)
-        if len(signature_bytes) != 64:
-            raise ValueError("invalid signature length")
         now = datetime.now(UTC)
         if abs(now.timestamp() - signed_at) > 300:
             raise ValueError("signature timestamp outside allowed clock skew")
@@ -140,16 +200,16 @@ def verify_agent_event_signature(
             Agent.id == agent_id,
             Agent.signing_key_id == parsed_key_id,
             Agent.signing_public_key.is_not(None),
+            Agent.signing_key_algorithm.is_not(None),
             Agent.revoked_at.is_(None),
         )
     )
     if agent is None:
         raise unauthorized
     try:
-        public_key = Ed25519PublicKey.from_public_bytes(
-            _b64url_decode(agent.signing_public_key)
-        )
-        public_key.verify(
+        _verify_registered_signature(
+            agent.signing_key_algorithm,
+            agent.signing_public_key,
             signature_bytes,
             agent_event_signing_message(
                 key_id=key_id, timestamp=timestamp, nonce=nonce, body=body
