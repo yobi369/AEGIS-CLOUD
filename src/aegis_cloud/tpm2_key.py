@@ -94,7 +94,7 @@ class Tpm2P256PrimaryKeyProvisioner:
                 self._ecdsa_scheme,
             )
         try:
-            from tpm2_pytss import ESAPI, ESYS_TR, TPM2B_PUBLIC, TPM2_ALG, TPM2_ECC, TPMA_OBJECT
+            from tpm2_pytss import ESAPI, ESYS_TR, TPM2_ALG, TPM2_ECC, TPM2B_PUBLIC, TPMA_OBJECT
         except (ImportError, OSError) as exc:
             raise Tpm2KeyApiUnavailable(
                 "tpm2-pytss and its native TSS libraries are required"
