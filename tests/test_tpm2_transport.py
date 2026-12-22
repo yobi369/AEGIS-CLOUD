@@ -53,7 +53,7 @@ def test_transport_uses_explicit_tcti_and_only_reads_bounded_algorithm_capabilit
     assert instances[0].closed is True
 
 
-@pytest.mark.parametrize("tcti", ["", "   ", None, "device:/dev/tpm0\\x00bad"])
+@pytest.mark.parametrize("tcti", ["", "   ", None, "device:/dev/tpm0\x00bad"])
 def test_transport_requires_valid_explicit_tcti(tcti):
     with pytest.raises(ValueError):
         Tpm2PytssTransport(tcti, esapi_factory=lambda **_kwargs: None, algorithm_capability=0)
@@ -76,8 +76,8 @@ def test_transport_fails_closed_when_esapi_query_fails():
 
 def test_fixed_property_probe_parses_untrusted_diagnostics_and_closes_esapi():
     items = [
-        SimpleNamespace(property=0x100, value=int.from_bytes(b"2.0\\x00", "big")),
-        SimpleNamespace(property=0x105, value=int.from_bytes(b"IFX\\x00", "big")),
+        SimpleNamespace(property=0x100, value=int.from_bytes(b"2.0\x00", "big")),
+        SimpleNamespace(property=0x105, value=int.from_bytes(b"IFX\x00", "big")),
         SimpleNamespace(property=0x10B, value=0x00010002),
         SimpleNamespace(property=0x10C, value=0x00030004),
     ]
