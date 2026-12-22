@@ -9,6 +9,7 @@ from aegis_cloud.tpm2_attestation import (
     PinnedAttestationKey,
     TPM2TrustError,
     attestation_key_fingerprint,
+    decode_canonical_base64url,
 )
 from aegis_cloud.tpm2_quote_certify import verify_tpm2_quote_certify_evidence
 
@@ -120,8 +121,8 @@ def test_verifier_accepts_real_swtpm_quote_and_certify_vectors():
 
             tampered_signature = dict(evidence)
             signature_bytes = bytearray(
-                base64.urlsafe_b64decode(
-                    tampered_signature["quote_signature"] + "=="
+                decode_canonical_base64url(
+                    tampered_signature["quote_signature"], max_bytes=4096
                 )
             )
             signature_bytes[-1] ^= 0x01
