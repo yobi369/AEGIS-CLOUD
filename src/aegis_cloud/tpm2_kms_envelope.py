@@ -15,7 +15,7 @@ from aegis_cloud.tpm2_key_store import EncryptedBlob, TpmKeyStoreError
 
 
 class TpmBlobKmsProvider(Protocol):
-    """Minimal KMS contract using a stable immutable KEK version identifier."""
+    """Minimal KMS contract using a stable immutable KEK identifier."""
 
     def wrap_data_key(self, key_id: str, plaintext_data_key: bytes) -> tuple[str, bytes]:
         """Return the exact KEK version ID and opaque wrapped DEK."""
@@ -29,7 +29,7 @@ class TpmKmsEnvelopeCipher:
 
     def __init__(self, provider: TpmBlobKmsProvider, *, key_id: str) -> None:
         if not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 128:
-            raise ValueError("An immutable KMS key-version identifier is required")
+            raise ValueError("An immutable KMS key identifier is required")
         if not callable(getattr(provider, "wrap_data_key", None)) or not callable(
             getattr(provider, "unwrap_data_key", None)
         ):
@@ -69,7 +69,7 @@ class TpmKmsEnvelopeCipher:
         key_id: UUID, version: int,
     ) -> bytes:
         if blob.key_id != self.key_id:
-            raise TpmKeyStoreError("Stored blob requires a different KMS key version")
+            raise TpmKeyStoreError("Stored blob requires a different KMS key identifier")
         if not isinstance(blob.wrapped_data_key, bytes) or not blob.wrapped_data_key:
             raise TpmKeyStoreError("Stored TPM blob has no KMS-wrapped data key")
         try:
