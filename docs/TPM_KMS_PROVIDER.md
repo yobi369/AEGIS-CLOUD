@@ -1,45 +1,44 @@
-# External KMS key-provider integration boundary
+# External KMS envelope encryption for TPM-wrapped blobs
 
-## Current scope
+## Native envelope flow
 
-TpmBlobCipherResolver resolves the immutable encryption_key_id stored on each TPM key
-record through an injected TpmBlobDataKeyProvider. It validates that the provider returned
-the exact requested version and exactly 32 bytes of AES-256 key material, then creates a
-short-lived TpmKeyBlobCipher. Key material is not cached by the resolver, written to
-the database, logged, or replaced by a local fallback.
+The KMS envelope path uses a fresh random 256-bit data-encryption key (DEK) for each
+TPM-wrapped blob. The application encrypts the blob with AES-256-GCM and tenant/agent/
+record/version-bound associated data. It asks the external KMS to wrap the DEK under an
+immutable KEK version. The database stores the AES-GCM nonce/ciphertext, the immutable
+KMS key-version ID, and the opaque wrapped DEK in tpm_agent_keys.wrapped_data_key.
+Plaintext DEKs exist only transiently in process memory.
 
-This is a provider-neutral integration contract, not a completed AWS KMS, Azure Key Vault,
-or Google Cloud KMS adapter. A deployment adapter must use workload identity (or an
-equivalent managed identity), least-privilege access, provider-side audit logs, immutable
-version identifiers, bounded retries/timeouts, and documented availability behavior.
-Do not put cloud credentials or key bytes in source control, environment files, CI logs,
-or application telemetry.
+TpmKmsEnvelopeCipher implements this flow through TpmBlobKmsProvider.wrap_data_key and
+unwrap_data_key. A concrete adapter should map these operations to the provider's native
+Encrypt/Decrypt or wrap/unwrap APIs. It must use workload identity, least-privilege IAM,
+provider audit logging, exact immutable key-version identifiers, bounded timeouts, and
+provider-specific retry rules. Never log plaintext DEKs, wrapped DEKs, credentials, or
+TPM private blobs.
 
-## Adapter contract
+## Database migration and legacy records
 
-Implement TpmBlobDataKeyProvider.resolve_data_key(key_id) and return the exact pair
-(resolved_key_id, key_material). The provider must retrieve a versioned 256-bit data
-key from an approved external key-management service. The resolver rejects version
-substitution, missing keys, provider errors, and malformed key material. It performs
-no fallback and no local key generation.
+Migration 0013 adds nullable wrapped_data_key. Nullable is intentional: rows created by
+the earlier direct-key format remain identifiable and are not silently reinterpreted.
+TpmKmsEnvelopeCipher refuses to decrypt a record without a wrapped DEK. Legacy rows must
+be explicitly migrated by a controlled worker that can resolve their old direct encryption
+key, decrypt and authenticate each blob, then re-encrypt it using a fresh per-record DEK
+and persist the wrapped DEK in the same database transaction. Do not drop or retire old
+keys until all rows and backups have been verified.
 
-Use the resolver for every stored record by its encryption_key_id. For rotation,
-resolve every old immutable version and the new immutable version before invoking
-rewrap_agent_key_blobs; retain old versions until retained records, backups, and
-recovery procedures have been verified. Keep the database transaction caller-owned.
+## Rotation
 
-## Important distinction: KMS master keys vs data keys
+For a KEK rotation, unwrap each record's DEK using its recorded immutable old KEK version,
+then wrap that same DEK under the new KEK version and update the wrapped DEK and key ID.
+The TPM private blob need not be decrypted or re-encrypted for a pure KEK rewrap. Keep
+the transaction caller-owned, lock tenant/agent records, stage all successful wraps before
+mutating ORM rows, and roll back on any provider failure. Re-encrypting the data blob with
+a new DEK is a separate operation.
 
-The current database schema stores the AES-GCM nonce/ciphertext and external key ID,
-but does not store a KMS-encrypted data-key ciphertext. Therefore an adapter must only
-be used with an approved external service that securely stores/returns the versioned
-32-byte data key under its own access controls. This contract does not claim native
-KMS envelope encryption using GenerateDataKey/wrapped data keys. A future native
-KMS integration requires a schema migration to persist the encrypted data-key envelope,
-plus authenticated binding of that envelope to tenant, agent, record, and key version.
+## Security boundaries
 
-## TPM and assurance boundary
-
-This change does not instantiate or register a TPM provider, load TPM objects, alter TPM
-identity, or enable an attestation profile. Physical TPM validation remains a separate
-gate. This work is not NIS certification or evidence of production deployment.
+This is a provider-neutral KMS integration contract, not a completed AWS KMS, Azure Key
+Vault, or Google Cloud KMS adapter. A deployment adapter and integration tests against
+the selected provider remain required. The current TPM provider and attestation profile
+remain disabled pending physical TPM hardware validation. This work does not establish
+NIS certification or production readiness.
