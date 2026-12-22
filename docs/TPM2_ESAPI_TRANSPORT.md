@@ -1,14 +1,21 @@
 # TPM 2.0 ESAPI transport boundary
 
-**Status:** Read-only transport milestone; not an attestation provider.  
+**Status:** Read-only transport and property-diagnostics milestone; not an attestation provider.  
 **Profile:** `aegis-tpm2-quote-certify-v1` remains disabled.
 
 ## What this change adds
 
 The optional `tpm2` extra installs the maintained `tpm2-pytss` bindings.
 `Tpm2PytssTransport` requires an explicit TCTI configuration and uses ESAPI
-to issue one read-only `TPM2_GetCapability(ALGS)` request, capped at 64
-algorithm properties. The ESAPI context is closed after the request.
+for bounded read-only TPM capability and fixed-property requests. The ESAPI
+context is closed after each request.
+
+The fixed-property probe requests at most 64 properties beginning at
+`TPM2_PT_FAMILY_INDICATOR`. It reports raw property identifiers and values,
+plus decoded manufacturer/family strings and firmware version words when
+present. These are device-reported diagnostics only: they are not authenticated,
+not independently validated, and must never be used as a trust decision or
+manufacturer-provenance claim.
 
 An explicit TCTI is required because ESAPI can otherwise select a default
 transport. The adapter does not silently retry another device, select a
@@ -20,10 +27,11 @@ where the device TCTI is installed).
 
 The `tpm2-swtpm` CI job installs the native TSS libraries and an isolated
 `swtpm` TPM 2.0 simulator, starts it with a fresh state directory, and uses
-the explicit TCTI `swtpm:host=127.0.0.1,port=2321`. It first checks simulator
+the explicit TCTI `swtpm:host=127.0.0.1,port=2321`. It checks simulator
 readiness with `tpm2-tools`, then runs
-`tests/test_tpm2_swtpm_integration.py` so the Python binding performs the
-capability request through the actual ESAPI/TCTI stack.
+`tests/test_tpm2_swtpm_integration.py` so the Python binding performs both
+the algorithm-capability and fixed-property requests through the actual
+ESAPI/TCTI stack.
 
 The integration test skips in ordinary environments unless
 `AEGIS_TPM2_TEST_TCTI` is explicitly set. It never chooses a default TCTI.
@@ -32,14 +40,13 @@ for physical TPM testing.
 
 ## Limits
 
-- The probe confirms only that a TPM capability response was received.
-- It does not validate the returned algorithm list or prove device identity.
-- It does not create or load keys, inspect key attributes, read PCRs, quote,
-  certify, or verify evidence.
+- The probes confirm only that bounded TPM capability/property responses were received.
+- Reported manufacturer and firmware values are unauthenticated diagnostics.
+- The adapter does not create or load keys, inspect key attributes, read PCRs,
+  quote, certify, or verify evidence.
 - A failed transport query raises an error; it does not switch transports.
-- The adapter makes one bounded-size capability request, but does not claim
-  a hard wall-clock timeout. TCTI/native-library timeout behavior depends on
-  the selected native transport configuration.
+- The adapter does not claim a hard wall-clock timeout. TCTI/native-library
+  timeout behavior depends on the selected native transport configuration.
 - A successful probe does not set `provider_usable` to true.
 - A passing simulator job does not establish physical TPM compatibility,
   non-exportability, manufacturer provenance, or remote-attestation security.
@@ -50,14 +57,12 @@ installing the Python package alone may not be sufficient.
 
 ## Next gates
 
-1. Add read-only TPM property parsing and explicit manufacturer/vendor
-   diagnostics without treating them as trust.
-2. Implement TPM P-256 key creation with verified restricted attributes,
+1. Implement TPM P-256 key creation with verified restricted attributes,
    TPM Name/public-area checks, and non-exportability tests.
-3. Implement quote and certify evidence generation and server verification
+2. Implement quote and certify evidence generation and server verification
    against pinned AK identity, challenge binding, exact key identity, and
    server-controlled PCR policy.
-4. Keep the profile disabled until negative tests, simulator vectors, and
+3. Keep the profile disabled until negative tests, simulator vectors, and
    physical-hardware tests pass.
 
 This milestone must not be described as TPM-backed signing, hardware identity
