@@ -15,7 +15,7 @@ old_keys = {
 }
 new_key = TpmKeyBlobCipher(new_key_bytes, key_id="kms-key-v2")
 
-# The caller must lock the owning Agent row before invoking this function.
+# The function locks the owning Agent row before the TPM key records.
 count = rewrap_agent_key_blobs(
     session,
     organization_id=organization_id,
