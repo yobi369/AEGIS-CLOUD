@@ -71,22 +71,22 @@ jobs:
       - name: Install native TPM simulator and TSS libraries
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \\
-            libtss2-dev \\
-            libtss2-tcti-swtpm0 \\
-            swtpm \\
+          sudo apt-get install --no-install-recommends -y \
+            libtss2-dev \
+            libtss2-tcti-swtpm0 \
+            swtpm \
             tpm2-tools
       - name: Install project, development, and TPM bindings
         run: python -m pip install -e ".[dev,tpm2]"
       - name: Start isolated TPM 2.0 simulator
         run: |
           mkdir -p "$RUNNER_TEMP/swtpm-state"
-          swtpm socket \\
-            --tpm2 \\
-            --tpmstate dir="$RUNNER_TEMP/swtpm-state" \\
-            --server type=tcp,port=2321 \\
-            --ctrl type=tcp,port=2322 \\
-            --flags startup-clear \\
+          swtpm socket \
+            --tpm2 \
+            --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
+            --server type=tcp,port=2321 \
+            --ctrl type=tcp,port=2322 \
+            --flags startup-clear \
             --daemon
       - name: Wait for simulator readiness
         run: |
