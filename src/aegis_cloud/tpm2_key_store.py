@@ -216,3 +216,54 @@ def revoke_active_key(
     record.revocation_reason = normalized
     session.flush()
     return record
+
+
+def rotate_active_key(
+    session: Session, *, organization_id: UUID, agent_id: UUID, report: object,
+    cipher: TpmKeyBlobCipher, parent_name: bytes,
+) -> TpmAgentKey:
+    """Atomically supersede the current active key with a validated replacement.
+
+    The caller must lock the owning Agent row and commit/rollback this transaction.
+    The previous encrypted blob is retained as superseded metadata.
+    """
+    from aegis_cloud.tpm2_child_key import Tpm2P256ChildKeyReport
+
+    if not isinstance(report, Tpm2P256ChildKeyReport) or report.provider_usable:
+        raise TpmKeyStoreError("Only validated, non-activated TPM child-key reports can rotate")
+    if not isinstance(parent_name, bytes) or not parent_name:
+        raise ValueError("A verified TPM parent Name is required")
+    current = session.execute(
+        select(TpmAgentKey).where(
+            TpmAgentKey.organization_id == organization_id,
+            TpmAgentKey.agent_id == agent_id,
+            TpmAgentKey.key_state == "active",
+        ).with_for_update()
+    ).scalar_one_or_none()
+    if current is None:
+        raise TpmKeyStoreError("Rotation requires an existing active TPM key")
+    latest_version = session.execute(
+        select(TpmAgentKey.key_version).where(
+            TpmAgentKey.organization_id == organization_id,
+            TpmAgentKey.agent_id == agent_id,
+        ).order_by(TpmAgentKey.key_version.desc()).limit(1)
+    ).scalar_one()
+    next_version = latest_version + 1
+    new_id = uuid4()
+    encrypted = cipher.encrypt(
+        report.private_blob, organization_id=organization_id, agent_id=agent_id,
+        key_id=new_id, version=next_version,
+    )
+    replacement = TpmAgentKey(
+        id=new_id, organization_id=organization_id, agent_id=agent_id,
+        key_version=next_version, key_state="active",
+        encryption_key_id=encrypted.key_id, blob_nonce=encrypted.nonce,
+        encrypted_private_blob=encrypted.ciphertext, public_blob=report.public_blob,
+        public_key_x=report.public_key_x, public_key_y=report.public_key_y,
+        tpm_name=report.name, tpm_parent_name=parent_name,
+        public_fingerprint=hashlib.sha256(report.public_blob).hexdigest(),
+    )
+    current.key_state = "superseded"
+    session.add(replacement)
+    session.flush()
+    return replacement
