@@ -117,6 +117,14 @@ class Tpm2P256ChildKeyProvisioner:
             parsed = TPM2B_PUBLIC.parse(*args, **kwargs)
             return parsed[0] if isinstance(parsed, tuple) else parsed
 
+        def parse_private_blob(value: bytes) -> Any:
+            parsed = TPM2B_PRIVATE.unmarshal(value)
+            return parsed[0] if isinstance(parsed, tuple) else parsed
+
+        def parse_public_blob(value: bytes) -> Any:
+            parsed = TPM2B_PUBLIC.unmarshal(value)
+            return parsed[0] if isinstance(parsed, tuple) else parsed
+
         storage_attributes = int(
             TPMA_OBJECT.FIXEDTPM
             | TPMA_OBJECT.FIXEDPARENT
@@ -131,8 +139,8 @@ class Tpm2P256ChildKeyProvisioner:
             lambda: TPM2B_SENSITIVE_CREATE(),
             lambda: TPM2B_DATA(),
             lambda: TPML_PCR_SELECTION(),
-            TPM2B_PRIVATE.unmarshal,
-            TPM2B_PUBLIC.unmarshal,
+            parse_private_blob,
+            parse_public_blob,
             ESYS_TR.OWNER,
             int(attributes),
             storage_attributes,
