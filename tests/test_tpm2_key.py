@@ -23,7 +23,7 @@ class FakePublic:
         self._wire = b"public-area"
         self._name = name
         self.publicArea = SimpleNamespace(
-            type=1,
+            type=0x23,
             nameAlg=11,
             objectAttributes=attributes,
             parameters=SimpleNamespace(
