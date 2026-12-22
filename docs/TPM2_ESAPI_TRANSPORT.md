@@ -1,6 +1,6 @@
 # TPM 2.0 ESAPI transport boundary
 
-**Status:** Read-only transport and property-diagnostics milestone; not an attestation provider.  
+**Status:** TPM transport, property diagnostics, and transient P-256 primary-key validation; not an attestation provider.  
 **Profile:** `aegis-tpm2-quote-certify-v1` remains disabled.
 
 ## What this change adds
@@ -22,6 +22,29 @@ transport. The adapter does not silently retry another device, select a
 simulator, or fall back to software. The caller must deliberately configure
 the intended transport (for example, `device:/dev/tpmrm0` on a Linux host
 where the device TCTI is installed).
+
+
+## TPM P-256 primary-key provisioning boundary
+
+`Tpm2P256PrimaryKeyProvisioner` creates a transient ECC P-256 primary signing
+key through the explicitly configured TCTI. The template requires SHA-256
+Names, ECDSA/SHA-256, and the `fixedTPM`, `fixedParent`,
+`sensitiveDataOrigin`, `userWithAuth`, and `signEncrypt` object attributes.
+It reads the public area back with `TPM2_ReadPublic`, compares the returned
+public area and TPM Name with the independently calculated public-area Name,
+checks the curve, scheme, hash, public point length, and required attributes,
+then flushes the transient handle before closing ESAPI.
+
+Only public metadata is returned. No private key material or persistent TPM
+handle is exported. This is a hierarchy-derived primary-key provisioning
+milestone, not yet a durable per-agent child-key lifecycle. The fixed-attribute
+checks are evidence about the TPM-reported public template; simulator success
+does not prove physical hardware non-exportability or protect against a
+compromised TPM/firmware/host.
+
+The P-256 primary-key operation is exercised in the isolated `swtpm`
+integration job. The profile remains disabled and the report's
+`provider_usable` value remains false.
 
 ## CI simulator validation
 
