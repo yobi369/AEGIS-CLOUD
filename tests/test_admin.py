@@ -7,6 +7,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from cryptography.hazmat.primitives import serialization
 
 from aegis_cloud.admin import (
     create_operator_credential,
@@ -324,3 +325,40 @@ def test_signing_key_rotation_writes_protected_bundle(
     bundle = json.loads(output_file.read_text(encoding="utf-8"))
     assert bundle["agent_id"] == str(agent_id)
     assert bundle["signing_private_key"]
+
+
+
+def test_p256_agent_provisioning_returns_matching_public_key_and_algorithm(
+    db_session: Session, capsys
+):
+    import base64
+
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    organization = Organization(name="P-256 Provisioning Tenant")
+    db_session.add(organization)
+    db_session.commit()
+
+    issue_agent_credential(
+        db_session,
+        organization.id,
+        "edge-p256",
+        signing_algorithm="ecdsa-p256-sha256",
+    )
+    bundle = json.loads(capsys.readouterr().out)
+    agent = db_session.get(Agent, UUID(bundle["agent_id"]))
+
+    assert bundle["signing_key_algorithm"] == "ecdsa-p256-sha256"
+    assert agent.signing_key_algorithm == "ecdsa-p256-sha256"
+    private_raw = base64.urlsafe_b64decode(
+        bundle["signing_private_key"] + "=" * (-len(bundle["signing_private_key"]) % 4)
+    )
+    private_key = ec.derive_private_key(int.from_bytes(private_raw, "big"), ec.SECP256R1())
+    expected_public = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.X962,
+        format=serialization.PublicFormat.UncompressedPoint,
+    )
+    actual_public = base64.urlsafe_b64decode(
+        agent.signing_public_key + "=" * (-len(agent.signing_public_key) % 4)
+    )
+    assert actual_public == expected_public
