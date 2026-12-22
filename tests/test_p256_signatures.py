@@ -1,5 +1,3 @@
-import base64
-
 import pytest
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
@@ -36,7 +34,7 @@ def test_p256_rejects_tampered_message():
     )
     signature = _p1363_signature(private_key, b"original")
     with pytest.raises(InvalidSignature):
-        _verify_registered_signature("ecdsa-p256-sha256", _b64url_encode(public), signature, b"tampered")
+        _verify_registered_signature(\n            "ecdsa-p256-sha256", _b64url_encode(public), signature, b"tampered"\n        )
 
 
 @pytest.mark.parametrize("signature", [b"\x00" * 64, b"\xff" * 64, b"short"])
@@ -47,7 +45,7 @@ def test_p256_rejects_invalid_signature_scalars_or_length(signature):
         format=__import__("cryptography").hazmat.primitives.serialization.PublicFormat.UncompressedPoint,
     )
     with pytest.raises(ValueError):
-        _verify_registered_signature("ecdsa-p256-sha256", _b64url_encode(public), signature, b"message")
+        _verify_registered_signature(\n            "ecdsa-p256-sha256", _b64url_encode(public), signature, b"message"\n        )
 
 
 def test_p256_rejects_invalid_public_point():
