@@ -1,6 +1,6 @@
 # TPM 2.0 ESAPI transport boundary
 
-**Status:** TPM transport, property diagnostics, and transient P-256 primary-key validation; not an attestation provider.  
+**Status:** TPM transport, property diagnostics, transient primary validation, and wrapped P-256 child create/reload validation; not an attestation provider.  
 **Profile:** `aegis-tpm2-quote-certify-v1` remains disabled.
 
 ## What this change adds
@@ -46,7 +46,7 @@ The P-256 primary-key operation is exercised in the isolated `swtpm`
 integration job. The profile remains disabled and the report's
 `provider_usable` value remains false.
 
-## CI simulator validation
+## TPM P-256 child-key lifecycle boundary\n\n`Tpm2P256ChildKeyProvisioner` recreates a restricted-decrypt RSA storage primary from the owner hierarchy, creates a P-256 ECDSA/SHA-256 signing child, loads the returned TPM-wrapped private blob, and reads the child public area back. It checks the public blob, TPM Name, curve, scheme, hash, required fixed-key attributes, and public-point lengths. Both transient child and parent handles are flushed. The result contains the opaque TPM-wrapped private blob and public metadata; it never contains a plaintext private scalar.\n\nThe wrapped private blob remains sensitive: it must be access-controlled, integrity-protected, associated with the correct TPM hierarchy/parent template, and never written to logs. This milestone does not implement database persistence, blob encryption outside the TPM, key rotation/revocation, signing, device migration, backup/recovery, or provider activation. A simulator reload proves only software-stack interoperability, not hardware non-exportability or production key custody. `provider_usable` remains false.\n\n## CI simulator validation
 
 The `tpm2-swtpm` CI job installs the native TSS libraries and an isolated
 `swtpm` TPM 2.0 simulator, starts it with a fresh state directory, and uses
