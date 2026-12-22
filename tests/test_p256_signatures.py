@@ -2,7 +2,7 @@ import base64
 
 import pytest
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 
 from aegis_cloud.security import _b64url_encode, _verify_registered_signature
@@ -20,8 +20,8 @@ def _p1363_signature(private_key, message):
 def test_p256_signature_verifies_with_registered_algorithm():
     private_key = ec.generate_private_key(ec.SECP256R1())
     public = private_key.public_key().public_bytes(
-        encoding=__import__("cryptography").hazmat.primitives.serialization.Encoding.X962,
-        format=__import__("cryptography").hazmat.primitives.serialization.PublicFormat.UncompressedPoint,
+        encoding=serialization.Encoding.X962,
+        format=serialization.PublicFormat.UncompressedPoint,
     )
     message = b"AEGIS-EVENT-V1\ninteroperability-test"
     signature = _p1363_signature(private_key, message)
