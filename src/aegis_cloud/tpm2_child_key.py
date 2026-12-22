@@ -57,6 +57,7 @@ class Tpm2P256ChildKeyProvisioner:
         public_blob_parser: Callable[[bytes], Any] | None = None,
         owner_hierarchy: Any | None = None,
         required_attributes: int | None = None,
+        storage_parent_attributes: int | None = None,
         ecc_algorithm: int | None = None,
         sha256_algorithm: int | None = None,
         curve_id: int | None = None,
@@ -77,6 +78,7 @@ class Tpm2P256ChildKeyProvisioner:
             public_blob_parser,
             owner_hierarchy,
             required_attributes,
+            storage_parent_attributes,
             ecc_algorithm,
             sha256_algorithm,
             curve_id,
@@ -111,16 +113,25 @@ class Tpm2P256ChildKeyProvisioner:
             | TPMA_OBJECT.USERWITHAUTH
             | TPMA_OBJECT.SIGN_ENCRYPT
         )
+        storage_attributes = int(
+            TPMA_OBJECT.FIXEDTPM
+            | TPMA_OBJECT.FIXEDPARENT
+            | TPMA_OBJECT.SENSITIVEDATAORIGIN
+            | TPMA_OBJECT.USERWITHAUTH
+            | TPMA_OBJECT.RESTRICTED
+            | TPMA_OBJECT.DECRYPT
+        )
         return (
             ESAPI,
             TPM2B_PUBLIC.parse,
-            TPM2B_SENSITIVE_CREATE,
-            TPM2B_DATA,
-            TPML_PCR_SELECTION,
+            lambda: TPM2B_SENSITIVE_CREATE(),
+            lambda: TPM2B_DATA(),
+            lambda: TPML_PCR_SELECTION(),
             TPM2B_PRIVATE.unmarshal,
             TPM2B_PUBLIC.unmarshal,
             ESYS_TR.OWNER,
             int(attributes),
+            storage_attributes,
             int(TPM2_ALG.ECC),
             int(TPM2_ALG.SHA256),
             int(TPM2_ECC.NIST_P256),
@@ -144,6 +155,7 @@ class Tpm2P256ChildKeyProvisioner:
             public_blob_parser,
             owner_hierarchy,
             required_attributes,
+            storage_parent_attributes,
             ecc_algorithm,
             sha256_algorithm,
             curve_id,
@@ -153,9 +165,11 @@ class Tpm2P256ChildKeyProvisioner:
         parent_handle = None
         child_handle = None
         try:
+            # TPM2_Create requires a restricted-decrypt storage parent.
+            # A signing primary cannot be used as a child-object parent.
             primary_template = template_factory(
-                "ecc256:ecdsa-sha256",
-                objectAttributes=required_attributes,
+                "rsa2048:aes128cfb",
+                objectAttributes=storage_parent_attributes,
                 nameAlg="sha256",
             )
             child_template = template_factory(
