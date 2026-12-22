@@ -4,6 +4,7 @@ import os
 
 import pytest
 
+from aegis_cloud.tpm2_key import Tpm2P256PrimaryKeyProvisioner
 from aegis_cloud.tpm2_transport import Tpm2PytssTransport
 
 
@@ -15,6 +16,7 @@ def test_explicit_swtpm_tcti_completes_real_esapi_capability_and_property_probes
     transport = Tpm2PytssTransport(tcti)
     algorithms = transport.probe_algorithm_capability()
     properties = transport.probe_fixed_properties()
+    key = Tpm2P256PrimaryKeyProvisioner(tcti).create_and_validate()
 
     assert algorithms.command == "TPM2_GetCapability(ALGS)"
     assert algorithms.response_received is True
@@ -23,3 +25,7 @@ def test_explicit_swtpm_tcti_completes_real_esapi_capability_and_property_probes
     assert properties.provider_usable is False
     assert properties.properties
     assert properties.family_indicator is not None
+    assert len(key.public_key_x) == 32
+    assert len(key.public_key_y) == 32
+    assert key.name
+    assert key.provider_usable is False
