@@ -2,29 +2,45 @@
 
 ## Implemented foundation
 
-The initial implementation branch adds three reusable server-side primitives:
+The implementation branch contains server-side primitives for:
 
 - SHA-256 fingerprints for DER SubjectPublicKeyInfo AK pins.
 - Resolution of an AK only through a server-owned pin map, rejecting unknown and revoked keys.
-- Domain-separated SHA-256 qualifying-data derivation bound to organization, agent, challenge ID, a hash of the server-held challenge secret, purpose, profile ID, and the exact TPM public-area bytes for the agent signing key.
+- Server-pinned AK Qualified Name storage; this value must come from trusted provisioning, never client evidence.
+- Domain-separated SHA-256 qualifying-data derivation bound to organization, agent, challenge ID, a hash of the server-held challenge secret, purpose, profile ID, and exact TPM public-area bytes.
 - Strict canonical unpadded Base64URL decoding with size limits.
 
-The qualifying-data output is exactly 32 bytes for use as TPM2B_DATA. The challenge secret itself is never serialized into the evidence or qualifying-data payload.
+## Quote-and-certify verifier slice
 
-## Explicitly not implemented yet
+The optional `tpm2-pytss`-backed verifier now:
 
-This is **not** a TPM verifier and does not establish hardware assurance. It does not yet:
+- Strictly decodes bounded quote, certify, signature, AK and signing public-area evidence.
+- Uses TPM structure unmarshalling and rejects trailing bytes.
+- Requires both attestations to carry TPM-generated magic, the expected quote/certify type, the pinned AK Qualified Name and identical expected qualifying data.
+- Verifies both signatures against the same server-pinned AK public key.
+- Requires a TPM ECC NIST P-256 signing public area, SHA-256 Name algorithm, ECDSA/SHA-256 scheme, and fixedTPM, fixedParent, sensitiveDataOrigin and sign attributes.
+- Calculates the TPM Name of the certified signing public area and compares it to the certify attestation.
+- Compares quote PCR selection and PCR digest against explicit server-configured policy.
+- Fails closed if the optional TPM library is unavailable, trust pin is missing, or policy inputs are incomplete.
 
-- parse TPM2B_ATTEST / TPMS_ATTEST with tpm2-pytss;
-- verify TPMT_SIGNATURE values over the exact attestation bytes;
-- validate quote and certify attestation types, qualifiedSigner, extraData, or same-AK binding;
-- calculate TPM Names from TPMT_PUBLIC;
-- enforce fixedTPM, fixedParent, sensitiveDataOrigin, signing attributes, or P-256 scheme;
-- validate PCR selection, PCR digest, measurement policy, or event logs;
-- create or use a non-exportable TPM agent signing key.
+Install the optional native TPM binding with `pip install -e ".[tpm2]"`. The package depends on the system TPM2-TSS libraries; this is intentionally not a base application dependency.
 
-The provider remains unregistered and disabled. These primitives cannot return VerifiedAttestationClaims and cannot be used to enroll an agent. No fallback to OS keyring or software signing is permitted when TPM is required.
+## Important assurance limitations
 
-## Next implementation gate
+This verifier slice is **not enabled or registered** in the provider dispatcher and does not by itself establish a complete hardware trust chain. In particular:
 
-Implement the TPM2_Pytss-backed parser and verifier against authoritative TCG structures, then add simulator vectors and negative tests. Physical TPM hardware-in-the-loop tests remain a separate required gate before enabling the profile.
+- AK trust is currently based on a server-provisioned DER public-key pin and Qualified Name; EK certificate chain validation and automated enrollment/provisioning are not implemented.
+- PCR policy is an exact server-configured selection/digest comparison; event-log replay and measured-boot policy evaluation are not implemented.
+- No physical TPM hardware-in-the-loop validation has been completed.
+- TPM primary/child-key creation, reload validation, and protected wrapped-blob persistence/lifecycle are implemented in the adjacent TPM milestones. TPM-resident agent signing and end-to-end signing integration are not implemented.
+- The verifier's output is a narrow verified-evidence result, not a production-ready device identity or enrollment decision.
+
+The profile remains unregistered and disabled. There is no fallback to OS keyring or software signing when TPM is required.
+
+## Next gates
+
+1. Add real TPM simulator-generated positive and negative quote/certify vectors.
+2. Validate actual TPMT_PUBLIC and AK Qualified Name provisioning against supported TPMs.
+3. Validate PCR policy against measured-boot event logs and a defined platform profile.
+4. Add EK/AK certificate trust and revocation policy where required by the deployment.
+5. Run physical TPM hardware-in-the-loop tests before any profile enablement.
