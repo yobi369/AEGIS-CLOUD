@@ -115,23 +115,34 @@ def _verify_registered_signature(
     verifier(public_key, signature, message)
 
 
-def issue_agent_signing_key(session: Session, agent: Agent) -> tuple[UUID, str]:
-    """Create or rotate an Ed25519 key; return its private key exactly once."""
-    private_key = Ed25519PrivateKey.generate()
-    public_key = private_key.public_key()
+def issue_agent_signing_key(
+    session: Session, agent: Agent, algorithm: str = "ed25519"
+) -> tuple[UUID, str]:
+    """Create an explicitly selected signing key; return its private value once."""
     key_id = uuid4()
-    raw_private = private_key.private_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PrivateFormat.Raw,
-        encryption_algorithm=serialization.NoEncryption(),
-    )
-    raw_public = public_key.public_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PublicFormat.Raw,
-    )
+    if algorithm == "ed25519":
+        private_key = Ed25519PrivateKey.generate()
+        raw_private = private_key.private_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PrivateFormat.Raw,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        raw_public = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+    elif algorithm == "ecdsa-p256-sha256":
+        private_key = ec.generate_private_key(ec.SECP256R1())
+        raw_private = private_key.private_numbers().private_value.to_bytes(32, "big")
+        raw_public = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.X962,
+            format=serialization.PublicFormat.UncompressedPoint,
+        )
+    else:
+        raise ValueError("unsupported agent signing algorithm")
     agent.signing_key_id = key_id
     agent.signing_public_key = _b64url_encode(raw_public)
-    agent.signing_key_algorithm = "ed25519"
+    agent.signing_key_algorithm = algorithm
     session.flush()
     return key_id, _b64url_encode(raw_private)
 
