@@ -47,27 +47,33 @@ def test_verifier_accepts_real_swtpm_quote_and_certify_vectors():
 
     with ESAPI(tcti=tcti) as esys:
         esys.startup(TPM2_SU.CLEAR)
+        storage_handle = None
         ak_handle = None
         signing_handle = None
         try:
+            storage_handle, _, _, _, _ = esys.create_primary(None)
             ak_template = TPM2B_PUBLIC.parse(
                 "ecc256:ecdsa-sha256",
                 nameAlg=TPM2_ALG.SHA256,
                 objectAttributes=ak_attrs,
             )
-            ak_handle, ak_public, _, _, _ = esys.create_primary(
-                None, ak_template, primary_handle=ESYS_TR.OWNER
+            ak_template.publicArea.parameters.eccDetail.symmetric.algorithm = TPM2_ALG.NULL
+            ak_template.publicArea.parameters.eccDetail.kdf.scheme = TPM2_ALG.NULL
+            ak_private, ak_public, _, _, _ = esys.create(
+                storage_handle, None, ak_template
             )
+            ak_handle = esys.load(storage_handle, ak_private, ak_public)
 
             signing_template = TPM2B_PUBLIC.parse(
                 "ecc256:ecdsa-sha256",
                 nameAlg=TPM2_ALG.SHA256,
                 objectAttributes=required_attrs,
             )
+            signing_template.publicArea.parameters.eccDetail.symmetric.algorithm = TPM2_ALG.NULL
             private, signing_public, _, _, _ = esys.create(
-                ak_handle, None, signing_template
+                storage_handle, None, signing_template
             )
-            signing_handle = esys.load(ak_handle, private, signing_public)
+            signing_handle = esys.load(storage_handle, private, signing_public)
 
             quote, quote_signature = esys.quote(
                 ak_handle, pcr_selection, qualifying_data
@@ -150,3 +156,5 @@ def test_verifier_accepts_real_swtpm_quote_and_certify_vectors():
                 esys.flush_context(signing_handle)
             if ak_handle is not None:
                 esys.flush_context(ak_handle)
+            if storage_handle is not None:
+                esys.flush_context(storage_handle)
