@@ -25,7 +25,6 @@ def test_verifier_accepts_real_swtpm_quote_and_certify_vectors():
     from tpm2_pytss import (
         ESAPI,
         TPM2_ALG,
-        TPM2_SU,
         TPM2B_PUBLIC,
         TPMA_OBJECT,
         TPML_PCR_SELECTION,
@@ -45,7 +44,6 @@ def test_verifier_accepts_real_swtpm_quote_and_certify_vectors():
     ak_attrs = required_attrs | TPMA_OBJECT.RESTRICTED
 
     with ESAPI(tcti=tcti) as esys:
-        esys.startup(TPM2_SU.CLEAR)
         storage_handle = None
         ak_handle = None
         signing_handle = None
