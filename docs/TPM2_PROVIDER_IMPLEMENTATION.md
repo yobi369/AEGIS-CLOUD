@@ -23,7 +23,7 @@ The optional `tpm2-pytss`-backed verifier now:
 - Compares quote PCR selection and PCR digest against explicit server-configured policy.
 - Fails closed if the optional TPM library is unavailable, trust pin is missing, or policy inputs are incomplete.
 
-Install the optional native TPM binding with `pip install -e ".[tpm]"`. The package depends on the system TPM2-TSS libraries; this is intentionally not a base application dependency.
+Install the optional native TPM binding with `pip install -e ".[tpm2]"`. The package depends on the system TPM2-TSS libraries; this is intentionally not a base application dependency.
 
 ## Important assurance limitations
 
