@@ -9,8 +9,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
@@ -81,7 +80,6 @@ def _verify_ed25519_signature(public_key: str, signature: bytes, message: bytes)
     if len(raw_public_key) != 32:
         raise ValueError("invalid Ed25519 public key length")
     Ed25519PublicKey.from_public_bytes(raw_public_key).verify(signature, message)
-
 
 
 _P256_ORDER = int("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16)
