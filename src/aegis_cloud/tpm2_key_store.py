@@ -37,6 +37,7 @@ class EncryptedBlob:
     nonce: bytes
     ciphertext: bytes
     key_id: str
+    wrapped_data_key: bytes | None = None
 
 
 class TpmKeyBlobCipher:
@@ -138,6 +139,7 @@ class TpmAgentKey(Base):
     encryption_key_id: Mapped[str] = mapped_column(String(128), nullable=False)
     blob_nonce: Mapped[bytes] = mapped_column(LargeBinary(12), nullable=False)
     encrypted_private_blob: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    wrapped_data_key: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     public_blob: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     public_key_x: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
     public_key_y: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
@@ -188,7 +190,8 @@ def persist_active_key(
         id=record_id, organization_id=organization_id, agent_id=agent_id,
         key_version=key_version, key_state="active",
         encryption_key_id=encrypted.key_id, blob_nonce=encrypted.nonce,
-        encrypted_private_blob=encrypted.ciphertext, public_blob=report.public_blob,
+        encrypted_private_blob=encrypted.ciphertext,
+        wrapped_data_key=encrypted.wrapped_data_key, public_blob=report.public_blob,
         public_key_x=report.public_key_x, public_key_y=report.public_key_y,
         tpm_name=report.name, tpm_parent_name=parent_name,
         public_fingerprint=public_fingerprint,
@@ -212,7 +215,10 @@ def load_active_wrapped_blob(
     ).scalar_one_or_none()
     if record is None:
         raise TpmKeyStoreError("No active TPM key exists for this agent")
-    blob = EncryptedBlob(record.blob_nonce, record.encrypted_private_blob, record.encryption_key_id)
+    blob = EncryptedBlob(
+        record.blob_nonce, record.encrypted_private_blob, record.encryption_key_id,
+        record.wrapped_data_key,
+    )
     plaintext = cipher.decrypt(
         blob, organization_id=organization_id, agent_id=agent_id,
         key_id=record.id, version=record.key_version,
@@ -283,7 +289,8 @@ def rotate_active_key(
         id=new_id, organization_id=organization_id, agent_id=agent_id,
         key_version=next_version, key_state="active",
         encryption_key_id=encrypted.key_id, blob_nonce=encrypted.nonce,
-        encrypted_private_blob=encrypted.ciphertext, public_blob=report.public_blob,
+        encrypted_private_blob=encrypted.ciphertext,
+        wrapped_data_key=encrypted.wrapped_data_key, public_blob=report.public_blob,
         public_key_x=report.public_key_x, public_key_y=report.public_key_y,
         tpm_name=report.name, tpm_parent_name=parent_name,
         public_fingerprint=hashlib.sha256(report.public_blob).hexdigest(),
