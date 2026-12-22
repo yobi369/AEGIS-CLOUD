@@ -24,6 +24,7 @@ aegis-admin = "aegis_cloud.admin:main"
 
 [project.optional-dependencies]
 dev = ["httpx>=0.27,<1.0", "pytest>=8.3,<10.0", "ruff>=0.8,<1.0"]
+tpm2 = ["tpm2-pytss>=3.0,<4.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
