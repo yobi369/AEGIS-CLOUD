@@ -6,9 +6,8 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from aegis_cloud.models import Agent, Organization
+from aegis_cloud.models import Agent, Base, Organization
 from aegis_cloud.tpm2_child_key import Tpm2P256ChildKeyReport
-from aegis_cloud.models import Base
 from aegis_cloud.tpm2_key_store import (
     TpmKeyBlobCipher,
     TpmKeyStoreError,
