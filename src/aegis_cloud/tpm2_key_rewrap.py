@@ -67,7 +67,7 @@ def rewrap_agent_key_blobs(
         .with_for_update()
     ).scalars().all()
 
-    staged: list[tuple[TpmAgentKey, bytes, bytes]] = []
+    staged: list[tuple[TpmAgentKey, bytes, bytes, bytes | None]] = []
     for record in records:
         if record.encryption_key_id == new_cipher.key_id:
             continue
@@ -96,7 +96,7 @@ def rewrap_agent_key_blobs(
             key_id=record.id,
             version=record.key_version,
         )
-        staged.append((record, target.nonce, target.ciphertext))
+        staged.append((record, target.nonce, target.ciphertext, target.wrapped_data_key))
 
     for record, nonce, ciphertext in staged:
         record.blob_nonce = nonce
