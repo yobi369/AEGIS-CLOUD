@@ -9,7 +9,8 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, utils
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
@@ -81,8 +82,26 @@ def _verify_ed25519_signature(public_key: str, signature: bytes, message: bytes)
     Ed25519PublicKey.from_public_bytes(raw_public_key).verify(signature, message)
 
 
+_P256_ORDER = int("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16)
+
+
+def _verify_p256_signature(public_key: str, signature: bytes, message: bytes) -> None:
+    """Verify P-256/SHA-256 using SEC1 uncompressed keys and P1363 r||s signatures."""
+    raw_public_key = _b64url_decode(public_key)
+    if len(raw_public_key) != 65 or raw_public_key[0] != 4:
+        raise ValueError("invalid P-256 public-key encoding")
+    if len(signature) != 64:
+        raise ValueError("invalid P-256 signature length")
+    r, scalar_s = int.from_bytes(signature[:32], "big"), int.from_bytes(signature[32:], "big")
+    if not (1 <= r < _P256_ORDER and 1 <= scalar_s <= _P256_ORDER // 2):
+        raise ValueError("invalid or non-canonical P-256 signature scalars")
+    key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw_public_key)
+    key.verify(utils.encode_dss_signature(r, scalar_s), message, ec.ECDSA(hashes.SHA256()))
+
+
 _SIGNATURE_VERIFIERS = {
     "ed25519": _verify_ed25519_signature,
+    "ecdsa-p256-sha256": _verify_p256_signature,
 }
 
 

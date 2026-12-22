@@ -4,7 +4,7 @@
 
 ## Authentication and tenant selection
 
-Agent ingestion requires an agent bearer token and a signature over the exact raw request body. Each registered agent signing key has a server-stored algorithm identifier; verification dispatches only from that stored identifier, never from a client-controlled algorithm header. The current supported profile is `ed25519`. The signing private key is issued once through the trusted local provisioning CLI; only the public key and algorithm identifier are stored by AEGIS.
+Agent ingestion requires an agent bearer token and a signature over the exact raw request body. Each registered agent signing key has a server-stored algorithm identifier; verification dispatches only from that stored identifier, never from a client-controlled algorithm header. The supported server verification profiles are `ed25519` and `ecdsa-p256-sha256`. The signing private key is issued once through the trusted local provisioning CLI; only the public key and algorithm identifier are stored by AEGIS.
 
 Operator endpoints require an operator bearer token and an explicit tenant selector:
 
@@ -44,7 +44,7 @@ Required headers in addition to `Authorization: Bearer <agent-token>`:
 - `X-AEGIS-Key-Id`: current signing-key UUID returned by local provisioning.
 - `X-AEGIS-Timestamp`: Unix timestamp in seconds; must be within ±300 seconds of server time.
 - `X-AEGIS-Nonce`: unique URL-safe random value (16–128 characters).
-- `X-AEGIS-Signature`: canonical unpadded Base64URL signature for the registered key algorithm (currently Ed25519, 64 bytes).
+- `X-AEGIS-Signature`: canonical unpadded Base64URL signature for the registered key algorithm (Ed25519: 64 bytes; P-256: 64-byte IEEE P1363 `r||s`, low-S canonical form).
 
 The signature covers this exact UTF-8 byte sequence, including newline separators, followed by the exact raw HTTP body:
 
@@ -56,7 +56,7 @@ AEGIS-EVENT-V1\n
 <raw-request-body>
 ```
 
-The server verifies the signature against the public key and algorithm registered to the authenticated agent and active key ID. Unknown or unsupported registered algorithms fail closed; clients cannot request an algorithm or trigger a downgrade. It reserves a SHA-256 hash of the nonce in the database; reuse returns HTTP `409`. Nonce records expire after 10 minutes and expired records are cleaned during ingestion. Invalid/missing signatures or timestamps return HTTP `401`. Key rotation immediately invalidates the previous signing key. The private key is never stored by the service and must be protected by the agent.
+The server verifies the signature against the public key and algorithm registered to the authenticated agent and active key ID. Unknown or unsupported registered algorithms fail closed; clients cannot request an algorithm or trigger a downgrade. P-256 public keys use a 65-byte uncompressed SEC1 point encoded as canonical unpadded Base64URL. P-256 signatures use SHA-256 ECDSA in fixed-width IEEE P1363 `r||s` form; high-S signatures are rejected. Agent-side P-256 key provisioning and signing are not yet implemented. It reserves a SHA-256 hash of the nonce in the database; reuse returns HTTP `409`. Nonce records expire after 10 minutes and expired records are cleaned during ingestion. Invalid/missing signatures or timestamps return HTTP `401`. Key rotation immediately invalidates the previous signing key. The private key is never stored by the service and must be protected by the agent.
 
 The endpoint accepts an event from an authenticated agent and derives the organization from that agent record. Organization IDs are not accepted in the event body.
 
