@@ -104,6 +104,7 @@ def make_provisioner(instance: FakeEsapi):
         public_blob_parser=lambda value: value,
         owner_hierarchy="OWNER",
         required_attributes=262258,
+        storage_parent_attributes=196722,
         ecc_algorithm=0x23,
         sha256_algorithm=11,
         curve_id=3,
