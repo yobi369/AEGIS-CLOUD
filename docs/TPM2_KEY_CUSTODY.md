@@ -12,7 +12,7 @@ The authenticated additional data binds ciphertext to the organization, agent, k
 - A partial unique index enforces at most one active TPM key per agent at the database layer.
 - `load_active_wrapped_blob` returns only the active record's TPM-wrapped blob after authenticated decryption. The caller must load it into the matching TPM and validate the returned public identity before use.
 - `revoke_active_key` requires a reason and preserves the encrypted blob and metadata for audit/forensic retention.
-- Key rotation is deliberately not implicit: the next lifecycle increment must implement a transactional replacement protocol and explicit old-key supersession.
+- `rotate_active_key` requires an existing active key, inserts the replacement under a new monotonically increasing version, and marks the previous record superseded in the caller-owned transaction. A failed transaction must be rolled back so the old key remains active.
 
 ## Operational requirements and limits
 
