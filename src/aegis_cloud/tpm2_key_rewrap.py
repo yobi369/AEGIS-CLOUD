@@ -15,7 +15,6 @@ from aegis_cloud.models import Agent
 from aegis_cloud.tpm2_key_store import (
     EncryptedBlob,
     TpmAgentKey,
-    TpmKeyBlobCipher,
     TpmKeyStoreError,
 )
 
@@ -25,8 +24,8 @@ def rewrap_agent_key_blobs(
     *,
     organization_id: UUID,
     agent_id: UUID,
-    old_keyring: Mapping[str, TpmKeyBlobCipher],
-    new_cipher: TpmKeyBlobCipher,
+    old_keyring: Mapping[str, object],
+    new_cipher: object,
 ) -> int:
     """Re-encrypt every retained blob for one agent under a new external key.
 
@@ -38,10 +37,12 @@ def rewrap_agent_key_blobs(
     """
     if not isinstance(old_keyring, Mapping):
         raise TypeError("Old-key resolver must be a mapping")
-    if not isinstance(new_cipher, TpmKeyBlobCipher):
+    if not callable(getattr(new_cipher, "encrypt", None)) or not isinstance(
+        getattr(new_cipher, "key_id", None), str
+    ):
         raise TypeError("A validated target TPM blob cipher is required")
     for key_id, cipher in old_keyring.items():
-        if not isinstance(key_id, str) or not isinstance(cipher, TpmKeyBlobCipher):
+        if not isinstance(key_id, str) or not callable(getattr(cipher, "decrypt", None)):
             raise ValueError("Old-key resolver entries must map key IDs to TPM blob ciphers")
         if key_id != cipher.key_id:
             raise ValueError("Old-key resolver ID does not match its cipher key ID")
@@ -67,7 +68,7 @@ def rewrap_agent_key_blobs(
         .with_for_update()
     ).scalars().all()
 
-    staged: list[tuple[TpmAgentKey, bytes, bytes]] = []
+    staged: list[tuple[TpmAgentKey, bytes, bytes, bytes | None]] = []
     for record in records:
         if record.encryption_key_id == new_cipher.key_id:
             continue
@@ -81,6 +82,7 @@ def rewrap_agent_key_blobs(
             nonce=record.blob_nonce,
             ciphertext=record.encrypted_private_blob,
             key_id=record.encryption_key_id,
+            wrapped_data_key=record.wrapped_data_key,
         )
         plaintext = old_cipher.decrypt(
             source,
@@ -96,12 +98,13 @@ def rewrap_agent_key_blobs(
             key_id=record.id,
             version=record.key_version,
         )
-        staged.append((record, target.nonce, target.ciphertext))
+        staged.append((record, target.nonce, target.ciphertext, target.wrapped_data_key))
 
-    for record, nonce, ciphertext in staged:
+    for record, nonce, ciphertext, wrapped_data_key in staged:
         record.blob_nonce = nonce
         record.encrypted_private_blob = ciphertext
         record.encryption_key_id = new_cipher.key_id
+        record.wrapped_data_key = wrapped_data_key
     if staged:
         session.flush()
     return len(staged)
