@@ -59,3 +59,23 @@ retiring the previous local key.
 A successful key-store read-back proves that the backend retained the value;
 it does not prove hardware isolation, backup safety, or resistance to a
 compromised privileged host.
+
+
+## P-256 signing
+
+The agent also provides `OSKeyringP256Signer` for the server-registered
+`ecdsa-p256-sha256` algorithm. Import the 32-byte private scalar as canonical
+unpadded Base64URL, keyed by the agent UUID and signing-key UUID. The provider
+derives the public key and returns it as canonical unpadded Base64URL containing
+the 65-byte uncompressed SEC1 point.
+
+Signatures are SHA-256 ECDSA encoded as fixed-width 64-byte IEEE P1363
+`r||s`; the signer normalizes `s` to the low-S form expected by the server.
+The server must register the exact public key and algorithm identifier before
+signed telemetry using this key is accepted. Do not select the algorithm from
+an untrusted request header.
+
+This provider uses the same OS keyring boundary as the Ed25519 provider. It
+does not provide TPM/HSM key generation, non-exportable hardware custody,
+device attestation, or a TPM2_Certify proof. A key imported into an OS keyring
+may still be exportable to a process with sufficient account privileges.
