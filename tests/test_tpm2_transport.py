@@ -82,7 +82,7 @@ def test_fixed_property_probe_parses_untrusted_diagnostics_and_closes_esapi():
         SimpleNamespace(property=0x10C, value=0x00030004),
     ]
     tagged = SimpleNamespace(count=len(items), tpmProperty=items)
-    data = SimpleNamespace(tpmProperties=tagged)
+    data = SimpleNamespace(data=SimpleNamespace(tpmProperties=tagged))
     instances = []
 
     def factory(*, tcti):
