@@ -6,11 +6,12 @@ changes TPM object identity, or enables the TPM provider.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from aegis_cloud.tpm2_key_store import (
+from aegis_cloud.models import Agent\nfrom aegis_cloud.tpm2_key_store import (
     EncryptedBlob,
     TpmAgentKey,
     TpmKeyBlobCipher,
