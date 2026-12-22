@@ -98,8 +98,8 @@ class Tpm2P256ChildKeyProvisioner:
                 TPM2B_PRIVATE,
                 TPM2B_PUBLIC,
                 TPM2B_SENSITIVE_CREATE,
-                TPML_PCR_SELECTION,
                 TPMA_OBJECT,
+                TPML_PCR_SELECTION,
             )
         except (ImportError, OSError) as exc:
             raise Tpm2ChildKeyApiUnavailable(
@@ -113,6 +113,10 @@ class Tpm2P256ChildKeyProvisioner:
             | TPMA_OBJECT.USERWITHAUTH
             | TPMA_OBJECT.SIGN_ENCRYPT
         )
+        def parse_template(*args: Any, **kwargs: Any) -> Any:
+            parsed = TPM2B_PUBLIC.parse(*args, **kwargs)
+            return parsed[0] if isinstance(parsed, tuple) else parsed
+
         storage_attributes = int(
             TPMA_OBJECT.FIXEDTPM
             | TPMA_OBJECT.FIXEDPARENT
@@ -123,7 +127,7 @@ class Tpm2P256ChildKeyProvisioner:
         )
         return (
             ESAPI,
-            TPM2B_PUBLIC.parse,
+            parse_template,
             lambda: TPM2B_SENSITIVE_CREATE(),
             lambda: TPM2B_DATA(),
             lambda: TPML_PCR_SELECTION(),
