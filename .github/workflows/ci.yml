@@ -99,5 +99,10 @@ jobs:
           done
           echo "swtpm did not become ready"
           exit 1
-      - name: Exercise real tpm2-pytss ESAPI transport
-        run: pytest -q tests/test_tpm2_swtpm_integration.py
+      - name: Exercise TPM ESAPI transport and quote/certify verification
+        run: |
+          tests=(tests/test_tpm2_quote_certify_swtpm.py)
+          if [ -f tests/test_tpm2_swtpm_integration.py ]; then
+            tests+=(tests/test_tpm2_swtpm_integration.py)
+          fi
+          pytest -q "${tests[@]}"
