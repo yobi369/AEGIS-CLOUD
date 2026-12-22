@@ -3,7 +3,6 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
-from cryptography.exceptions import InvalidTag
 
 from aegis_cloud.tpm2_key_store import (
     EncryptedBlob,
