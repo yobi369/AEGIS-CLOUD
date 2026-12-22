@@ -203,9 +203,8 @@ class OSKeyringP256Signer:
                 raise SigningKeyStoreError(
                     "A signing key already exists for this agent and key ID"
                 )
-            self._backend.set_password(
-                self._service_name, username, base64.urlsafe_b64encode(raw_key).decode("ascii").rstrip("=")
-            )
+            encoded_key = base64.urlsafe_b64encode(raw_key).decode("ascii").rstrip("=")
+            self._backend.set_password(self._service_name, username, encoded_key)
             stored = self._backend.get_password(self._service_name, username)
         except SigningKeyStoreError:
             raise
