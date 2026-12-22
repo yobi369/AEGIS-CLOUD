@@ -24,11 +24,10 @@ def test_verifier_accepts_real_swtpm_quote_and_certify_vectors():
 
     from tpm2_pytss import (
         ESAPI,
-        ESYS_TR,
-        TPMA_OBJECT,
         TPM2_ALG,
         TPM2_SU,
         TPM2B_PUBLIC,
+        TPMA_OBJECT,
         TPML_PCR_SELECTION,
         TPMS_ATTEST,
         TPMT_SIG_SCHEME,
@@ -57,7 +56,9 @@ def test_verifier_accepts_real_swtpm_quote_and_certify_vectors():
                 nameAlg=TPM2_ALG.SHA256,
                 objectAttributes=ak_attrs,
             )
-            ak_template.publicArea.parameters.eccDetail.symmetric.algorithm = TPM2_ALG.NULL
+            ak_template.publicArea.parameters.eccDetail.symmetric.algorithm = (
+                TPM2_ALG.NULL
+            )
             ak_template.publicArea.parameters.eccDetail.kdf.scheme = TPM2_ALG.NULL
             ak_private, ak_public, _, _, _ = esys.create(
                 storage_handle, None, ak_template
@@ -69,7 +70,9 @@ def test_verifier_accepts_real_swtpm_quote_and_certify_vectors():
                 nameAlg=TPM2_ALG.SHA256,
                 objectAttributes=required_attrs,
             )
-            signing_template.publicArea.parameters.eccDetail.symmetric.algorithm = TPM2_ALG.NULL
+            signing_template.publicArea.parameters.eccDetail.symmetric.algorithm = (
+                TPM2_ALG.NULL
+            )
             private, signing_public, _, _, _ = esys.create(
                 storage_handle, None, signing_template
             )
