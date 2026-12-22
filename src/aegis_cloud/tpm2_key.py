@@ -186,8 +186,8 @@ class Tpm2P256PrimaryKeyProvisioner:
                         "TPM key does not use ECDSA with SHA-256",
                     )
                     point = read_area.unique.ecc
-                    public_x = bytes(point.x)
-                    public_y = bytes(point.y)
+                    public_x = bytes(point.x.buffer)
+                    public_y = bytes(point.y.buffer)
                     self._require(
                         len(public_x) == 32 and len(public_y) == 32,
                         "TPM returned an invalid P-256 public point length",
