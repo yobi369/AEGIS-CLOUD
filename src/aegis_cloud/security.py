@@ -1,0 +1,298 @@
+"""Credential issuance and authentication helpers for agents and operators."""
+
+import base64
+import hashlib
+import re
+import secrets
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
+from fastapi import Depends, Header, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from aegis_cloud.authorization import AuthorizationDenied, Permission, require_permission
+from aegis_cloud.db import get_db
+from aegis_cloud.models import (
+    Agent,
+    AgentEventNonce,
+    Operator,
+    Organization,
+    OrganizationMembership,
+)
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+@dataclass(frozen=True)
+class AuthenticatedAgent:
+    """Verified workload identity; tenant identity is derived from the database."""
+
+    agent_id: UUID
+    organization_id: UUID
+
+
+@dataclass(frozen=True)
+class AuthenticatedOperator:
+    """Verified human identity and role within one explicitly selected tenant."""
+
+    operator_id: UUID
+    organization_id: UUID
+    role: str
+
+
+def hash_token(token: str) -> str:
+    """Hash a high-entropy bearer token before it is persisted."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _b64url_encode(value: bytes) -> str:
+    """Encode bytes as unpadded URL-safe Base64."""
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(value: str) -> bytes:
+    """Decode unpadded URL-safe Base64, rejecting malformed input."""
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def issue_agent_signing_key(session: Session, agent: Agent) -> tuple[UUID, str]:
+    """Create or rotate an Ed25519 key; return its private key exactly once."""
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key()
+    key_id = uuid4()
+    raw_private = private_key.private_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PrivateFormat.Raw,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    raw_public = public_key.public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    agent.signing_key_id = key_id
+    agent.signing_public_key = _b64url_encode(raw_public)
+    session.flush()
+    return key_id, _b64url_encode(raw_private)
+
+
+def agent_event_signing_message(
+    *, key_id: str, timestamp: str, nonce: str, body: bytes
+) -> bytes:
+    """Return the exact versioned byte sequence an agent must sign."""
+    return (
+        b"AEGIS-EVENT-V1\n"
+        + key_id.encode("ascii")
+        + b"\n"
+        + timestamp.encode("ascii")
+        + b"\n"
+        + nonce.encode("ascii")
+        + b"\n"
+        + body
+    )
+
+
+def verify_agent_event_signature(
+    session: Session,
+    *,
+    agent_id: UUID,
+    key_id: str,
+    timestamp: str,
+    nonce: str,
+    signature: str,
+    body: bytes,
+) -> None:
+    """Verify an Ed25519 request signature and atomically reserve its nonce."""
+    unauthorized = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Valid signed agent event required",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        parsed_key_id = UUID(key_id)
+        if not re.fullmatch(r"[0-9]{10,12}", timestamp):
+            raise ValueError("invalid timestamp")
+        signed_at = int(timestamp)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", nonce):
+            raise ValueError("invalid nonce")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{86}", signature):
+            raise ValueError("invalid signature encoding")
+        signature_bytes = _b64url_decode(signature)
+        if len(signature_bytes) != 64:
+            raise ValueError("invalid signature length")
+        now = datetime.now(UTC)
+        if abs(now.timestamp() - signed_at) > 300:
+            raise ValueError("signature timestamp outside allowed clock skew")
+    except (ValueError, TypeError):
+        raise unauthorized from None
+
+    agent = session.scalar(
+        select(Agent).where(
+            Agent.id == agent_id,
+            Agent.signing_key_id == parsed_key_id,
+            Agent.signing_public_key.is_not(None),
+            Agent.revoked_at.is_(None),
+        )
+    )
+    if agent is None:
+        raise unauthorized
+    try:
+        public_key = Ed25519PublicKey.from_public_bytes(
+            _b64url_decode(agent.signing_public_key)
+        )
+        public_key.verify(
+            signature_bytes,
+            agent_event_signing_message(
+                key_id=key_id, timestamp=timestamp, nonce=nonce, body=body
+            ),
+        )
+    except (InvalidSignature, ValueError):
+        raise unauthorized from None
+
+    session.execute(
+        delete(AgentEventNonce).where(AgentEventNonce.expires_at <= now)
+    )
+    session.add(
+        AgentEventNonce(
+            agent_id=agent_id,
+            nonce_hash=hashlib.sha256(nonce.encode("ascii")).hexdigest(),
+            expires_at=now + timedelta(minutes=10),
+        )
+    )
+    try:
+        session.flush()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Signed event nonce has already been used",
+        ) from exc
+
+
+def issue_agent_token(
+    session: Session, *, organization_id: UUID, name: str
+) -> tuple[Agent, str]:
+    """Create an agent credential. The plaintext token is returned exactly once."""
+    token = secrets.token_urlsafe(32)
+    agent = Agent(
+        organization_id=organization_id,
+        name=name,
+        token_hash=hash_token(token),
+    )
+    session.add(agent)
+    session.flush()
+    return agent, token
+
+
+def authenticate_agent(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),  # noqa: B008
+    session: Session = Depends(get_db),  # noqa: B008
+) -> AuthenticatedAgent:
+    """Resolve an active agent and organization from a hashed bearer credential."""
+    unauthorized = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Valid agent credentials required",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise unauthorized
+
+    agent = session.scalar(
+        select(Agent).where(
+            Agent.token_hash == hash_token(credentials.credentials),
+            Agent.revoked_at.is_(None),
+        )
+    )
+    if agent is None:
+        raise unauthorized
+
+    organization = session.get(Organization, agent.organization_id)
+    if organization is None or not organization.is_active:
+        raise unauthorized
+
+    return AuthenticatedAgent(
+        agent_id=agent.id,
+        organization_id=agent.organization_id,
+    )
+
+
+def resolve_operator(
+    session: Session, token: str, organization_id: UUID
+) -> AuthenticatedOperator:
+    """Authenticate an operator and prove active membership in the selected tenant."""
+    unauthorized = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Valid operator credentials required",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    operator = session.scalar(
+        select(Operator).where(
+            Operator.token_hash == hash_token(token),
+            Operator.is_active.is_(True),
+            Operator.revoked_at.is_(None),
+        )
+    )
+    if operator is None:
+        raise unauthorized
+
+    organization = session.get(Organization, organization_id)
+    membership = session.scalar(
+        select(OrganizationMembership).where(
+            OrganizationMembership.operator_id == operator.id,
+            OrganizationMembership.organization_id == organization_id,
+            OrganizationMembership.is_active.is_(True),
+        )
+    )
+    if organization is None or not organization.is_active or membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Active membership in the selected organization is required",
+        )
+
+    return AuthenticatedOperator(
+        operator_id=operator.id,
+        organization_id=organization_id,
+        role=membership.role,
+    )
+
+
+def authenticate_operator(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),  # noqa: B008
+    organization_id: UUID = Header(alias="X-AEGIS-Organization"),  # noqa: B008
+    session: Session = Depends(get_db),  # noqa: B008
+) -> AuthenticatedOperator:
+    """Authenticate a human token against an explicitly selected active membership."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Valid operator credentials required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return resolve_operator(session, credentials.credentials, organization_id)
+
+
+def require_operator_permission(permission: Permission | str):
+    """Build a FastAPI dependency enforcing a permission on verified membership."""
+
+    def dependency(
+        operator: AuthenticatedOperator = Depends(authenticate_operator),  # noqa: B008
+    ) -> AuthenticatedOperator:
+        try:
+            require_permission(operator.role, permission)
+        except AuthorizationDenied as exc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Operator is not authorized for this action",
+            ) from exc
+        return operator
+
+    return dependency

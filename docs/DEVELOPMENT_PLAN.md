@@ -95,15 +95,16 @@ Acceptance:
 ## Milestone 6 — Human-governed remediation
 
 Deliverables:
-- Typed remediation proposal schema.
-- Approval workflow and role checks.
-- Allowlisted executor interface.
-- Rollback and independent verification records.
+- [x] Typed, tenant-scoped response proposal schema with a strict `agent.revoke` allowlist.
+- [x] Distinct human approval/rejection workflow, expiry handling, and operator-attributed audit records.
+- [x] Audited dry-run gate revalidating approval, expiry, tenant ownership, incident and agent state, current membership, and role/action permissions.
+- [ ] Separate typed executor interface, sandbox validation, rollback, and independent verification records.
 
 Acceptance:
-- No production-impacting action occurs without explicit authorization.
-- Arbitrary shell execution is not exposed.
-- Failed or uncertain verification is never reported as success.
+- [x] No production-impacting action occurs during proposal or dry-run evaluation.
+- [x] Arbitrary shell execution is not exposed.
+- [ ] Production execution remains disabled until the executor has explicit authorization, sandbox validation, rollback, and independent verification.
+- [ ] Failed or uncertain verification is never reported as success.
 
 ## Milestone 7 — Privacy-preserving federation
 
