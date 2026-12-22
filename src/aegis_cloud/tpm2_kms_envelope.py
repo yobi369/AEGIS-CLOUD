@@ -39,7 +39,11 @@ class TpmKmsEnvelopeCipher:
 
     @staticmethod
     def _aad(organization_id: UUID, agent_id: UUID, key_id: UUID, version: int) -> bytes:
-        return f"aegis-tpm-child-key:v1:{organization_id}:{agent_id}:{key_id}:{version}".encode("ascii")
+        context = (
+            f"aegis-tpm-child-key:v1:{organization_id}:"
+            f"{agent_id}:{key_id}:{version}"
+        )
+        return context.encode("ascii")
 
     def encrypt(
         self, plaintext: bytes, *, organization_id: UUID, agent_id: UUID,
