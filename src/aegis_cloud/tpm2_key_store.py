@@ -41,7 +41,7 @@ class TpmKeyBlobCipher:
         self.key_id = key_id
 
     @classmethod
-    def from_environment(cls) -> "TpmKeyBlobCipher":
+    def from_environment(cls) -> TpmKeyBlobCipher:
         """Load a base64url/hex-free raw key encoded as canonical base64 from environment."""
         import base64
 
@@ -104,8 +104,14 @@ class TpmAgentKey(Base):
         CheckConstraint("key_state IN ('active', 'superseded', 'revoked')",
                         name="ck_tpm_agent_key_state"),
         CheckConstraint("key_version >= 1", name="ck_tpm_agent_key_version"),
-        Index("uq_tpm_agent_keys_one_active", "organization_id", "agent_id",
-              unique=True, postgresql_where=text("key_state = 'active'"), sqlite_where=text("key_state = 'active'")),
+        Index(
+            "uq_tpm_agent_keys_one_active",
+            "organization_id",
+            "agent_id",
+            unique=True,
+            postgresql_where=text("key_state = 'active'"),
+            sqlite_where=text("key_state = 'active'"),
+        ),
         Index("ix_tpm_agent_keys_agent_created", "organization_id", "agent_id", "created_at"),
     )
 
@@ -123,7 +129,9 @@ class TpmAgentKey(Base):
     tpm_name: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     tpm_parent_name: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     public_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revocation_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
