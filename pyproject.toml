@@ -15,7 +15,7 @@ dependencies = [
   "alembic>=1.14,<2.0",
   "psycopg[binary]>=3.2,<4.0",
   "redis>=5.2,<7.0",
-  "cryptography>=43.0,<47.0",
+  "cryptography>=43.0,<48.0",
   "keyring>=25.5,<26.0",
 ]
 
@@ -24,6 +24,7 @@ aegis-admin = "aegis_cloud.admin:main"
 
 [project.optional-dependencies]
 dev = ["httpx>=0.27,<1.0", "pytest>=8.3,<10.0", "ruff>=0.8,<1.0"]
+tpm = ["tpm2-pytss>=3.0,<4.0", "cryptography>=47.0,<48.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
