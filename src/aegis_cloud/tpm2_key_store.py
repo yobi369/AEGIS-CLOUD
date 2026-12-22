@@ -37,6 +37,7 @@ class EncryptedBlob:
     nonce: bytes
     ciphertext: bytes
     key_id: str
+    wrapped_data_key: bytes | None = None
 
 
 class TpmKeyBlobCipher:
@@ -138,6 +139,7 @@ class TpmAgentKey(Base):
     encryption_key_id: Mapped[str] = mapped_column(String(128), nullable=False)
     blob_nonce: Mapped[bytes] = mapped_column(LargeBinary(12), nullable=False)
     encrypted_private_blob: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    wrapped_data_key: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     public_blob: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     public_key_x: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
     public_key_y: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
@@ -212,7 +214,7 @@ def load_active_wrapped_blob(
     ).scalar_one_or_none()
     if record is None:
         raise TpmKeyStoreError("No active TPM key exists for this agent")
-    blob = EncryptedBlob(record.blob_nonce, record.encrypted_private_blob, record.encryption_key_id)
+    blob = EncryptedBlob(\n        record.blob_nonce, record.encrypted_private_blob, record.encryption_key_id,\n        record.wrapped_data_key,\n    )
     plaintext = cipher.decrypt(
         blob, organization_id=organization_id, agent_id=agent_id,
         key_id=record.id, version=record.key_version,
