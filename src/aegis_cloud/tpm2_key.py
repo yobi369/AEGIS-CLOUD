@@ -136,7 +136,6 @@ class Tpm2P256PrimaryKeyProvisioner:
             ecdsa_scheme,
         ) = self._load_api()
 
-        handle = None
         try:
             template = template_factory(
                 "ecc256:ecdsa-sha256",
@@ -144,82 +143,77 @@ class Tpm2P256PrimaryKeyProvisioner:
                 nameAlg="sha256",
             )
             with esapi_factory(tcti=self._tcti) as esys:
-                handle, created_public, _creation_data, _creation_hash, _creation_ticket = (
-                    esys.create_primary(None, template, owner_hierarchy)
-                )
-                read_public, read_name, qualified_name = esys.read_public(handle)
-                created_area = created_public.publicArea
-                read_area = read_public.publicArea
+                handle = None
+                try:
+                    handle, created_public, _creation_data, _creation_hash, _creation_ticket = (
+                        esys.create_primary(None, template, owner_hierarchy)
+                    )
+                    read_public, read_name, qualified_name = esys.read_public(handle)
+                    read_area = read_public.publicArea
 
-                self._require(
-                    bytes(created_public.marshal()) == bytes(read_public.marshal()),
-                    "TPM_ReadPublic public area differs from TPM2_CreatePrimary response",
-                )
-                self._require(
-                    bytes(read_name.marshal()) == bytes(read_public.get_name().marshal()),
-                    "TPM-reported Name does not match the public-area-derived Name",
-                )
-                self._require(
-                    int(read_area.type) == ecc_algorithm,
-                    "TPM key is not an ECC object",
-                )
-                self._require(
-                    int(read_area.nameAlg) == sha256_algorithm,
-                    "TPM key Name algorithm is not SHA-256",
-                )
-                attributes = int(read_area.objectAttributes)
-                self._require(
-                    attributes & required_attributes == required_attributes,
-                    "TPM key is missing required fixed/non-exportability attributes",
-                )
-                self._require(
-                    int(read_area.parameters.eccDetail.curveID) == curve_id,
-                    "TPM key is not on the NIST P-256 curve",
-                )
-                scheme = read_area.parameters.eccDetail.scheme
-                self._require(
-                    int(scheme.scheme) == ecdsa_scheme,
-                    "TPM key does not use the ECDSA signing scheme",
-                )
-                self._require(
-                    int(scheme.details.ecdsa.hashAlg) == sha256_algorithm,
-                    "TPM key does not use ECDSA with SHA-256",
-                )
-                point = read_area.unique.ecc
-                public_x = bytes(point.x)
-                public_y = bytes(point.y)
-                self._require(
-                    len(public_x) == 32 and len(public_y) == 32,
-                    "TPM returned an invalid P-256 public point length",
-                )
-                self._require(
-                    any(public_x) and any(public_y),
-                    "TPM returned an empty P-256 public point",
-                )
+                    self._require(
+                        bytes(created_public.marshal()) == bytes(read_public.marshal()),
+                        "TPM_ReadPublic public area differs from TPM2_CreatePrimary response",
+                    )
+                    self._require(
+                        bytes(read_name.marshal()) == bytes(read_public.get_name().marshal()),
+                        "TPM-reported Name does not match the public-area-derived Name",
+                    )
+                    self._require(
+                        int(read_area.type) == ecc_algorithm,
+                        "TPM key is not an ECC object",
+                    )
+                    self._require(
+                        int(read_area.nameAlg) == sha256_algorithm,
+                        "TPM key Name algorithm is not SHA-256",
+                    )
+                    attributes = int(read_area.objectAttributes)
+                    self._require(
+                        attributes & required_attributes == required_attributes,
+                        "TPM key is missing required fixed/non-exportability attributes",
+                    )
+                    self._require(
+                        int(read_area.parameters.eccDetail.curveID) == curve_id,
+                        "TPM key is not on the NIST P-256 curve",
+                    )
+                    scheme = read_area.parameters.eccDetail.scheme
+                    self._require(
+                        int(scheme.scheme) == ecdsa_scheme,
+                        "TPM key does not use the ECDSA signing scheme",
+                    )
+                    self._require(
+                        int(scheme.details.ecdsa.hashAlg) == sha256_algorithm,
+                        "TPM key does not use ECDSA with SHA-256",
+                    )
+                    point = read_area.unique.ecc
+                    public_x = bytes(point.x)
+                    public_y = bytes(point.y)
+                    self._require(
+                        len(public_x) == 32 and len(public_y) == 32,
+                        "TPM returned an invalid P-256 public point length",
+                    )
+                    self._require(
+                        any(public_x) and any(public_y),
+                        "TPM returned an empty P-256 public point",
+                    )
 
-                return Tpm2P256PrimaryKeyReport(
-                    public_area=bytes(read_public.marshal()),
-                    name=bytes(read_name.marshal()),
-                    qualified_name=bytes(qualified_name.marshal()),
-                    object_attributes=attributes,
-                    curve_id=curve_id,
-                    name_algorithm=sha256_algorithm,
-                    signature_scheme=ecdsa_scheme,
-                    public_key_x=public_x,
-                    public_key_y=public_y,
-                )
+                    return Tpm2P256PrimaryKeyReport(
+                        public_area=bytes(read_public.marshal()),
+                        name=bytes(read_name.marshal()),
+                        qualified_name=bytes(qualified_name.marshal()),
+                        object_attributes=attributes,
+                        curve_id=curve_id,
+                        name_algorithm=sha256_algorithm,
+                        signature_scheme=ecdsa_scheme,
+                        public_key_x=public_x,
+                        public_key_y=public_y,
+                    )
+                finally:
+                    if handle is not None:
+                        esys.flush_context(handle)
         except Tpm2KeyProvisioningError:
             raise
         except Exception as exc:
             raise Tpm2KeyProvisioningError(
                 "TPM P-256 primary-key creation or validation failed"
             ) from exc
-        finally:
-            if handle is not None:
-                try:
-                    # The ESAPI context may already be closing if creation failed.
-                    # A flush failure is not hidden when the context remains usable.
-                    esys.flush_context(handle)
-                except Exception:
-                    # ESAPI context teardown also releases transient resources.
-                    pass
