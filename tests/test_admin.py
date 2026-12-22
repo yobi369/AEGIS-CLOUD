@@ -4,10 +4,10 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from cryptography.hazmat.primitives import serialization
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from cryptography.hazmat.primitives import serialization
 
 from aegis_cloud.admin import (
     create_operator_credential,
