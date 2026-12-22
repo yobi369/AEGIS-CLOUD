@@ -98,7 +98,7 @@ class Agent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     signing_key_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
-    signing_public_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    signing_public_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     signing_key_algorithm: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
