@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session
 from aegis_cloud.models import Agent, Base, Organization
 from aegis_cloud.tpm2_child_key import Tpm2P256ChildKeyReport
 from aegis_cloud.tpm2_key_store import (
+    TpmAgentKey,
     TpmKeyBlobCipher,
     TpmKeyStoreError,
-    TpmAgentKey,
     load_active_wrapped_blob,
     persist_active_key,
     revoke_active_key,
