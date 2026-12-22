@@ -16,6 +16,20 @@ simulator, or fall back to software. The caller must deliberately configure
 the intended transport (for example, `device:/dev/tpmrm0` on a Linux host
 where the device TCTI is installed).
 
+## CI simulator validation
+
+The `tpm2-swtpm` CI job installs the native TSS libraries and an isolated
+`swtpm` TPM 2.0 simulator, starts it with a fresh state directory, and uses
+the explicit TCTI `swtpm:host=127.0.0.1,port=2321`. It first checks simulator
+readiness with `tpm2-tools`, then runs
+`tests/test_tpm2_swtpm_integration.py` so the Python binding performs the
+capability request through the actual ESAPI/TCTI stack.
+
+The integration test skips in ordinary environments unless
+`AEGIS_TPM2_TEST_TCTI` is explicitly set. It never chooses a default TCTI.
+The simulator job validates software integration only; it is not a substitute
+for physical TPM testing.
+
 ## Limits
 
 - The probe confirms only that a TPM capability response was received.
@@ -27,6 +41,8 @@ where the device TCTI is installed).
   a hard wall-clock timeout. TCTI/native-library timeout behavior depends on
   the selected native transport configuration.
 - A successful probe does not set `provider_usable` to true.
+- A passing simulator job does not establish physical TPM compatibility,
+  non-exportability, manufacturer provenance, or remote-attestation security.
 
 Install native `tpm2-tss` libraries and the optional Python extra before using
 this adapter. The Python binding depends on native ESAPI and TCTI libraries;
@@ -34,16 +50,14 @@ installing the Python package alone may not be sufficient.
 
 ## Next gates
 
-1. Validate the transport against a pinned, supported `tpm2-pytss` release
-   and an isolated `swtpm` simulator in CI.
-2. Add read-only TPM property parsing and explicit manufacturer/vendor
+1. Add read-only TPM property parsing and explicit manufacturer/vendor
    diagnostics without treating them as trust.
-3. Implement TPM P-256 key creation with verified restricted attributes,
+2. Implement TPM P-256 key creation with verified restricted attributes,
    TPM Name/public-area checks, and non-exportability tests.
-4. Implement quote and certify evidence generation and server verification
+3. Implement quote and certify evidence generation and server verification
    against pinned AK identity, challenge binding, exact key identity, and
    server-controlled PCR policy.
-5. Keep the profile disabled until negative tests, simulator vectors, and
+4. Keep the profile disabled until negative tests, simulator vectors, and
    physical-hardware tests pass.
 
 This milestone must not be described as TPM-backed signing, hardware identity
