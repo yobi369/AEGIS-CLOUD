@@ -7,6 +7,7 @@ import pytest
 
 from aegis_cloud.tpm2_attestation import (
     PinnedAttestationKey,
+    TPM2TrustError,
     attestation_key_fingerprint,
 )
 from aegis_cloud.tpm2_quote_certify import verify_tpm2_quote_certify_evidence
@@ -90,7 +91,8 @@ def test_verifier_accepts_real_swtpm_quote_and_certify_vectors():
                 "certify": _b64url(bytes(certify)),
                 "certify_signature": _b64url(certify_signature.marshal()),
             }
-            ak_qualified_name = bytes(esys.tr_get_name(ak_handle))
+            _, _, ak_qualified_name = esys.read_public(ak_handle)
+            ak_qualified_name = bytes(ak_qualified_name)
             fingerprint = attestation_key_fingerprint(ak_public.to_der())
             pin = PinnedAttestationKey(
                 device_identity="swtpm-test-device",
@@ -108,6 +110,41 @@ def test_verifier_accepts_real_swtpm_quote_and_certify_vectors():
 
             assert verified.device_identity == "swtpm-test-device"
             assert verified.signing_public_area == signing_public.publicArea.marshal()
+
+            tampered_signature = dict(evidence)
+            signature_bytes = bytearray(
+                base64.urlsafe_b64decode(
+                    tampered_signature["quote_signature"] + "=="
+                )
+            )
+            signature_bytes[-1] ^= 0x01
+            tampered_signature["quote_signature"] = _b64url(bytes(signature_bytes))
+            with pytest.raises(TPM2TrustError, match="invalid_attestation_signature"):
+                verify_tpm2_quote_certify_evidence(
+                    tampered_signature,
+                    trusted_pins={fingerprint: pin},
+                    expected_qualifying_data=qualifying_data,
+                    expected_pcr_selection=quote_attest.attested.quote.pcrSelect.marshal(),
+                    expected_pcr_digest=bytes(quote_attest.attested.quote.pcrDigest),
+                )
+
+            with pytest.raises(TPM2TrustError, match="qualifying_data_mismatch"):
+                verify_tpm2_quote_certify_evidence(
+                    evidence,
+                    trusted_pins={fingerprint: pin},
+                    expected_qualifying_data=b"x" * 32,
+                    expected_pcr_selection=quote_attest.attested.quote.pcrSelect.marshal(),
+                    expected_pcr_digest=bytes(quote_attest.attested.quote.pcrDigest),
+                )
+
+            with pytest.raises(TPM2TrustError, match="pcr_digest_policy_mismatch"):
+                verify_tpm2_quote_certify_evidence(
+                    evidence,
+                    trusted_pins={fingerprint: pin},
+                    expected_qualifying_data=qualifying_data,
+                    expected_pcr_selection=quote_attest.attested.quote.pcrSelect.marshal(),
+                    expected_pcr_digest=b"\x00" * 32,
+                )
         finally:
             if signing_handle is not None:
                 esys.flush_context(signing_handle)
