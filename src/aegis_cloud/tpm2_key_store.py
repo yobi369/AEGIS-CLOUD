@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, LargeBinary, String, Uuid, select
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, LargeBinary, String, Uuid, select, text
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from aegis_cloud.models import Base
@@ -105,7 +105,7 @@ class TpmAgentKey(Base):
                         name="ck_tpm_agent_key_state"),
         CheckConstraint("key_version >= 1", name="ck_tpm_agent_key_version"),
         Index("uq_tpm_agent_keys_one_active", "organization_id", "agent_id",
-              unique=True, postgresql_where=(None), sqlite_where=(None)),
+              unique=True, postgresql_where=text("key_state = 'active'"), sqlite_where=text("key_state = 'active'")),
         Index("ix_tpm_agent_keys_agent_created", "organization_id", "agent_id", "created_at"),
     )
 
