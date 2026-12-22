@@ -110,7 +110,8 @@ def test_rewrap_fails_closed_when_a_retained_key_is_unavailable():
         with pytest.raises(TpmKeyStoreError, match="unavailable"):
             rewrap_agent_key_blobs(
                 session, organization_id=organization_id, agent_id=agent_id,
-                old_keyring={"kms-v0": TpmKeyBlobCipher(b"Z" * 32, key_id="kms-v0")},\n                new_cipher=new_cipher,
+                old_keyring={"kms-v0": TpmKeyBlobCipher(b"Z" * 32, key_id="kms-v0")},
+                new_cipher=new_cipher,
             )
         session.rollback()
         session.refresh(first)
