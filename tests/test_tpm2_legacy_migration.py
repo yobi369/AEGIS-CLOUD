@@ -131,7 +131,8 @@ def test_apply_migrates_active_superseded_and_revoked_records_to_kms():
         ).scalars():
             assert row.encryption_key_id == target.key_id
             assert row.wrapped_data_key
-            assert (row.key_state, row.public_blob, row.tpm_name, row.tpm_parent_name) == before[row.id]
+            identity = (row.key_state, row.public_blob, row.tpm_name, row.tpm_parent_name)
+            assert identity == before[row.id]
             dek = kms.unwrap_data_key(target.key_id, row.wrapped_data_key)
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
             plaintext = AESGCM(dek).decrypt(
