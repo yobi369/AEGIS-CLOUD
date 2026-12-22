@@ -137,6 +137,8 @@ def persist_active_key(
 
     if not isinstance(report, Tpm2P256ChildKeyReport) or report.provider_usable:
         raise TpmKeyStoreError("Only validated, non-activated TPM child-key reports can be stored")
+    if not isinstance(parent_name, bytes) or not parent_name:
+        raise ValueError("A verified TPM parent Name is required")
     existing = session.execute(
         select(TpmAgentKey).where(
             TpmAgentKey.organization_id == organization_id,
