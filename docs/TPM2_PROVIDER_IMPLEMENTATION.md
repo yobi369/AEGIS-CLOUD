@@ -37,10 +37,18 @@ This verifier slice is **not enabled or registered** in the provider dispatcher 
 
 The profile remains unregistered and disabled. There is no fallback to OS keyring or software signing when TPM is required.
 
-## Next gates
+## Validation completed
 
-1. Add real TPM simulator-generated positive and negative quote/certify vectors.
-2. Validate actual TPMT_PUBLIC and AK Qualified Name provisioning against supported TPMs.
+- Isolated CI uses a fresh swtpm instance to generate real TPM quote and certify evidence.
+- The verifier is exercised with valid evidence and negative cases for tampered signatures, challenge mismatch, and PCR-policy mismatch.
+- The same simulator job exercises the existing ESAPI transport and TPM primary/child-key lifecycle tests.
+- Python 3.11/3.12 quality, PostgreSQL migration, and full test suites pass on the integrated stack.
+
+These results validate the software integration against a simulator only. They do not establish physical TPM compatibility, hardware non-exportability, firmware integrity, or a production device trust chain.
+
+## Remaining gates
+
+1. Run physical TPM hardware-in-the-loop tests before any profile enablement.
+2. Validate actual TPMT_PUBLIC and AK Qualified Name provisioning against supported physical TPMs.
 3. Validate PCR policy against measured-boot event logs and a defined platform profile.
 4. Add EK/AK certificate trust and revocation policy where required by the deployment.
-5. Run physical TPM hardware-in-the-loop tests before any profile enablement.
