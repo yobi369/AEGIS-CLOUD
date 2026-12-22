@@ -19,7 +19,7 @@ class FakeName:
 
 
 class FakePublic:
-    def __init__(self, *, attributes: int = 31, name: bytes = b"\x00\x20" + b"N" * 32):
+    def __init__(self, *, attributes: int = 262258, name: bytes = b"\x00\x20" + b"N" * 32):
         self._wire = b"public-area"
         self._name = name
         self.publicArea = SimpleNamespace(
@@ -72,7 +72,7 @@ class FakeEsapi:
         self.flushed.append(handle)
 
 
-def make_provisioner(instance: FakeEsapi, *, attributes: int = 31):
+def make_provisioner(instance: FakeEsapi, *, attributes: int = 262258):
     return Tpm2P256PrimaryKeyProvisioner(
         "swtpm:host=127.0.0.1,port=2321",
         esapi_factory=lambda **_kwargs: instance,
@@ -80,7 +80,7 @@ def make_provisioner(instance: FakeEsapi, *, attributes: int = 31):
         owner_hierarchy="OWNER",
         required_attributes=attributes,
         curve_id=3,
-        ecc_algorithm=1,
+        ecc_algorithm=0x23,
         sha256_algorithm=11,
         ecdsa_scheme=0x18,
     )
