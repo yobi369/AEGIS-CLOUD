@@ -51,8 +51,12 @@ def test_aws_kms_rejects_key_substitution_before_network_call() -> None:
     client = FakeAwsKmsClient()
     provider = AwsKmsProvider(client, key_arn=KEY_ARN)
 
+    other_arn = (
+        "arn:aws:kms:af-south-1:123456789012:key/"
+        "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    )
     with pytest.raises(TpmKeyStoreError, match="does not match"):
-        provider.wrap_data_key("arn:aws:kms:af-south-1:123456789012:key/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", b"d" * 32)
+        provider.wrap_data_key(other_arn, b"d" * 32)
     assert client.calls == []
 
 
@@ -81,8 +85,11 @@ def test_aws_kms_maps_provider_failures_to_store_error() -> None:
 def test_aws_kms_rejects_unexpected_key_arn_response() -> None:
     class SubstitutedClient(FakeAwsKmsClient):
         def encrypt(self, **kwargs):
-            return {"KeyId": "arn:aws:kms:af-south-1:123456789012:key/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-                    "CiphertextBlob": b"opaque"}
+            other_arn = (
+                "arn:aws:kms:af-south-1:123456789012:key/"
+                "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+            )
+            return {"KeyId": other_arn, "CiphertextBlob": b"opaque"}
 
     provider = AwsKmsProvider(SubstitutedClient(), key_arn=KEY_ARN)
     with pytest.raises(TpmKeyStoreError, match="unexpected key ARN"):
