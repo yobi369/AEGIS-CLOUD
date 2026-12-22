@@ -38,7 +38,7 @@ class FakePublic:
                 )
             ),
             unique=SimpleNamespace(
-                ecc=SimpleNamespace(x=b"X" * 32, y=b"Y" * 32)
+                ecc=SimpleNamespace(\n                    x=SimpleNamespace(buffer=b"X" * 32),\n                    y=SimpleNamespace(buffer=b"Y" * 32),\n                )
             ),
         )
 
