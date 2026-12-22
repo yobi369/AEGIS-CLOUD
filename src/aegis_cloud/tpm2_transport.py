@@ -134,7 +134,7 @@ class Tpm2PytssTransport:
                     raise Tpm2TransportError(
                         "TPM fixed-property response exceeded the bounded query"
                     )
-                tagged_properties = capability_data.tpmProperties.tpmProperty
+                tagged_properties = capability_data.data.tpmProperties
                 count = int(tagged_properties.count)
                 if count < 0 or count > self._MAX_CAPABILITY_PROPERTIES:
                     raise Tpm2TransportError("TPM returned an invalid property count")
