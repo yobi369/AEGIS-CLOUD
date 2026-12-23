@@ -7,9 +7,7 @@ from __future__ import annotations
 
 import os
 
-import boto3
 import pytest
-from botocore.exceptions import ClientError
 
 from aegis_cloud.tpm2_kms_aws import AwsKmsProvider
 
@@ -20,6 +18,11 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_live_kms_envelope_round_trip_and_context_binding() -> None:
+    # boto3/botocore are optional dependencies, so import them only after the
+    # opt-in gate has allowed this test to execute.
+    import boto3
+    from botocore.exceptions import ClientError
+
     key_arn = os.environ["AEGIS_AWS_KMS_TEST_KEY_ARN"]
     region = os.environ["AWS_REGION"]
     if ":key/" not in key_arn or ":alias/" in key_arn:
