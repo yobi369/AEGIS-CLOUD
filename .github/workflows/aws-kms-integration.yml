@@ -1,0 +1,55 @@
+name: AWS KMS integration (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aws-kms-integration
+  cancel-in-progress: false
+
+jobs:
+  live-kms:
+    name: Dedicated test-key round trip
+    runs-on: ubuntu-latest
+    environment: aws-kms-integration
+    timeout-minutes: 10
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AEGIS_AWS_KMS_TEST_KEY_ARN: ${{ vars.AEGIS_AWS_KMS_TEST_KEY_ARN }}
+      AEGIS_AWS_KMS_INTEGRATION: "1"
+    steps:
+      - name: Validate environment configuration
+        env:
+          ROLE_ARN: ${{ vars.AWS_KMS_TEST_ROLE_ARN }}
+          KEY_ARN: ${{ vars.AEGIS_AWS_KMS_TEST_KEY_ARN }}
+          REGION: ${{ vars.AWS_REGION }}
+        run: |
+          test -n "$ROLE_ARN"
+          test -n "$KEY_ARN"
+          test -n "$REGION"
+          case "$KEY_ARN" in
+            arn:*:kms:*:*:key/*) ;;
+            *) echo "A full KMS key ARN is required; aliases are forbidden"; exit 1 ;;
+          esac
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install project and AWS integration dependencies
+        run: python -m pip install -e ".[dev,aws-kms]"
+      - name: Obtain short-lived AWS credentials through GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_KMS_TEST_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: aegis-kms-integration-${{ github.run_id }}
+          mask-aws-account-id: true
+      - name: Verify AWS caller identity
+        run: aws sts get-caller-identity
+      - name: Run live KMS integration test
+        run: pytest -q tests/test_aws_kms_integration.py
